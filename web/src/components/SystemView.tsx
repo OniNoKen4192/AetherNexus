@@ -4,6 +4,7 @@ import { asFuelWait, fuelWaitText, needsAttention, parkReasonText, refuelledText
 import { asCargo, asVoyageShip, voyageSentence } from "../ships";
 import { NewSystem } from "./NewSystem";
 import { AssignStream, AssignSpec } from "./Assign";
+import { CargoName } from "./CargoName";
 
 const text = (value: unknown): string => typeof value === "string" ? value : "";
 const strings = (value: unknown): string[] => Array.isArray(value)
@@ -33,9 +34,17 @@ export function SystemView({ b }: { b: Bridge }) {
               {selected.planets.map((planet) => {
                 const planetId = text(planet["id"]);
                 const planetName = text(planet["name"]);
+                const streamId = text(planet["stream_id"]);
+                const cargo = planet.stream_cargo;
                 return (
                   <div className="system-planet" key={planetId}>
                     <h3>{planetName}{planet["body_status"] === "barren" && <span className="system-barren">barren</span>}</h3>
+                    {streamId && <div className="voyage-ship">Stream <code>{streamId}</code></div>}
+                    {cargo && <>
+                      <div className="voyage-ship">Produces <CargoName cargo={cargo.outgoing} /></div>
+                      {cargo.incoming.length > 0 && <div className="voyage-ship">Receives {cargo.incoming.map((input) =>
+                        <span key={input.stream_id}><CargoName cargo={input} /> <code>{input.stream_id}</code></span>)}</div>}
+                    </>}
                     {planet["body_status"] === "barren" && <AssignStream b={b} systemId={text(selected["id"])} planetName={planetName} />}
                     <div className="system-moons">
                       {planet.moons.map((moon) => {

@@ -55,6 +55,8 @@ formations, cargo and name rules in `.nexus/catalogue.json`, and map
 models to weights with `providers.<id>.weights`
 (see [`templates/config.example.md`](templates/config.example.md)).
 
+**Stream cargo lore.** The Bridge shows the fictional products that flow between assigned streams. See [Cargo lore](docs/CARGO-LORE.md) for optional model generation and example manifests.
+
 Known limitations of v0.5:
 
 - The access cookie is bound to the host `127.0.0.1`, not to the port

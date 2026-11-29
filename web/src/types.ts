@@ -17,9 +17,11 @@ export type PoolView = {
 export type FuelWait = { provider: string; reason: string; until?: string };
 export type RefuelOffer = { provider: string; model: string };
 export type ShipView = Row & { formation: { id: string; name: string; vessels: { hull: string; count: number; role: string }[] } };
+export type CargoLore = { stream_id: string; label: string; description: string; manufacturer?: string; designation?: string };
 export type VoyageView = Row & {
   owner: Owner | null; refuel_for: string | null;
   cargo: { id: string; label: string } | null;
+  stream_cargo?: CargoLore | null;
   ship: { name: string; faction: string; weight: string; formation_name: string } | null;
 };
 
@@ -27,7 +29,7 @@ export type Snapshot = {
   cursor: number; repo: string; rung: string; ready_to_send: number;
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
   roles: { implement: string[]; review: string[] };
-  systems: (Row & { planets: (Row & { moons: Row[] })[] })[];
+  systems: (Row & { planets: (Row & { moons: Row[]; stream_cargo?: { outgoing: CargoLore; incoming: CargoLore[] } | null })[] })[];
   voyages: VoyageView[];
   weights: string[];
   fleet: ShipView[]; pools: PoolView[]; decisions: Row[]; specs: SpecEntry[]; failures: Failure[];

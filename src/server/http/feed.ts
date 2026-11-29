@@ -28,7 +28,7 @@ function badCursor(res: http.ServerResponse): void {
   res.end(body);
 }
 
-export function createFeed(g: Galaxy, opts: { pollMs: number; heartbeatMs?: number }): Feed {
+export function createFeed(g: Galaxy, opts: { pollMs: number; heartbeatMs?: number; onEvents?: (rows: EventRow[]) => void }): Feed {
   const clients = new Set<Client>();
   const heartbeatMs = opts.heartbeatMs ?? 15_000;
   let closed = false;
@@ -59,6 +59,7 @@ export function createFeed(g: Galaxy, opts: { pollMs: number; heartbeatMs?: numb
     pollMs: opts.pollMs,
     onEvents: (rows) => {
       for (const client of [...clients]) sendRows(client, rows);
+      opts.onEvents?.(rows);
     },
   });
   const heartbeat = setInterval(() => {

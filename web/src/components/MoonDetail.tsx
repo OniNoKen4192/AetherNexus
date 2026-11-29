@@ -5,6 +5,7 @@ import { timeText } from "../gauge";
 import { asFuelWait, fuelWaitText, needsAttention, parkReasonHint, parkReasonText, refuelledText, statusText } from "../labels";
 import { asCargo, asVoyageShip, voyageSentence } from "../ships";
 import { ActionBar } from "./ActionBar";
+import { CargoName } from "./CargoName";
 
 type Tab = "Spec" | "Activity" | "Audit" | "Verdicts";
 
@@ -90,6 +91,7 @@ export function MoonDetail({ b }: { b: Bridge }) {
               <span>{roleText}</span><span>round {number(voyage["round"])}</span>
               <span>{statusText(text(voyage["status"]))}</span>
               {sentence !== null && <span>{sentence}</span>}
+              {voyage.stream_cargo && <span>Stream cargo <CargoName cargo={voyage.stream_cargo} showProducer /></span>}
               {label !== null && <span className="badge waiting-label">{label}</span>}
             </div>;
           })}

@@ -39,6 +39,7 @@ export type NexusConfig = {
   scheduler: { max_concurrent_ships: number; max_concurrent_systems: number; per_provider_max: Record<string, number> };
   server: { port: number };
   db: { stats: boolean };
+  cargo_lore?: { provider: string; model?: string };
   fleet: { freighters: number; customs: number; carriers: number; surveyors: number; name_theme: string; seed?: number };
   intake?: unknown;
   idle?: unknown;
@@ -60,12 +61,13 @@ const SCHEMA_V2: Record<string, Record<string, string>> = {
   scheduler: { max_concurrent_ships: "posint?", max_concurrent_systems: "posint?", per_provider_max: "posint_map?" },
   server: { port: "posint?" },
   db: { stats: "bool?" },
+  cargo_lore: { provider: "string", model: "string?" },
   fleet: { freighters: "posint?", customs: "posint?", carriers: "posint?", surveyors: "posint?", name_theme: "string?", seed: "number?" },
   intake: {},
   idle: {},
   gravity: {},
 };
-const OPTIONAL_BLOCKS = new Set(["review_suite", "automation", "roles", "scheduler", "server", "db", "fleet", "intake", "idle", "gravity"]);
+const OPTIONAL_BLOCKS = new Set(["review_suite", "automation", "roles", "scheduler", "server", "db", "cargo_lore", "fleet", "intake", "idle", "gravity"]);
 // Accepted and validated as plain objects only; contents ignored in v0.
 const FREEFORM_BLOCKS = new Set(["intake", "idle", "gravity"]);
 

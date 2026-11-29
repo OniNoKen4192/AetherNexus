@@ -12,6 +12,7 @@ export const STATEMENTS = {
   "events.byTask": "SELECT * FROM events WHERE task_id = @task_id ORDER BY id",
   "events.byAssignment": "SELECT * FROM events WHERE assignment_id = @assignment_id ORDER BY id",
   "events.latestByKindProvider": "SELECT * FROM events WHERE kind = @kind AND provider = @provider ORDER BY id DESC LIMIT @limit",
+  "events.latestBySystemKind": "SELECT * FROM events WHERE kind = @kind AND system_id = @system_id ORDER BY id DESC LIMIT 1",
   "stats.upsert": "INSERT INTO query_stats(name, sql, calls, total_ms, max_ms, last_rows, last_ts) VALUES (@name, @sql, 1, @ms, @ms, @rows, @ts) ON CONFLICT(name) DO UPDATE SET calls = calls + 1, total_ms = total_ms + excluded.total_ms, max_ms = MAX(max_ms, excluded.max_ms), last_rows = excluded.last_rows, last_ts = excluded.last_ts",
   "stats.all": "SELECT * FROM query_stats ORDER BY total_ms DESC",
   "stats.clear": "DELETE FROM query_stats",

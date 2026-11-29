@@ -14,10 +14,13 @@ export type AgentEvent =
   | { kind: "error"; ts: string; data: { classification: ErrorClass; message: string; raw?: unknown; resets_at?: string; model_family?: string } };
 export type Job = { voyageId: string; role: Role; specPath: string; specText: string; prompt: string; round: number; deltaSpec?: string; auditJson?: string; previousSessionId?: string; model?: string };
 export type DispatchCtx = { cwd: string; touch: string[]; timeoutMs: number; signal: AbortSignal };
+export type TextCompletion = (prompt: string, options: { model: string; signal: AbortSignal }) => Promise<string>;
 export interface ProviderAdapter {
   readonly id: string; readonly roles: Role[];
   dispatch(job: Job, ctx: DispatchCtx): AsyncIterable<AgentEvent>;
   classify(err: unknown): ErrorClass;
+  /** A single turn with no tools or project context. */
+  completeText?: TextCompletion;
 }
 
 const STATUSES: ImplementReport["status"][] = ["IMPLEMENTED", "IMPLEMENTED_WITH_DEVIATIONS", "BLOCKED", "BACKEND_FAILURE", "RATE_LIMITED"];

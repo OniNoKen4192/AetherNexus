@@ -16,6 +16,8 @@ import { fuelHold } from "../limiter/limiter.js";
 import { poolReadings, poolState } from "../limiter/pool.js";
 import { PLAIN_FORMATION } from "../../core/catalogue/builtin.js";
 import type { ShipFormation } from "../../core/catalogue/types.js";
+import type { CargoLore } from "../../core/cargo-lore.js";
+import { systemCargo, type PlanetCargo } from "../cargo-lore.js";
 
 export type Owner = "server" | "other" | "stale";
 export type SpecEntry = { path: string; taskId: string | null; touch: string[]; error: string | null };
@@ -35,14 +37,15 @@ type FuelFields = { waiting_on_fuel: FuelWait | null; can_refuel: RefuelOffer | 
 export type ShipView = Row & { formation: ShipFormation };
 /** What a voyage row says about its ship. */
 export type VoyageShip = { name: string; faction: string; weight: string; formation_name: string };
-type VoyageView = Row & { owner: Owner | null; refuel_for: string | null; cargo: { id: string; label: string } | null; ship: VoyageShip | null };
+type VoyageView = Row & { owner: Owner | null; refuel_for: string | null; cargo: { id: string; label: string } | null; stream_cargo: CargoLore | null; ship: VoyageShip | null };
+type PlanetView = Row & { moons: (Row | (Row & FuelFields))[]; stream_cargo: PlanetCargo | null };
 export type Snapshot = {
   cursor: number; repo: string; rung: string;
   /** First deliveries that would be sent right now if the rung were roundabout; 0 when the caller did not supply it. */
   ready_to_send: number;
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
   roles: { implement: string[]; review: string[] };
-  systems: (Row & { planets: (Row & { moons: (Row | (Row & FuelFields))[] })[] })[];
+  systems: (Row & { planets: PlanetView[] })[];
   pools: PoolView[];
   /** The catalogue's weights, lightest first: the order the page lists ships in. */
   weights: string[];
@@ -91,13 +94,14 @@ function cargo(value: unknown): { id: string; label: string } | null {
   } catch { return null; }
 }
 
-function voyageRows(voyages: Row[], assignmentEvents: EventRow[], ctx: OwnerCtx, ships: Map<string, ShipView>): VoyageView[] {
+function voyageRows(voyages: Row[], assignmentEvents: EventRow[], ctx: OwnerCtx, ships: Map<string, ShipView>, outgoing: CargoLore | null): VoyageView[] {
   return voyages.map((voyage) => {
     const launched = assignmentEvents.find((event) => event.kind === "voyage.launched" && event.voyage_id === voyage["id"]);
     const refuelFor = launched?.payload["refuel_for"];
     const found = ships.get(String(voyage["ship_id"]));
     const ship = found === undefined ? null : { name: String(found["name"]), faction: String(found["faction"]), weight: String(found["weight"]), formation_name: found.formation.name };
-    return { ...voyage, owner: ownerFromLaunch(voyage, launched, ctx), refuel_for: typeof refuelFor === "string" ? refuelFor : null, cargo: cargo(voyage["cargo"]), ship };
+    const stream_cargo = voyage["role"] === "implement" ? outgoing : null;
+    return { ...voyage, owner: ownerFromLaunch(voyage, launched, ctx), refuel_for: typeof refuelFor === "string" ? refuelFor : null, cargo: cargo(voyage["cargo"]), stream_cargo, ship };
   });
 }
 
@@ -158,8 +162,10 @@ function specEntries(g: Galaxy, assigned: Set<string>): SpecEntry[] {
 export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; readyToSend?: number }): Snapshot {
   const cursor = g.db.get<{ id: number }>("events.maxId")?.id ?? 0;
   const systems = g.db.all("systems.all").map((s) => {
-    const shown = showSystem(g, String(s["id"]));
-    return { ...shown.system, planets: shown.planets };
+    const id = String(s["id"]);
+    const shown = showSystem(g, id);
+    const lore = systemCargo(g, id, shown.planets);
+    return { ...shown.system, planets: shown.planets.map((planet) => ({ ...planet, stream_cargo: lore.get(String(planet["id"])) ?? null })) };
   });
   const fleet = shipViews(g.db.all("ships.all"));
   const ships = new Map(fleet.map((ship) => [String(ship["id"]), ship]));
@@ -171,7 +177,8 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
     moon["waiting_on_planets"] = dependencies.visited ? [] : dependencies.waitingOnPlanets;
     const assignmentEvents = g.db.all("events.byAssignment", { assignment_id: moon["assignment_id"] }).map(rowToEvent);
     Object.assign(moon, fuelFields(g, moon["task_id"], { ...ctx, assignmentEvents }));
-    assigned.add(moon["task_id"]); voyages.push(...voyageRows(g.db.all("voyages.byAssignment", { assignment_id: moon["assignment_id"] }), assignmentEvents, ctx, ships));
+    assigned.add(moon["task_id"]);
+    voyages.push(...voyageRows(g.db.all("voyages.byAssignment", { assignment_id: moon["assignment_id"] }), assignmentEvents, ctx, ships, planet.stream_cargo?.outgoing ?? null));
   }
   const inFlight = g.db.all("voyages.inFlight");
   return {
@@ -224,9 +231,11 @@ export function moonDetail(g: Galaxy, taskId: string, ctx: OwnerCtx): MoonDetail
   const events = g.db.all("events.byAssignment", { assignment_id: moon.assignment_id }).map(rowToEvent);
   const fuel = fuelFields(g, taskId, { ...ctx, assignmentEvents: events });
   const ships = new Map(shipViews(g.db.all("ships.all")).map((ship) => [String(ship["id"]), ship]));
+  const systemId = g.db.get<{ system_id: string }>("planets.byId", { id: moon.planet_id })?.system_id;
+  const outgoing = systemId === undefined ? null : systemCargo(g, systemId).get(moon.planet_id)?.outgoing ?? null;
   return {
     moon: { ...moon, waiting_on: dependencies.visited ? [] : dependencies.waitingOn, waiting_on_planets: dependencies.visited ? [] : dependencies.waitingOnPlanets, ...fuel }, spec,
-    voyages: voyageRows(g.db.all("voyages.byAssignment", { assignment_id: moon.assignment_id }), events, ctx, ships),
+    voyages: voyageRows(g.db.all("voyages.byAssignment", { assignment_id: moon.assignment_id }), events, ctx, ships, outgoing),
     verdicts: g.db.all("verdicts.byAssignment", { assignment_id: moon.assignment_id }), events,
     decisions: g.db.all("decisions.pendingByTarget", { target_id: taskId }), actions: availableActions(g, taskId, ctx),
   };
