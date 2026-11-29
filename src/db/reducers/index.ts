@@ -23,5 +23,7 @@ const treeReducers: Record<string, Reducer> = {
   "limiter.refuelled": () => {},
   // config.changed records configuration changes for the event log; nothing is projected from it.
   "config.changed": () => {},
+  // Cargo lore is read from the event log by the Bridge and has no functional projection.
+  "cargo.lore_recorded": () => {},
 };
 export const REDUCERS: Record<string, Reducer> = { ...treeReducers, ...systemReducers, ...planetReducers, ...moonReducers, ...shipReducers, ...voyageReducers, ...verdictReducers, ...decisionReducers };

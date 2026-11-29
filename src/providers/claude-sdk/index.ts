@@ -1,5 +1,8 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ProviderConfig } from "../../config/schema.js";
 import { parseImplementReport, parseReviewReport } from "../adapter.js";
 import type { AgentEvent, ErrorClass, Job, DispatchCtx, ProviderAdapter, Role } from "../adapter.js";
@@ -134,6 +137,32 @@ export function createClaudeAdapter(id: string, cfg: ProviderConfig, deps: { que
   return {
     id, roles: ["implement", "review"],
     classify,
+    async completeText(prompt, { model, signal }) {
+      signal.throwIfAborted();
+      const { env } = buildEnv(cfg, process.env);
+      const cwd = await mkdtemp(join(tmpdir(), "nexus-completion-"));
+      const abortController = new AbortController();
+      const abort = () => abortController.abort(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        signal.throwIfAborted();
+        const query = run({ prompt, options: {
+          cwd, env, model, abortController, tools: [], strictMcpConfig: true, mcpServers: {},
+          settingSources: [], skills: [], permissionMode: "dontAsk", persistSession: false, maxTurns: 1,
+          systemPrompt: "Return only the requested plain-text response.",
+          ...(cfg.max_budget_usd ? { maxBudgetUsd: cfg.max_budget_usd } : {}),
+        } });
+        for await (const message of query) {
+          if (message.type !== "result") continue;
+          if (message.subtype === "success" && !message.is_error) return message.result;
+          break;
+        }
+        throw new Error("provider did not complete the text request");
+      } finally {
+        signal.removeEventListener("abort", abort);
+        await rm(cwd, { recursive: true, force: true });
+      }
+    },
     async *dispatch(job: Job, ctx: DispatchCtx): AsyncIterable<AgentEvent> {
       let built: ReturnType<typeof buildEnv>;
       try { built = buildEnv(cfg, process.env); } catch (e) { yield errEvent("unknown", e instanceof Error ? e.message : String(e)); return; }

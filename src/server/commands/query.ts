@@ -16,6 +16,8 @@ import { fuelHold } from "../limiter/limiter.js";
 import { poolReadings, poolState } from "../limiter/pool.js";
 import { PLAIN_FORMATION } from "../../core/catalogue/builtin.js";
 import type { ShipFormation } from "../../core/catalogue/types.js";
+import type { CargoLore } from "../../core/cargo-lore.js";
+import { systemCargo, type PlanetCargo } from "../cargo-lore.js";
 
 export type Owner = "server" | "other" | "stale";
 export type SpecEntry = { path: string; taskId: string | null; touch: string[]; error: string | null };
@@ -35,14 +37,17 @@ type FuelFields = { waiting_on_fuel: FuelWait | null; can_refuel: RefuelOffer | 
 export type ShipView = Row & { formation: ShipFormation };
 /** What a voyage row says about its ship. */
 export type VoyageShip = { name: string; faction: string; weight: string; formation_name: string };
-export type VoyageView = Row & { owner: Owner | null; refuel_for: string | null; cargo: { id: string; label: string } | null; ship: VoyageShip | null; direction: "hq" | "planet" | null };
+export type VoyageView = Row & {
+  owner: Owner | null; refuel_for: string | null; cargo: { id: string; label: string } | null;
+  ship: VoyageShip | null; direction: "hq" | "planet" | null; cargo_lore?: CargoLore[];
+};
 export type Snapshot = {
   cursor: number; repo: string; rung: string;
   /** First deliveries that would be sent right now if the rung were roundabout; 0 when the caller did not supply it. */
   ready_to_send: number;
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
   roles: { implement: string[]; review: string[] };
-  systems: (Row & { hq: HqView; planets: PlanetView[] })[];
+  systems: (Row & { hq: HqView; planets: (PlanetView & { cargo_lore?: PlanetCargo })[] })[];
   pools: PoolView[];
   /** The catalogue's weights, lightest first: the order the page lists ships in. */
   weights: string[];
@@ -91,14 +96,18 @@ function cargo(value: unknown): { id: string; label: string } | null {
   } catch { return null; }
 }
 
-function voyageRows(voyages: Row[], assignmentEvents: EventRow[], ctx: OwnerCtx, ships: Map<string, ShipView>): VoyageView[] {
+function voyageRows(voyages: Row[], assignmentEvents: EventRow[], ctx: OwnerCtx, ships: Map<string, ShipView>, planetCargo?: PlanetCargo): VoyageView[] {
   return voyages.map((voyage) => {
     const launched = assignmentEvents.find((event) => event.kind === "voyage.launched" && event.voyage_id === voyage["id"]);
     const refuelFor = launched?.payload["refuel_for"];
     const found = ships.get(String(voyage["ship_id"]));
     const ship = found === undefined ? null : { name: String(found["name"]), faction: String(found["faction"]), weight: String(found["weight"]), formation_name: found.formation.name };
     const direction = voyage["role"] === "carry" && (voyage["direction"] === "hq" || voyage["direction"] === "planet") ? voyage["direction"] : null;
-    return { ...voyage, owner: ownerFromLaunch(voyage, launched, ctx), refuel_for: typeof refuelFor === "string" ? refuelFor : null, cargo: cargo(voyage["cargo"]), ship, direction };
+    const lore = direction === "planet" ? planetCargo?.incoming : direction === "hq" && planetCargo?.outgoing ? [planetCargo.outgoing] : undefined;
+    return {
+      ...voyage, owner: ownerFromLaunch(voyage, launched, ctx), refuel_for: typeof refuelFor === "string" ? refuelFor : null,
+      cargo: cargo(voyage["cargo"]), ship, direction, ...(lore?.length ? { cargo_lore: lore } : {}),
+    };
   });
 }
 
@@ -158,9 +167,15 @@ function specEntries(g: Galaxy, assigned: Set<string>): SpecEntry[] {
 
 export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; readyToSend?: number }): Snapshot {
   const cursor = g.db.get<{ id: number }>("events.maxId")?.id ?? 0;
-  const systems = g.db.all("systems.all").map((s) => {
-    const shown = showSystem(g, String(s["id"]));
-    return { ...shown.system, hq: shown.hq, planets: shown.planets };
+  const systems: Snapshot["systems"] = g.db.all("systems.all").map((s) => {
+    const id = String(s["id"]);
+    const shown = showSystem(g, id);
+    const lore = systemCargo(g, id, shown.planets);
+    const planets = shown.planets.map((planet) => {
+      const cargo = lore.get(String(planet["id"]));
+      return cargo ? { ...planet, cargo_lore: cargo } : planet;
+    });
+    return { ...shown.system, hq: shown.hq, planets };
   });
   const fleet = shipViews(g.db.all("ships.all"));
   const ships = new Map(fleet.map((ship) => [String(ship["id"]), ship]));
@@ -178,7 +193,7 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
     if (planet.stage !== undefined) {
       const carry = g.db.all("voyages.carryByPlanet", { planet_id: planet["id"] });
       const carryEvents = carry.flatMap((voyage) => g.db.all("events.byVoyage", { voyage_id: voyage["id"] }).map(rowToEvent));
-      voyages.push(...voyageRows(carry, carryEvents, ctx, ships).map((voyage) => ({ ...voyage, owner: null, refuel_for: null })));
+      voyages.push(...voyageRows(carry, carryEvents, ctx, ships, planet.cargo_lore).map((voyage) => ({ ...voyage, owner: null, refuel_for: null })));
     }
   }
   const inFlight = g.db.all("voyages.inFlight");

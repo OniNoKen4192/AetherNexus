@@ -1,5 +1,8 @@
 import { test } from "node:test"; import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
+import "../guard.mjs";
 import { buildEnv, makeTouchGate, mapMessage, createClaudeAdapter } from "../../dist/providers/claude-sdk/index.js";
+import { buildAdapters } from "../../dist/providers/index.js";
 
 const sig = { signal: new AbortController().signal };
 const hookIn = (tool_name, file_path, extra = {}) => ({ hook_event_name: "PreToolUse", tool_name, tool_input: { file_path, ...extra }, tool_use_id: "1", session_id: "s", cwd: "/repo/wt" });
@@ -85,6 +88,28 @@ test("allowed rate limits emit fuel before status text", () => {
 });
 
 const okResult = { type: "result", subtype: "success", session_id: "s", num_turns: 1, total_cost_usd: 0, usage: {}, result: "STATUS: IMPLEMENTED" };
+
+test("text completion runs one isolated tool-free turn using the provider's existing configuration", async () => {
+  let seen;
+  const query = ({ prompt, options }) => {
+    seen = { prompt, options };
+    assert.deepEqual(readdirSync(options.cwd), []);
+    return (async function* () { yield { ...okResult, result: '{"cargo":[]}' }; })();
+  };
+  const adapter = createClaudeAdapter("claude", { adapter: "claude-sdk", max_turns: 7, max_budget_usd: 1 }, { query });
+  assert.equal(await adapter.completeText("cargo prompt", { model: "cheap", ...sig }), '{"cargo":[]}');
+  assert.equal(seen.prompt, "cargo prompt");
+  const { cwd, model, tools, settingSources, mcpServers, strictMcpConfig, persistSession, maxTurns, maxBudgetUsd } = seen.options;
+  assert.deepEqual({ model, tools, settingSources, mcpServers, strictMcpConfig, persistSession, maxTurns, maxBudgetUsd }, {
+    model: "cheap", tools: [], settingSources: [], mcpServers: {}, strictMcpConfig: true, persistSession: false, maxTurns: 1, maxBudgetUsd: 1,
+  });
+  assert.equal(existsSync(cwd), false);
+});
+
+test("the real-adapter guard covers text completion along with voyage dispatch", { skip: !!process.env.NEXUS_LIVE }, () => {
+  const { claude } = buildAdapters({ providers: { claude: { adapter: "claude-sdk" } } }, { scriptsDir: "" });
+  assert.throws(() => claude.completeText("prompt", { model: "cheap", ...sig }), /NEXUS_NO_REAL_ADAPTERS/);
+});
 const job = { voyageId: "v", role: "implement", specPath: "s", specText: "", prompt: "P", round: 2, previousSessionId: "prev" };
 const ctx = (signal = new AbortController().signal) => ({ cwd: "/wt", touch: ["src/**"], timeoutMs: 1000, signal });
 async function run(a, j = job, c = ctx()) { const events = []; for await (const e of a.dispatch(j, c)) events.push(e); return events; }

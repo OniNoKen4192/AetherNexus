@@ -27,10 +27,15 @@ export type PlanetState = {
   line: string;
 };
 export type HqView = { delivered: number; streams: number };
-export type PlanetRow = Row & { moons: Row[]; stage?: number | null; blocked?: string | null; state?: PlanetState; actions?: PlanetAction[] };
+export type CargoLore = { stream_id: string; label: string; description: string; manufacturer?: string; designation?: string };
+export type PlanetRow = Row & {
+  moons: Row[]; stage?: number | null; blocked?: string | null; state?: PlanetState; actions?: PlanetAction[];
+  cargo_lore?: { outgoing: CargoLore | null; incoming: CargoLore[] };
+};
 export type VoyageView = Row & {
   owner: Owner | null; refuel_for: string | null;
   cargo: { id: string; label: string } | null;
+  cargo_lore?: CargoLore[];
   ship: { name: string; faction: string; weight: string; formation_name: string } | null;
   direction?: "hq" | "planet" | null;
 };

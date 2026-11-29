@@ -1,5 +1,5 @@
 import type { Bridge } from "../store";
-import type { Failure, PlanetRow, Row } from "../types";
+import type { Failure, PlanetRow, Row, VoyageView } from "../types";
 import { timeText } from "../gauge";
 import { asFuelWait, fuelWaitText, needsAttention, parkReasonText, refuelledText, statusText } from "../labels";
 import { asPlanetState, groupByStage, hqText, unstaged, voyagesOfMoon } from "../planets";
@@ -7,6 +7,7 @@ import { asCargo, asVoyageShip, voyageSentence } from "../ships";
 import { NewSystem } from "./NewSystem";
 import { AssignStream, AssignSpec } from "./Assign";
 import { PlanetActions } from "./PlanetActions";
+import { CargoName } from "./CargoName";
 
 const text = (value: unknown): string => typeof value === "string" ? value : "";
 const strings = (value: unknown): string[] => Array.isArray(value)
@@ -51,11 +52,26 @@ function MoonRows({ b, planet, failures }: { b: Bridge; planet: PlanetRow; failu
   </div>;
 }
 
+function TransferManifest({ voyage }: { voyage: VoyageView }) {
+  const cargo = voyage.cargo_lore;
+  const ship = voyageSentence({ ship: asVoyageShip(voyage.ship), cargo: null });
+  if (!cargo?.length || ship === null) return null;
+  return <div className="voyage-ship">
+    <span>{voyage.direction === "hq" ? "Transfer to Fleet HQ" : "Supply run from Fleet HQ"}</span>
+    <span>{ship}, carrying {cargo.map((item, index) => <span key={item.stream_id}>
+      {index > 0 && ", "}<CargoName cargo={item} showProducer />
+    </span>)}</span>
+    <span>{statusText(text(voyage["status"]))}</span>
+  </div>;
+}
+
 function Planet({ b, planet, systemId, failures, staged }: { b: Bridge; planet: PlanetRow; systemId: string; failures: Failure[]; staged: boolean }) {
   const planetName = text(planet["name"]);
   const state = staged ? asPlanetState(planet.state) : null;
   const blocked = planet.stage === null && typeof planet.blocked === "string" ? planet.blocked : null;
   const stateClass = state?.adrift ? " attention-label" : state?.reconciling ? " waiting-label" : "";
+  const cargo = planet.cargo_lore;
+  const transfers = (b.snapshot?.voyages ?? []).filter((voyage) => voyage["role"] === "carry" && voyage["planet_id"] === planet["id"] && voyage.cargo_lore?.length);
   return <div className="system-planet">
     <div className="planet-line">
       <h3>{planetName}{planet["body_status"] === "barren" && <span className="system-barren">barren</span>}</h3>
@@ -65,6 +81,10 @@ function Planet({ b, planet, systemId, failures, staged }: { b: Bridge; planet: 
         <PlanetActions b={b} planet={planet} />
       </>}
     </div>
+    {cargo?.outgoing && <div className="voyage-ship">Produces <CargoName cargo={cargo.outgoing} /></div>}
+    {cargo && cargo.incoming.length > 0 && <div className="voyage-ship">Receives {cargo.incoming.map((item) =>
+      <span key={item.stream_id}><CargoName cargo={item} /> <code>{item.stream_id}</code></span>)}</div>}
+    {transfers.map((voyage) => <TransferManifest voyage={voyage} key={text(voyage["id"])} />)}
     {planet["body_status"] === "barren" && <AssignStream b={b} systemId={systemId} planetName={planetName} />}
     <MoonRows b={b} planet={planet} failures={failures} />
   </div>;

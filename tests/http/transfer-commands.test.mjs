@@ -64,6 +64,8 @@ test("3, 5-6: snapshot and show carry the waterfall, HQ counts, actions and carr
     assert.equal(carry.status, "docked");
     assert.equal(carry.owner, null);
     assert.ok(carry.cargo && typeof carry.cargo.label === "string");
+    assert.equal(Object.hasOwn(carry, "cargo_lore"), false);
+    assert.ok(snapSystem.planets.every((planet) => !Object.hasOwn(planet, "cargo_lore")));
     assert.equal(carry.ship.faction, "hq");
     assert.ok(snap.voyages.filter((voyage) => voyage.role !== "carry").every((voyage) => voyage.direction === null));
     assert.ok(snap.fleet.some((ship) => ship.fleet === "hq"));

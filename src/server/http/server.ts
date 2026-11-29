@@ -14,6 +14,7 @@ import { createVoyageRunner, type VoyageRunner } from "./runner.js";
 import { createScheduler } from "../scheduler/loop.js";
 import { recoverStrandedShips } from "../commands/park.js";
 import { plan } from "../scheduler/plan.js";
+import { startCargoLore } from "../cargo-lore.js";
 
 export { checkRequest } from "./auth.js";
 
@@ -144,7 +145,8 @@ export async function startServer(g: Galaxy, opts: { port?: number; token?: stri
     if (released.length) process.stderr.write(`released ${released.length} stranded ${released.length === 1 ? "ship" : "ships"}: ${released.map((r) => r.name).join(", ")}\n`);
   } catch (err) { process.stderr.write(`could not check for stranded ships: ${err instanceof Error ? err.message : String(err)}\n`); }
   const state = { port: wantPort, token };
-  const feed = createFeed(g, { pollMs: opts.pollMs ?? 250 });
+  let lore: ReturnType<typeof startCargoLore>;
+  const feed = createFeed(g, { pollMs: opts.pollMs ?? 250, onEvents: (rows) => lore?.onEvents(rows) });
   const runner = createVoyageRunner({ onFailure: () => feed.notify() });
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -196,11 +198,13 @@ export async function startServer(g: Galaxy, opts: { port?: number; token?: stri
 
   const scheduler = createScheduler(g, { runner, pollMs: opts.pollMs ?? 250, tickMs: opts.schedulerTickMs ?? 5000 });
   scheduler.wake();
+  lore = startCargoLore(g);
 
   let closing: Promise<void> | undefined;
   return {
     port, token, url: `http://127.0.0.1:${port}/?token=${token}`,
     close: () => closing ??= (async () => {
+      lore?.stop();
       // The scheduler first, so nothing new is started while the voyages in flight are being interrupted.
       await scheduler.stop();
       await runner.abortAll();

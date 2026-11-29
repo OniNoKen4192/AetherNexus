@@ -14,7 +14,8 @@ function placeholder(id: string): ProviderAdapter {
 
 /** The suite's switch (tests/guard.mjs): with it set no real adapter flies, in this process or in a child that inherits the environment. */
 function grounded(id: string, adapter: ProviderAdapter, kind: string): ProviderAdapter {
-  return { ...adapter, dispatch(): never { throw new Error(`NEXUS_NO_REAL_ADAPTERS is set: provider '${id}' uses the real '${kind}' adapter and will not fly — in a test, pin c.roles to a fake provider`); } };
+  const refuse = (): never => { throw new Error(`NEXUS_NO_REAL_ADAPTERS is set: provider '${id}' uses the real '${kind}' adapter and will not fly — in a test, pin c.roles to a fake provider`); };
+  return { ...adapter, dispatch: refuse, ...(adapter.completeText ? { completeText: refuse } : {}) };
 }
 
 export function buildAdapters(config: NexusConfig, deps: { scriptsDir: string }): Record<string, ProviderAdapter> {
