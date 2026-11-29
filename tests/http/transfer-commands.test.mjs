@@ -33,7 +33,8 @@ test("1-2: transfer and supplies are synchronous HTTP commands with strict bodie
     assert.ok(refusal);
     const mapped = errorResponse(refusal);
     assert.equal(mapped.status, 409);
-    assert.match(mapped.body.error, /no cargo|nothing to transfer|needs no/);
+    const planetC = showSystem(w.g, w.systemId).planets.find((planet) => planet.id === w.planetOf("C"));
+    assert.equal(mapped.body.error, `planet ${planetC.name} holds no cargo`);
   } finally { w.cleanup(); }
 });
 

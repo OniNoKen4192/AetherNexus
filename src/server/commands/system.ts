@@ -44,6 +44,6 @@ export function showSystem(g: Galaxy, systemId: string): { system: Row; hq: HqVi
     const stage = stages.get(String(p["id"]));
     return stage === undefined ? base : { ...base, stage: stage.stage, blocked: stage.blocked, state: planetState(g, stage.planetId), actions: planetActions(g, stage.planetId) };
   });
-  const assigned = planets.filter((planet) => planet["body_status"] === "assigned" || planet["body_status"] === "settled");
+  const assigned = planets.filter((planet) => planet.stage !== undefined);
   return { system, hq: { delivered: assigned.filter((planet) => planet["delivered_event_id"] !== null).length, streams: assigned.length }, planets };
 }

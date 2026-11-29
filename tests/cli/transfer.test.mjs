@@ -40,16 +40,24 @@ test("7: CLI assigns dependencies, transfers cargo and sends supplies", () => {
 test("8-9: CLI errors, JSON, system show and status retain old output and append waterfall reads", () => {
   const w = setup();
   try {
+    const system = JSON.parse(nexus(w.dir, "system", "show", w.system.systemId, "--json").out);
+    const planetA = system.planets.find((planet) => planet.id === w.a.planetId);
+    const planetC = system.planets.find((planet) => planet.id === w.c.planetId);
     const refusal = nexus(w.dir, "transfer", "send", w.c.planetId);
-    assert.equal(refusal.code, 2); assert.equal(refusal.out, ""); assert.match(refusal.err, /no cargo|nothing to transfer|needs no/);
+    assert.equal(refusal.code, 2); assert.equal(refusal.out, ""); assert.equal(refusal.err.replaceAll("\r\n", "\n"), `planet ${planetC.name} holds no cargo\n`);
     const usage = nexus(w.dir, "transfer", "send"); assert.equal(usage.code, 1); assert.match(usage.err, /usage:/i);
     for (const args of [["delivery", "send", "T1", "--provider", "fake", "--quiet"], ["customs", "send", "T1", "--provider", "fake", "--quiet"], ["cargo", "dock", "T1"]]) assert.equal(nexus(w.dir, ...args).code, 0);
     const json = nexus(w.dir, "transfer", "send", w.a.planetId, "--json");
     assert.equal(json.code, 0, json.err); assert.equal(JSON.parse(json.out).outcome, "docked");
+    const existing = [`${w.system.systemId}  Demo`, ...system.planets.map((planet) => `  ${planet.id}  ${planet.name}  moons: ${planet.moons.length}`)];
+    const waterfall = [`Stage 1  ${planetA.name}  A  delivered to Fleet HQ`, `Stage 2  ${planetC.name}  C  waiting for supplies from Fleet HQ`, "Fleet HQ: 1 of 2 streams delivered"];
     const shown = nexus(w.dir, "system", "show", w.system.systemId);
-    assert.match(shown.out, new RegExp(`${w.system.systemId}  Demo`)); assert.match(shown.out, /moons: /); assert.match(shown.out, /Stage 1  .+  A  delivered to Fleet HQ/); assert.match(shown.out, /Fleet HQ: 1 of 2 streams delivered/);
+    assert.equal(shown.out.replaceAll("\r\n", "\n"), [...existing, ...waterfall].join("\n") + "\n");
     const status = nexus(w.dir, "status");
-    assert.match(status.out, /task\s+body\s+status/); assert.match(status.out, /T1/); assert.match(status.out, new RegExp(`\\n\\r?\\n${w.system.systemId}\\r?\\n`)); assert.match(status.out, /Stage 1  .+  A  delivered to Fleet HQ/); assert.match(status.out, /Fleet HQ: 1 of 2 streams delivered/);
+    const statusLines = status.out.replaceAll("\r\n", "\n").split("\n");
+    assert.match(statusLines[0], /^task\s+body\s+status\s+round\s+latest voyage$/);
+    assert.match(statusLines[1], /^T1\s+\S+\s+merged\s+1\s+docked \(.+\)$/);
+    assert.deepEqual(statusLines.slice(2), ["", w.system.systemId, ...waterfall, ""]);
   } finally { w.cleanup(); }
 });
 
