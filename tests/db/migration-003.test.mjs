@@ -30,7 +30,7 @@ test("003 keeps every ship, voyage and verdict of a schema-2 database", async ()
   const expected = { ...before, ships: before.ships.map(asLegacy), voyages: before.voyages.map((v) => ({ ...v, cargo: null })) };
 
   const db = openDb(oldSchemaFile(2, (raw) => copyRowsDown(w.g.db.raw, raw)));
-  assert.equal(schemaVersion(db.raw), "3");
+  assert.equal(schemaVersion(db.raw), "4");   // 004 runs after it and changes none of these rows
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1));
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
   assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
@@ -71,8 +71,9 @@ test("003 changes only ships and adds one column to voyages", () => {
   assert.match(ships, /job TEXT NOT NULL CHECK \(job IN \('delivery','customs','transfer','survey'\)\)/);
   assert.doesNotMatch(ships, /\bclass\b/);
   assert.deepEqual(db.raw.prepare("PRAGMA table_info(ships)").all().map((c) => c.name), ["id", "name", "job", "fleet", "faction", "weight", "formation", "status", "voyage_count", "last_event_id"]);
-  assert.equal(tableSql(db.raw, "voyages"), tableSql(old, "voyages").replace(/\)$/, ", cargo TEXT CHECK (cargo IS NULL OR json_valid(cargo)))"));
-  for (const t of ["events", "systems", "planets", "moons", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  // voyages, planets and moons are changed again by 004 (tests/db/migration-004.test.mjs); 003's part of voyages is the cargo column
+  assert.match(tableSql(db.raw, "voyages"), /cargo TEXT CHECK \(cargo IS NULL OR json_valid\(cargo\)\)/);
+  for (const t of ["events", "systems", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
   const named = (raw) => indexes(raw).filter((i) => i.sql !== null);   // automatic indexes are renumbered when a table is rebuilt
   assert.deepEqual(named(db.raw), named(old));
   assert.deepEqual(indexes(db.raw).filter((i) => i.tbl_name === "ships").length, indexes(old).filter((i) => i.tbl_name === "ships").length, "ships keeps its primary key and unique name");
@@ -115,10 +116,10 @@ test("a failure in the middle of 003 leaves the database at schema 2 with every 
   raw.close(); w.cleanup();
 });
 
-test("a fresh database arrives at schema 3 and an already-migrated one is left alone", () => {
+test("a fresh database arrives at the newest schema and an already-migrated one is left alone", () => {
   const f = tmpDb(); const a = openDb(f); const sql = tableSql(a.raw, "ships"); a.close();
   const b = openDb(f);
-  assert.equal(schemaVersion(b.raw), "3");
+  assert.equal(schemaVersion(b.raw), "4");
   assert.equal(tableSql(b.raw, "ships"), sql);
   assert.match(migrationSql(3), /legacy-delivery/);
   b.close();

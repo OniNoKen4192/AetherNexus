@@ -18,6 +18,13 @@ export function weightFor(
   return "standard";
 }
 
+/** The weight of a transfer, from how many units it carries (moons' work, or streams of supplies). */
+export function transferWeight(units: number, weights: readonly string[]): string {
+  if (units <= 1) return weights[0]!;
+  if (units <= 4) return weights[Math.min(1, weights.length - 1)]!;
+  return weights[weights.length - 1]!;
+}
+
 /** One message per provider weight the catalogue does not list; empty when every configured weight is known. */
 export function unknownWeights(config: NexusConfig, catalogue: Catalogue): string[] {
   const errors: string[] = [];

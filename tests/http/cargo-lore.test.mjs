@@ -1,22 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { startServer } from "../../dist/server/http/server.js";
 import { openGalaxy } from "../../dist/server/galaxy.js";
 import { assignPlanet } from "../../dist/server/commands/assign.js";
-import { worldWithMoon } from "../fixtures/world.mjs";
+import { sendSupplies, sendTransfer } from "../../dist/server/commands/transfer.js";
+import { recordReading } from "../../dist/server/limiter/pool.js";
+import { landMoon, worldWithStreams } from "../fixtures/waterfall.mjs";
 import { rawRequest, readFeed } from "./helpers.mjs";
 
-test("Bridge publishes resolved lore in place and completes deliveries while lore is pending or failing", { timeout: 10000 }, async (t) => {
-  const w = await worldWithMoon("happy", (config) => {
-    config.roles = { implement: ["fake"], review: ["fake"] };
-    config.automation.level = "roundabout";
-    config.cargo_lore = { provider: "fake", model: "test-fast" };
+test("Bridge waits for healthy fuel and adds lore to carry manifests as deliveries and transfers complete", { timeout: 30000 }, async (t) => {
+  const w = await worldWithStreams([
+    { id: "P1", moons: [{ id: "T1" }] }, { id: "P2", dependsOn: ["P1"] },
+  ], (config) => {
+    config.providers.lore = { adapter: "fake", pool: { kind: "window", reserve_floor: 0.2 } };
+    config.cargo_lore = { provider: "lore", model: "test-fast" };
   });
   const requested = Promise.withResolvers();
   const modelReply = Promise.withResolvers();
   const revised = Promise.withResolvers();
   let calls = 0;
-  w.g.adapters.fake.completeText = async (prompt, { model }) => {
+  w.g.adapters.lore.completeText = async (prompt, { model }) => {
     if (++calls === 1) {
       requested.resolve(model);
       return modelReply.promise;
@@ -27,7 +31,7 @@ test("Bridge publishes resolved lore in place and completes deliveries while lor
   let server;
   let feed;
   t.after(async () => { feed?.close(); try { await server?.close(); } finally { w.cleanup(); } });
-  server = await startServer(w.g, { port: 0, pollMs: 15, schedulerTickMs: 50 });
+  server = await startServer(w.g, { port: 0, pollMs: 15 });
   feed = readFeed(server, { since: 0 });
   assert.equal(await feed.status, 200);
   const read = async (path) => {
@@ -36,34 +40,49 @@ test("Bridge publishes resolved lore in place and completes deliveries while lor
     return response.json;
   };
 
+  await setTimeout(650);
+  assert.equal(calls, 0, "the lore provider has no fuel reading at startup");
+  recordReading(w.g, {}, "lore", { window: "five-hour", used: 0.2 });
   assert.equal(await requested.promise, "test-fast");
-  await feed.waitFor((rows) => rows.some((row) => row.kind === "voyage.docked" && row.task_id === "T1"));
+
+  await landMoon(w, "T1");
+  const transfer = sendTransfer(w.g, { planetId: w.planetOf("P1") });
+  const supply = sendSupplies(w.g, { planetId: w.planetOf("P2") });
+  assert.equal(transfer.outcome, "docked");
+  assert.equal(supply.outcome, "docked");
   const pending = await read("/api/moons/T1");
   assert.equal(pending.moon.status, "merged");
-  const delivery = pending.voyages.find((row) => row.role === "implement");
-  assert.match(delivery.stream_cargo.label, /cargo lot$/);
-  assert.equal(pending.voyages.find((row) => row.role === "review").stream_cargo, null);
+  const before = await read("/api/snapshot");
+  assert.ok(before.systems[0].planets.every((planet) => !Object.hasOwn(planet, "cargo_lore")));
+  assert.ok(before.voyages.every((voyage) => !Object.hasOwn(voyage, "cargo_lore")));
+  const ship = before.voyages.find((voyage) => voyage.id === transfer.voyageId);
+  assert.ok(ship.cargo.label);
+  assert.deepEqual(ship.cargo, JSON.parse(w.g.db.get("voyages.byId", { id: ship.id }).cargo));
 
   const product = { stream_id: "P1", label: "Calibrated lens blanks", description: "Precision optics for deep-space survey instruments.", manufacturer: "Atlas Optical", designation: "AO-14" };
-  modelReply.resolve(JSON.stringify({ cargo: [product] }));
+  const instrument = { stream_id: "P2", label: "Survey camera heads", description: "Optical assemblies for glacier mapping." };
+  modelReply.resolve(JSON.stringify({ cargo: [product, instrument] }));
   await feed.waitFor((rows) => rows.filter((row) => row.kind === "cargo.lore_recorded").length === 1);
-  const settled = await read("/api/moons/T1");
-  assert.deepEqual(settled.voyages.find((row) => row.id === delivery.id), { ...delivery, stream_cargo: product });
+  const after = await read("/api/snapshot");
+  assert.deepEqual(after.voyages.find((voyage) => voyage.id === transfer.voyageId), { ...ship, cargo_lore: [product] });
+  assert.deepEqual(after.voyages.find((voyage) => voyage.id === supply.voyageId).cargo_lore, [product]);
+  assert.ok(after.voyages.filter((voyage) => voyage.role !== "carry").every((voyage) => !Object.hasOwn(voyage, "cargo_lore")));
+  assert.deepEqual(await read("/api/moons/T1"), pending);
 
-  // A separate handle, as used by CLI assignment. Its downstream lore fails without changing its dependency.
+  // A separate handle, as used by CLI assignment. Failed generation preserves the waterfall and known inputs.
   const cli = openGalaxy(w.dir);
   let next;
   try {
-    next = assignPlanet(cli, { systemId: w.systemId, streamId: "P2", mission: "m", territory: ["docs/**"], dependsOn: ["P1"] });
+    next = assignPlanet(cli, { systemId: w.systemId, streamId: "P3", mission: "m", territory: ["docs/**"], dependsOn: ["P2"] });
   } finally { cli.close(); }
-  assert.deepEqual((await revised.promise).retained, [product]);
+  assert.deepEqual((await revised.promise).retained, [product, instrument]);
   await feed.waitFor((rows) => rows.filter((row) => row.kind === "cargo.lore_recorded").length === 2);
   const snapshot = await read("/api/snapshot");
   const planets = snapshot.systems[0].planets;
   const downstream = planets.find((planet) => planet.id === next.planetId);
-  assert.deepEqual(JSON.parse(downstream.depends_on), ["P1"]);
-  assert.deepEqual(downstream.stream_cargo.incoming, [product]);
-  assert.match(downstream.stream_cargo.outgoing.label, /cargo lot$/);
-  assert.deepEqual(planets.find((planet) => planet.id === w.planetId).stream_cargo.outgoing, product);
+  assert.deepEqual(JSON.parse(downstream.depends_on), ["P2"]);
+  assert.equal(downstream.stage, 3);
+  assert.deepEqual(downstream.cargo_lore, { outgoing: null, incoming: [instrument] });
+  assert.deepEqual(planets.find((planet) => planet.id === w.planetOf("P1")).cargo_lore.outgoing, product);
   assert.equal(calls, 3);
 });

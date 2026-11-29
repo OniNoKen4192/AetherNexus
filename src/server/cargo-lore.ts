@@ -1,16 +1,18 @@
-import { cargoGraph, fallbackCargo, parseCargoLore, type CargoLore, type CargoStream } from "../core/cargo-lore.js";
+import { cargoGraph, parseCargoLore, type CargoLore, type CargoStream } from "../core/cargo-lore.js";
 import type { PlanetKind } from "../core/bodies.js";
 import { THEMES } from "../core/names.js";
 import { appendAll, rowToEvent, type EventRow } from "../db/events.js";
 import type { Row } from "../db/open.js";
 import type { TextCompletion } from "../providers/adapter.js";
 import type { Galaxy } from "./galaxy.js";
+import { poolState } from "./limiter/pool.js";
 
 const EVENT = "cargo.lore_recorded";
 const MAX_PROMPT_BYTES = 32 * 1024;
 const TIMEOUT_MS = 8000;
+const ASSIGNMENT_DEBOUNCE_MS = 500;
 type RecordedCargo = { revision: string; generated: { signature: string; cargo: CargoLore }[] };
-export type PlanetCargo = { outgoing: CargoLore; incoming: CargoLore[] };
+export type PlanetCargo = { outgoing: CargoLore | null; incoming: CargoLore[] };
 
 function dependencies(value: unknown): string[] | null {
   if (value === null || value === undefined) return [];
@@ -51,27 +53,20 @@ function retained(graph: ReturnType<typeof cargoGraph>, previous: RecordedCargo 
 /** Bridge-only metadata. Every entry is keyed back to a planet in the existing projection. */
 export function systemCargo(g: Galaxy, systemId: string, rows?: readonly Row[]): Map<string, PlanetCargo> {
   try {
+    const previous = recorded(g, systemId);
+    if (!previous?.generated.length) return new Map();
     const { graph, planets } = loadGraph(g, systemId, rows);
-    if (planets.length === 0) return new Map();
-    let known = new Map<string, CargoLore>();
-    try { known = retained(graph, recorded(g, systemId)); }
-    catch { /* History is optional for the deterministic cargo view. */ }
-    const outputs = planets.map(({ planetId, stream }) => ({
-      planetId, stream, outgoing: known.get(stream.stream_id) ?? fallbackCargo(stream),
-    }));
-    const byStream = new Map<string, CargoLore>();
-    const duplicates = new Set<string>();
-    for (const { outgoing } of outputs) {
-      if (byStream.has(outgoing.stream_id)) duplicates.add(outgoing.stream_id);
-      byStream.set(outgoing.stream_id, outgoing);
-    }
-    for (const id of duplicates) byStream.delete(id);
-    return new Map(outputs.map(({ planetId, stream, outgoing }) => [planetId, {
-      outgoing, incoming: [...new Set(stream.depends_on ?? [])].flatMap((id) => {
-        const cargo = byStream.get(id);
+    const known = retained(graph, previous);
+    const entries = new Map<string, PlanetCargo>();
+    for (const { planetId, stream } of planets) {
+      const outgoing = known.get(stream.stream_id) ?? null;
+      const incoming = [...new Set(stream.depends_on ?? [])].flatMap((id) => {
+        const cargo = known.get(id);
         return cargo ? [cargo] : [];
-      }),
-    }]));
+      });
+      if (outgoing || incoming.length > 0) entries.set(planetId, { outgoing, incoming });
+    }
+    return entries;
   } catch { return new Map(); }
 }
 
@@ -100,8 +95,8 @@ async function attempt(complete: TextCompletion, prompt: string, model: string, 
 }
 
 /** Run after a graph has been committed, outside the caller's assignment or execution path. */
-export async function generateCargoLore(g: Galaxy, systemId: string, complete: TextCompletion, options: { model: string; signal: AbortSignal; timeoutMs?: number }): Promise<void> {
-  const { signal, model, timeoutMs = TIMEOUT_MS } = options;
+export async function generateCargoLore(g: Galaxy, systemId: string, complete: TextCompletion, options: { provider: string; model: string; signal: AbortSignal; timeoutMs?: number }): Promise<"held" | undefined> {
+  const { signal, provider, model, timeoutMs = TIMEOUT_MS } = options;
   if (signal.aborted) return;
   const { graph } = loadGraph(g, systemId);
   if (!graph.complete || graph.nodes.length === 0) return;
@@ -117,6 +112,11 @@ export async function generateCargoLore(g: Galaxy, systemId: string, complete: T
   })}`;
   if (wanted.size > 0 && Buffer.byteLength(prompt) <= MAX_PROMPT_BYTES) {
     for (let i = 0; i < 2 && !signal.aborted; i++) {
+      // Fiction can wait for a verified reserve, even for providers that can fly a normal voyage with an unknown pool.
+      if (poolState(g, provider, model).state !== "ok") {
+        if (i === 0) return "held";
+        break;
+      }
       const raw = await attempt(complete, prompt, model, signal, timeoutMs);
       const manifest = raw === null ? null : parseCargoLore(raw, wanted);
       if (manifest === null) continue;
@@ -144,28 +144,41 @@ export async function generateCargoLore(g: Galaxy, systemId: string, complete: T
 export function startCargoLore(g: Galaxy): { onEvents(rows: readonly EventRow[]): void; stop(): void } | undefined {
   const config = g.config.cargo_lore;
   if (!config) return;
-  const provider = Object.hasOwn(g.adapters, config.provider) ? g.adapters[config.provider] : undefined;
+  const providerId = config.provider;
+  const provider = Object.hasOwn(g.adapters, providerId) ? g.adapters[providerId] : undefined;
   const complete = provider?.completeText?.bind(provider);
   if (!complete) return;
-  const model = config.model?.trim() || g.config.providers[config.provider]?.models?.["fast"]?.trim() || "haiku";
+  const model = config.model?.trim() || g.config.providers[providerId]?.models?.["fast"]?.trim() || "haiku";
   const controller = new AbortController();
   const pending = new Set<string>();
+  const held = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
 
   function wake(): void {
-    if (running || controller.signal.aborted) return;
-    running = true;
-    setImmediate(() => void run());
+    if (controller.signal.aborted || pending.size === 0) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      void run();
+    }, ASSIGNMENT_DEBOUNCE_MS);
   }
 
   async function run(): Promise<void> {
-    for (const systemId of pending) {
+    if (running || controller.signal.aborted) return;
+    running = true;
+    const systems = [...pending];
+    pending.clear();
+    for (const systemId of systems) {
       if (controller.signal.aborted) break;
-      pending.delete(systemId);
-      try { await generateCargoLore(g, systemId, complete!, { model, signal: controller.signal }); }
-      catch { /* The Bridge can still show deterministic cargo. */ }
+      held.delete(systemId);
+      try {
+        const result = await generateCargoLore(g, systemId, complete!, { provider: providerId, model, signal: controller.signal });
+        if (result === "held") held.add(systemId);
+      } catch { /* Cargo lore is optional for Bridge reads. */ }
     }
     running = false;
+    if (timer === undefined) wake();
   }
 
   setImmediate(() => {
@@ -180,9 +193,19 @@ export function startCargoLore(g: Galaxy): { onEvents(rows: readonly EventRow[])
 
   return {
     onEvents(rows) {
-      for (const row of rows) if (row.kind === "planet.assigned" && row.system_id) pending.add(row.system_id);
-      if (pending.size > 0) wake();
+      let changed = false;
+      for (const row of rows) {
+        if (row.kind === "planet.assigned" && row.system_id) {
+          pending.add(row.system_id);
+          changed = true;
+        }
+        if (held.size > 0 && row.provider === providerId && (row.kind === "fuel.reading" || row.kind === "voyage.returned")) {
+          for (const systemId of held) pending.add(systemId);
+          changed = true;
+        }
+      }
+      if (changed) wake();
     },
-    stop() { controller.abort(); pending.clear(); },
+    stop() { controller.abort(); clearTimeout(timer); pending.clear(); held.clear(); },
   };
 }

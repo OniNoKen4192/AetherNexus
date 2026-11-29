@@ -13,6 +13,7 @@ import { endOutOfFuel } from "../limiter/wall.js";
 import { amendForFix } from "./customs.js";
 import { requireTreeAnswered } from "./decision.js";
 import { dependencyState } from "./deps.js";
+import { parseReconciles } from "./reconcile.js";
 import { loadMoon, loadPlanet, moonScope, parkVoyage, refuseIfAtCap, refuseIfSkyFull, promptPath, moonTouch, renderPrompt, runVoyage } from "../dispatch.js";
 
 const NEXUS_AUTHOR = { name: "nexus", email: "nexus@nexus.local" };
@@ -37,7 +38,10 @@ export class BaselineTampered extends Error {
  * `baseline_sha` the latest moon.gated recorded (else BaselineTampered); Nexus carry-over commits are exempt by exact SHA.
  */
 export function auditTask(g: Galaxy, p: { taskId: string; worktree: string }, auditFn: typeof audit = audit): AuditReport {
-  const gatedEvents = g.db.all("events.byAssignment", { assignment_id: loadMoon(g, p.taskId).assignment_id }).map(rowToEvent).filter((e) => e.kind === "moon.gated");
+  const moon = loadMoon(g, p.taskId);
+  const gatedEvents = g.db.all("events.byAssignment", { assignment_id: moon.assignment_id }).map(rowToEvent).filter((e) => e.kind === "moon.gated");
+  // A reconciliation task has reconciled nothing while a conflict marker is left in one of its files.
+  const noMarkersIn = parseReconciles((moon as { reconciles?: string | null }).reconciles) ? moonTouch(moon) : undefined;
   const statePath = path.join(g.paths.stateDir, `${p.taskId}.json`);
   if (fs.existsSync(statePath)) {
     const expected = gatedEvents[gatedEvents.length - 1]?.payload["baseline_sha"];
@@ -45,7 +49,7 @@ export function auditTask(g: Galaxy, p: { taskId: string; worktree: string }, au
     if (sha256(fs.readFileSync(statePath, "utf8")) !== expected) throw new BaselineTampered(`${statePath} does not match the hash recorded when task ${p.taskId} was gated`);
   }
   const ignoreShas = gatedEvents.map((e) => e.payload["carried_sha"]).filter((x): x is string => typeof x === "string");
-  return auditFn({ git: g.git, worktree: p.worktree, taskId: p.taskId, routing: g.config.routing, pipeline: g.config.pipeline, stateDir: g.paths.stateDir, ignoreShas });
+  return auditFn({ git: g.git, worktree: p.worktree, taskId: p.taskId, routing: g.config.routing, pipeline: g.config.pipeline, stateDir: g.paths.stateDir, ignoreShas, ...(noMarkersIn ? { noMarkersIn } : {}) });
 }
 
 /** Run the audit; if it throws, park the voyage (reason audit_error, or baseline_tampered) instead of stranding the moon in 'implementing'. */
@@ -118,8 +122,15 @@ export async function sendDelivery(
   } else if (!relaunch && status !== "emitted" && status !== "gated") {
     throw new Refusal(`moon ${taskId} is '${status}' — it cannot be launched from there`);
   }
-  const { visited, waitingOn } = dependencyState(g, taskId);
+  const { visited, waitingOn, waitingOnPlanets, suppliesDue } = dependencyState(g, taskId);
   if (!visited && waitingOn.length > 0) throw new Refusal(`moon ${taskId} is waiting on ${waitingOn.join(", ")} — a delivery can be sent once they are settled`);
+  // A planet that depends on other streams builds on their work: no first delivery goes there until that work is at Fleet HQ
+  // and has been carried out to the planet. A reconciliation task is exempt: it is how the planet's supplies arrive.
+  const reconciles = parseReconciles((moon as { reconciles?: string | null }).reconciles);
+  if (!visited && !reconciles) {
+    if (waitingOnPlanets.length > 0) throw new Refusal(`moon ${taskId} is waiting on stream ${waitingOnPlanets.join(", ")} — a delivery can be sent once that work is at Fleet HQ`);
+    if (suppliesDue) throw new Refusal(`moon ${taskId} is waiting for supplies from Fleet HQ`);
+  }
   const fixRound = status === "audited";
   const round = fixRound || relaunch ? moon.round + 1 : moon.round || 1;
 
@@ -155,6 +166,16 @@ export async function sendDelivery(
   if (!planet.branch) throw new Refusal(`planet '${planet.id}' has no branch`);
   const hadWorktree = fs.existsSync(worktree);
   g.git.worktreeAdd(worktree, branch, g.git.revParse(planet.branch));
+  // A reconciliation task starts from both sides: Fleet HQ's work is merged into the moon's branch and committed as it
+  // stands, conflict markers included, before the gate takes its baseline. The delivery then changes only the files the
+  // two sides disagree on. Done once, on the first visit; a later round keeps the baseline it started from.
+  if (reconciles && !visited) {
+    const system = g.db.get<{ integration_branch: string }>("systems.byId", { id: planet.system_id });
+    if (!system) throw new Refusal(`system '${planet.system_id}' does not exist`);
+    if (!g.git.isAncestor(g.git.revParse(system.integration_branch), branch)) {
+      g.git.mergeKeepingConflicts(worktree, system.integration_branch, `nexus: reconcile ${taskId} with Fleet HQ`, NEXUS_AUTHOR);
+    }
+  }
   syncIn(specAbs, path.join(worktree, moon.spec_path));
   // A FIX round starts from a clean baseline: the previous round's work becomes a nexus-authored commit
   // (the audit ignores nexus commits), so this round's audit shows only this round's changes.
@@ -254,6 +275,7 @@ export async function sendDelivery(
         report.forbidden.length ? `forbidden: ${report.forbidden.map((f) => f.path).join(", ")}` : "",
         report.commits_past_base.length ? `commits past base: ${report.commits_past_base.length}` : "",
         report.spec_modified ? "spec body modified" : "",
+        report.conflict_markers.length ? `conflict markers left in: ${report.conflict_markers.join(", ")}` : "",
       ].filter(Boolean).join("; ");
       parkVoyage(g, { taskId, voyageId: outcome.voyageId, shipId: outcome.shipId, reason: "audit_violations", details: why });
     }

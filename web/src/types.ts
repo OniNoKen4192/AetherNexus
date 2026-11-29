@@ -17,19 +17,34 @@ export type PoolView = {
 export type FuelWait = { provider: string; reason: string; until?: string };
 export type RefuelOffer = { provider: string; model: string };
 export type ShipView = Row & { formation: { id: string; name: string; vessels: { hull: string; count: number; role: string }[] } };
+export type PlanetAction = "transfer" | "supply";
+export type PlanetState = {
+  planetId: string; streamId: string; moons: { assigned: number; settled: number };
+  holdsCargo: boolean; cargoUnits: number; cargoReady: boolean; delivered: boolean;
+  waitingOn: { stream: string; reason: string }[]; supplyDue: boolean;
+  reconciling: { taskId: string; files: number } | null;
+  adrift: { voyageId: string; reason: string; to: "hq" | "planet" } | null;
+  line: string;
+};
+export type HqView = { delivered: number; streams: number };
 export type CargoLore = { stream_id: string; label: string; description: string; manufacturer?: string; designation?: string };
+export type PlanetRow = Row & {
+  moons: Row[]; stage?: number | null; blocked?: string | null; state?: PlanetState; actions?: PlanetAction[];
+  cargo_lore?: { outgoing: CargoLore | null; incoming: CargoLore[] };
+};
 export type VoyageView = Row & {
   owner: Owner | null; refuel_for: string | null;
   cargo: { id: string; label: string } | null;
-  stream_cargo?: CargoLore | null;
+  cargo_lore?: CargoLore[];
   ship: { name: string; faction: string; weight: string; formation_name: string } | null;
+  direction?: "hq" | "planet" | null;
 };
 
 export type Snapshot = {
   cursor: number; repo: string; rung: string; ready_to_send: number;
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
   roles: { implement: string[]; review: string[] };
-  systems: (Row & { planets: (Row & { moons: Row[]; stream_cargo?: { outgoing: CargoLore; incoming: CargoLore[] } | null })[] })[];
+  systems: (Row & { hq?: HqView; planets: PlanetRow[] })[];
   voyages: VoyageView[];
   weights: string[];
   fleet: ShipView[]; pools: PoolView[]; decisions: Row[]; specs: SpecEntry[]; failures: Failure[];

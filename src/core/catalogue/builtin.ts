@@ -10,6 +10,8 @@ const openaiAdjectives = ["Bright", "Calm", "Clear", "Constant", "Distant", "Ear
 const openaiNouns = ["Beacon", "Compass", "Crossing", "Dawn", "Harbor", "Horizon", "Journey", "Lantern", "Meridian", "Passage", "Pathfinder", "Promise", "Reach", "Sail", "Star", "Steward", "Tide", "Venture", "Waypoint", "Wind"];
 const anthropicAdjectives = ["Amber", "Ancient", "Autumn", "Cedar", "Crimson", "Deep", "Flint", "Iron", "Mossy", "Ochre", "Old", "Red", "River", "Rugged", "Sable", "Stone", "Timber", "Umber", "Wild", "Winter"];
 const anthropicNouns = ["Badger", "Canyon", "Cliff", "Crane", "Elk", "Falcon", "Forest", "Fox", "Grove", "Heron", "Mesa", "Mountain", "Oak", "Raven", "Ridge", "Stag", "Summit", "Trail", "Valley", "Wolf"];
+const hqAdjectives = ["Standing", "Sovereign", "Steadfast", "Ordered", "Ready", "Unified", "Central", "Strategic", "Martial", "Coordinated", "Enduring", "Exact", "Forward", "Grand", "Loyal", "Paramount", "Proven", "Secure"];
+const hqNouns = ["Mandate", "Charter", "Relay", "Command", "Depot", "Dispatch", "Reserve", "Quartermaster", "Standard", "Authority", "Convoy", "Provision", "Muster", "Vanguard", "Citadel", "Ledger", "Arsenal", "Directorate"];
 
 export const BUILTIN: Catalogue = {
   weights: ["light", "standard", "heavy"],
@@ -22,6 +24,11 @@ export const BUILTIN: Catalogue = {
     { id: "freighter-convoy", name: "Freighter convoy", job: "delivery", weights: ["heavy"], vessels: [{ hull: "freighter", count: 3, role: "lead" }, { hull: "corvette", count: 2, role: "escort" }] },
     { id: "heavy-freighter-with-military-escort", name: "Heavy freighter with military escort", job: "delivery", weights: ["heavy"], vessels: [{ hull: "heavy-freighter", count: 1, role: "lead" }, { hull: "destroyer", count: 1, role: "escort" }, { hull: "frigate", count: 2, role: "escort" }] },
     { id: "customs-cutter", name: "Customs cutter", job: "customs", vessels: [{ hull: "customs-cutter", count: 1, role: "lead" }] },
+    { id: "tender", name: "Tender", job: "transfer", weights: ["light"], vessels: [{ hull: "tender", count: 1, role: "lead" }] },
+    { id: "transport", name: "Transport", job: "transfer", weights: ["standard"], vessels: [{ hull: "transport", count: 1, role: "lead" }] },
+    { id: "transport-with-escort", name: "Transport with escort", job: "transfer", weights: ["standard"], vessels: [{ hull: "transport", count: 1, role: "lead" }, { hull: "corvette", count: 1, role: "escort" }] },
+    { id: "fleet-carrier", name: "Fleet carrier", job: "transfer", weights: ["heavy"], vessels: [{ hull: "carrier", count: 1, role: "lead" }, { hull: "frigate", count: 2, role: "escort" }] },
+    { id: "supply-convoy", name: "Supply convoy", job: "transfer", weights: ["heavy"], vessels: [{ hull: "transport", count: 3, role: "lead" }, { hull: "corvette", count: 2, role: "escort" }] },
   ],
   cargo: [
     { id: "ore-samples", label: "ore samples", weights: ["light"] },
@@ -35,5 +42,6 @@ export const BUILTIN: Catalogue = {
   names: {
     openai: { pools: { adjective: openaiAdjectives, noun: openaiNouns }, patterns: ["{adjective} {noun}"] },
     anthropic: { pools: { adjective: anthropicAdjectives, noun: anthropicNouns }, patterns: ["{adjective} {noun}"] },
+    hq: { pools: { adjective: hqAdjectives, noun: hqNouns }, patterns: ["{adjective} {noun}"] },
   },
 };

@@ -49,13 +49,13 @@ server asks when the main working tree changes during a voyage.
 keeps its identity: the provider's *faction*, a *weight* (`light`,
 `standard`, `heavy`, from the model that flies), and a *formation* picked
 from a catalogue — a mining vessel for a small job, a carrier group with
-escorts for a hard one. A delivery also carries *cargo*, drawn per trip.
+escorts for a hard one. Each delivery also gets a catalogue item drawn per trip.
 `nexus fleet` and the Bridge show all of it in words. Add your own
 formations, cargo and name rules in `.nexus/catalogue.json`, and map
 models to weights with `providers.<id>.weights`
 (see [`templates/config.example.md`](templates/config.example.md)).
 
-**Stream cargo lore.** The Bridge shows the fictional products that flow between assigned streams. See [Cargo lore](docs/CARGO-LORE.md) for optional model generation and example manifests.
+**Cargo lore.** The Bridge can show fictional products in the waterfall and on transfer ship manifests. See [Cargo lore](docs/CARGO-LORE.md) for optional model generation and example manifests.
 
 Known limitations of v0.5:
 

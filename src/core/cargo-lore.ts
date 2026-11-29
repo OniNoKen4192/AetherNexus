@@ -59,14 +59,6 @@ export function cargoGraph(streams: readonly CargoStream[], theme: string | null
   return { nodes, theme, inputs, complete: inputs.size === nodes.length, fingerprint: digest([theme, nodes]) };
 }
 
-export function fallbackCargo({ stream_id, planet }: CargoStream): CargoLore {
-  return {
-    stream_id,
-    label: `${planet.name} cargo lot`,
-    description: `Standard freight prepared at ${planet.name} for this work stream.`,
-  };
-}
-
 const MAX_RESPONSE = 64 * 1024;
 const fields = { label: 100, description: 300, manufacturer: 80, designation: 48 } as const;
 const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

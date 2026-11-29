@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cargoGraph, fallbackCargo, parseCargoLore } from "../../dist/core/cargo-lore.js";
+import { cargoGraph, parseCargoLore } from "../../dist/core/cargo-lore.js";
 
 const stream = (id, ...depends_on) => ({ stream_id: id, planet: { name: `Planet ${id}`, kind: "rocky" }, depends_on });
 const entry = (id) => ({ stream_id: id, label: `${id} optics`, description: "Survey equipment." });
@@ -47,11 +47,4 @@ test("manifest validation checks membership, uniqueness, coverage, fields and pl
     [entry("A"), { ...entry("B"), depends_on: ["A"] }], [entry("A"), { ...entry("B"), description: undefined }],
   ]) assert.equal(parse(bad), null);
   assert.equal(parseCargoLore('{"cargo":[],"edges":[]}', new Set()), null);
-});
-
-test("fallback cargo is deterministic for each planet and independent of graph growth", () => {
-  const cargo = fallbackCargo(stream("A"));
-  assert.deepEqual(cargo, fallbackCargo(stream("A", "B")));
-  assert.equal(cargo.stream_id, "A");
-  assert.notEqual(cargo.label, fallbackCargo(stream("B")).label);
 });

@@ -108,9 +108,7 @@ export function useBridge(): Bridge {
 
     const refreshSoon = (e: FeedEvent | null) => {
       const open = openTask.current;
-      const planet = detailRef.current?.moon["planet_id"];
-      const cargoChanged = e?.kind === "cargo.lore_recorded" && typeof planet === "string" && planet.startsWith(`${e.system_id}/`);
-      if (open !== null && (e === null || e.task_id === open || cargoChanged)) {
+      if (open !== null && (e === null || e.task_id === open)) {
         // A voyage.event only moves its voyage launched -> working (reducers/voyages.ts); once the open detail shows that
         // voyage past 'launched', the event changes nothing the detail displays, and activity rows are appended below.
         const known = e && isVoyageEvent(e) ? detailRef.current?.voyages.find((v) => v["id"] === e.voyage_id) : undefined;

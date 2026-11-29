@@ -5,7 +5,6 @@ import { timeText } from "../gauge";
 import { asFuelWait, fuelWaitText, needsAttention, parkReasonHint, parkReasonText, refuelledText, statusText } from "../labels";
 import { asCargo, asVoyageShip, voyageSentence } from "../ships";
 import { ActionBar } from "./ActionBar";
-import { CargoName } from "./CargoName";
 
 type Tab = "Spec" | "Activity" | "Audit" | "Verdicts";
 
@@ -91,12 +90,11 @@ export function MoonDetail({ b }: { b: Bridge }) {
               <span>{roleText}</span><span>round {number(voyage["round"])}</span>
               <span>{statusText(text(voyage["status"]))}</span>
               {sentence !== null && <span>{sentence}</span>}
-              {voyage.stream_cargo && <span>Stream cargo <CargoName cargo={voyage.stream_cargo} showProducer /></span>}
               {label !== null && <span className="badge waiting-label">{label}</span>}
             </div>;
           })}
           {waitingOn.length > 0 && <div className="badge waiting-label">waiting on {waitingOn.join(", ")}</div>}
-          {waitingOnPlanets.length > 0 && <div className="badge waiting-label">waiting on planet {waitingOnPlanets.join(", ")}</div>}
+          {waitingOnPlanets.length > 0 && <div className="badge waiting-label">waiting on stream {waitingOnPlanets.join(", ")}</div>}
           {waitingOn.length === 0 && waitingOnPlanets.length === 0 && fuelWait !== null && <div className="badge waiting-label">{fuelWaitText(fuelWait, (iso) => timeText(iso, Date.now()))}</div>}
           {moon["park_reason"] !== null && <>
             <div className={`moon-park-reason${attention ? " attention-label" : ""}`}>{parkReasonText(parkReason)}</div>

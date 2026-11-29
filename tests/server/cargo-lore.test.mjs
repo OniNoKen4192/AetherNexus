@@ -1,22 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { makeGalaxy } from "../helpers.mjs";
+import { append } from "../../dist/db/events.js";
 import { rebuild } from "../../dist/db/rebuild.js";
 import { openGalaxy } from "../../dist/server/galaxy.js";
 import { assignPlanet } from "../../dist/server/commands/assign.js";
 import { createSystem } from "../../dist/server/commands/system.js";
 import { generateCargoLore, systemCargo } from "../../dist/server/cargo-lore.js";
+import { recordReading } from "../../dist/server/limiter/pool.js";
 
-const options = (timeoutMs) => ({ model: "test-fast", signal: new AbortController().signal, timeoutMs });
+const options = (timeoutMs) => ({ provider: "fake", model: "test-fast", signal: new AbortController().signal, timeoutMs });
 const entry = (id, label = `Cargo ${id}`) => ({ stream_id: id, label, description: "Orbital survey cargo." });
 const manifest = (...cargo) => JSON.stringify({ cargo });
 const promptData = (prompt) => JSON.parse(prompt.slice(prompt.lastIndexOf("\n\n") + 2));
 const events = (g) => g.db.all("events.kindSince", { id: 0, kind: "cargo.lore_recorded" });
+const fuel = (g, used, model_family) => recordReading(g, {}, "fake", { window: "five-hour", used, ...(model_family ? { model_family } : {}) });
 
-async function world(t) {
-  const fixture = await makeGalaxy();
+async function world(t, seeded = true) {
+  const fixture = await makeGalaxy((config) => {
+    config.roles = { implement: ["fake"], review: ["fake"] };
+    config.providers.fake.pool = { kind: "window", reserve_floor: 0.2 };
+  });
   t.after(fixture.cleanup);
   const { g } = fixture;
+  if (seeded) fuel(g, 0.2);
   const { systemId } = createSystem(g, { slug: "cargo", title: "Private title", brief: "Private brief", seed: 242 });
   const assign = (id, dependsOn = []) => assignPlanet(g, { systemId, streamId: id, mission: "Private mission", territory: ["private/**"], dependsOn }).planetId;
   return { ...fixture, systemId, assign };
@@ -92,6 +99,7 @@ test("partial output and provider failure keep fallback stable and use at most t
   assign("A");
   assign("B", ["A"]);
   const fallback = systemCargo(g, systemId);
+  assert.equal(fallback.size, 0);
   let calls = 0;
   const fail = async () => {
     if (++calls === 1) return manifest(entry("A"));
@@ -102,6 +110,46 @@ test("partial output and provider failure keep fallback stable and use at most t
   assert.equal(calls, 2);
   assert.equal(events(g).length, 1);
   assert.deepEqual(systemCargo(g, systemId), fallback);
+});
+
+test("lore waits for an ok reading for its own model and skips unknown, free, low and dry pools", async (t) => {
+  const { g, assign, systemId } = await world(t, false);
+  assign("A");
+  let calls = 0;
+  const complete = async () => { calls++; return manifest(entry("A")); };
+  const generate = () => generateCargoLore(g, systemId, complete, options());
+  assert.equal(await generate(), "held");
+  fuel(g, 0.2, "unrelated");
+  assert.equal(await generate(), "held");
+  g.config.providers.fake.pool = { kind: "free" };
+  assert.equal(await generate(), "held");
+  g.config.providers.fake.pool = { kind: "window", reserve_floor: 0.2 };
+  fuel(g, 0.95);
+  assert.equal(await generate(), "held");
+  fuel(g, 0.2);
+  const reset = g.now() + 30000;
+  append(g.db, { kind: "fuel.exhausted", provider: "fake", payload: { until: new Date(reset).toISOString() } });
+  assert.equal(await generate(), "held");
+  assert.equal(calls, 0);
+  assert.equal(events(g).length, 0);
+  assert.equal(systemCargo(g, systemId).size, 0);
+  g.now = () => reset + 1;
+  await generate();
+  assert.equal(calls, 1);
+  assert.equal(events(g).length, 1);
+});
+
+test("failed lore skips its retry if the pool drops below reserve", async (t) => {
+  const { g, assign, systemId } = await world(t);
+  assign("A");
+  let calls = 0;
+  await generateCargoLore(g, systemId, async () => {
+    calls++;
+    fuel(g, 0.96);
+    throw new Error("mock backend failure");
+  }, options());
+  assert.equal(calls, 1);
+  assert.equal(systemCargo(g, systemId).size, 0);
 });
 
 test("timeouts abort each attempt and ignore a provider that never settles", async (t) => {

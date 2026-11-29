@@ -24,9 +24,9 @@ export const moonReducers: Record<string, Reducer> = {
     db.run("moons.insertBarren", { id: `${ev.planet_id}/${moon.name}`, planet_id: ev.planet_id!, name: moon.name, orbit_index: moon.orbit_index, last_event_id: ev.id });
   },
   "moon.assigned": (db, ev) => {
-    const p = ev.payload as { task_id: string; spec_path: string; spec_sha: string; touch: string[]; depends_on: string[]; tier: string };
+    const p = ev.payload as { task_id: string; spec_path: string; spec_sha: string; touch: string[]; depends_on: string[]; tier: string; reconciles?: unknown };
     nextMoonStatus((moonRow(db, ev.moon_id).status ?? "barren"), "moon.assigned", p.task_id);
-    db.run("moons.assign", { id: ev.moon_id!, task_id: p.task_id, spec_path: p.spec_path, spec_sha: p.spec_sha, touch: JSON.stringify(p.touch), depends_on: JSON.stringify(p.depends_on), tier: p.tier, assignment_id: ev.id, last_event_id: ev.id });
+    db.run("moons.assign", { id: ev.moon_id!, task_id: p.task_id, spec_path: p.spec_path, spec_sha: p.spec_sha, touch: JSON.stringify(p.touch), depends_on: JSON.stringify(p.depends_on), tier: p.tier, reconciles: p.reconciles === undefined ? null : JSON.stringify(p.reconciles), assignment_id: ev.id, last_event_id: ev.id });
   },
   "moon.gated": (db, ev) => {
     transitionMoon(db, ev.moon_id, "moon.gated", ev.id);
@@ -41,6 +41,8 @@ export const moonReducers: Record<string, Reducer> = {
   "moon.merged": (db, ev) => {
     transitionMoon(db, ev.moon_id, "moon.merged", ev.id);
     db.run("moons.settle", { id: ev.moon_id!, last_event_id: ev.id });
+    // The delivery's work is now cargo at the planet, waiting for a transfer to Fleet HQ.
+    if (ev.planet_id) db.run("planets.setCargo", { id: ev.planet_id, event_id: ev.id, sha: (ev.payload as { merge_sha?: string }).merge_sha ?? null });
   },
   // A spec amendment is recorded for the log; the spec file itself is the state.
   "moon.amended": (db, ev) => { moonRow(db, ev.moon_id); },

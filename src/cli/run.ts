@@ -12,6 +12,7 @@ import { assignPlanet, assignMoon } from "../server/commands/assign.js";
 import { sendDelivery } from "../server/commands/delivery.js";
 import { recordVerdict, sendCustoms } from "../server/commands/customs.js";
 import { dockCargo } from "../server/commands/dock.js";
+import { sendSupplies, sendTransfer, type TransferResult } from "../server/commands/transfer.js";
 import { replyMoon, cancelDelivery, retireShip, parkStaleMoon, recoverStrandedShips } from "../server/commands/park.js";
 import { answerDecision } from "../server/commands/decision.js";
 import { setAutomationLevel } from "../server/commands/config.js";
@@ -25,14 +26,14 @@ import { resolveTarget } from "../validate/tokenize.js";
 import { followEvents } from "../server/follow.js";
 import { startServer } from "../server/http/server.js";
 import type { AgentEvent } from "../providers/adapter.js";
-import { eventsTable, fleetTable, statusTable, table } from "./format.js";
+import { eventsTable, fleetTable, statusTable, table, waterfallLines } from "./format.js";
 
 const USAGE = `usage: nexus [--json] <command>
 
   init [--force]
   system create <slug> --title <t> (--brief <file> | --brief-text <text>) [--kind feature|bug] [--seed <n>]
   system show <system-id>
-  planet assign <system-id> --stream <id> [--mission <m>] [--territory <glob>]... [--planet <name>]
+  planet assign <system-id> --stream <id> [--mission <m>] [--territory <glob>]... [--depends-on <stream>]... [--planet <name>]
   moon assign <planet-id> <spec-path> [--moon <name>]
   delivery send <task-id> [--provider <p>] [--override] [--refuel] [--quiet]
   customs send <task-id> [--provider <p>] [--override] [--quiet]
@@ -45,6 +46,8 @@ const USAGE = `usage: nexus [--json] <command>
                                            answer a main-tree question (was that change yours?)
   config set trust <manual|verdicts|roundabout>
   cargo dock <task-id>
+  transfer send <planet-id>                carry the planet's cargo to Fleet HQ
+  supplies send <planet-id>                carry what the planet depends on from Fleet HQ to it
   status [<system-id>]
   events [--follow] [--since <id>] [--moon <id>]
   fleet [retire <ship-id> --reason <r>]
@@ -112,7 +115,7 @@ function parse(argv: string[]) {
       options: {
         json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
-        stream: { type: "string" }, mission: { type: "string" }, territory: { type: "string", multiple: true }, moon: { type: "string" }, planet: { type: "string" },
+        stream: { type: "string" }, mission: { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, moon: { type: "string" }, planet: { type: "string" },
         provider: { type: "string" }, note: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
       },
     });
@@ -123,6 +126,15 @@ type Opts = ReturnType<typeof parse>["values"];
 function need(v: string | undefined, what: string): string {
   if (v === undefined || v === "") throw new Refusal(`missing ${what}`);
   return v;
+}
+
+function transferMessage(result: TransferResult, kind: "transfer" | "supplies", planetName: string): string {
+  switch (result.outcome) {
+    case "docked": return kind === "transfer" ? `transfer ${result.voyageId} docked at Fleet HQ` : `supplies ${result.voyageId} arrived at ${planetName}`;
+    case "already": return kind === "transfer" ? "nothing left to carry: already at Fleet HQ" : `nothing left to carry: ${planetName} already holds it`;
+    case "turned_back": return `turned back: conflict — reconciliation task ${result.taskId} assigned`;
+    case "adrift": return `transfer ship adrift: ${result.reason}`;
+  }
 }
 
 async function run(argv: string[]): Promise<void> {
@@ -139,7 +151,7 @@ async function run(argv: string[]): Promise<void> {
     out(r, () => `initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`);
     return;
   }
-  if (!["system", "planet", "moon", "delivery", "customs", "verdict", "cargo", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
+  if (!["system", "planet", "moon", "delivery", "customs", "verdict", "cargo", "transfer", "supplies", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
 
   const g = openGalaxy(process.cwd(), process.env["NEXUS_FAKE_SCRIPTS"] ? { scriptsDir: process.env["NEXUS_FAKE_SCRIPTS"] } : {});
   try {
@@ -175,7 +187,10 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
   // Single-word commands take their argument from the second positional.
   if (c0 === "status") {
     const r = status(g, c1);
-    return out(r, () => statusTable(r, (id) => String(g.db.get("ships.byId", { id })?.["name"] ?? id)));
+    return out(r, () => [statusTable(r, (id) => String(g.db.get("ships.byId", { id })?.["name"] ?? id)), ...r.systems.flatMap((system) => {
+      const shown = showSystem(g, String(system["id"]));
+      return ["", String(system["id"]), ...waterfallLines(shown)];
+    })].join("\n"));
   }
   if (c0 === "events") {
     if (o.follow) {
@@ -224,10 +239,10 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     }
     case "system show": {
       const r = showSystem(g, need(rest[0], "<system-id>"));
-      return out(r, () => [`${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`)].join("\n"));
+      return out(r, () => [`${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines(r)].join("\n"));
     }
     case "planet assign": {
-      const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: o.mission ?? "", territory: o.territory ?? [], ...(o.planet ? { planetName: o.planet } : {}) });
+      const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: o.mission ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.planet ? { planetName: o.planet } : {}) });
       return out(r, () => `assigned planet ${r.planetId} on ${r.branch}${r.discovered ? " (discovered)" : ""}`);
     }
     case "moon assign": {
@@ -257,6 +272,18 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "cargo dock": {
       const r = dockCargo(g, { taskId: need(rest[0], "<task-id>") });
       return out(r, () => `moon ${r.moonStatus}${r.mergeSha ? ` at ${r.mergeSha.slice(0, 8)}` : ""} into ${r.planetBranch}`);
+    }
+    case "transfer send": {
+      if (rest[0] === undefined) throw new Usage();
+      const planetId = rest[0];
+      const r = sendTransfer(g, { planetId });
+      return out(r, () => transferMessage(r, "transfer", String(g.db.get("planets.byId", { id: planetId })?.["name"] ?? planetId)));
+    }
+    case "supplies send": {
+      if (rest[0] === undefined) throw new Usage();
+      const planetId = rest[0];
+      const r = sendSupplies(g, { planetId });
+      return out(r, () => transferMessage(r, "supplies", String(g.db.get("planets.byId", { id: planetId })?.["name"] ?? planetId)));
     }
     case "moon reply": {
       const r = replyMoon(g, { taskId: need(rest[0], "<task-id>"), note: need(o.note, "--note") });
