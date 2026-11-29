@@ -13,7 +13,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('src/db/migrations','dist/db/migrations',{recursive:true})\" && npm run build:web",
     "pretest": "npm run build",
-    "test": "node --disable-warning=ExperimentalWarning --test",
+    "test": "node --disable-warning=ExperimentalWarning --import ./tests/guard.mjs --test",
     "test:validate": "node --disable-warning=ExperimentalWarning --test \"tests/validate/*.test.mjs\"",
     "selftest": "node dist/cli/main.js validate --selftest",
     "build:web": "tsc -p web/tsconfig.json --noEmit && vite build --config web/vite.config.ts"
