@@ -85,11 +85,14 @@ textarea.field { font-family: inherit; resize: vertical; }
 .system-barren-moon { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; color: var(--muted); }
 .system-hq { margin-bottom: 8px; font-weight: 600; }
 .system-stage + .system-stage, .system-stage + .system-planet { margin-top: 12px; }
-.system-stage > h3 { margin: 4px 0 8px; }
+.system-stage > h3 { margin: 4px 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .planet-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .planet-line h3 { min-width: 100px; }
 .planet-stream { min-width: 90px; font-family: var(--mono); color: var(--muted); }
 .planet-state { flex: 1; min-width: 180px; }
+/* A state that needs a look (a ship adrift) or explains a wait (reconciling) is a label, not a stretched box. */
+.planet-state.attention-label, .planet-state.waiting-label { flex: 0 1 auto; min-width: 0; padding: 2px 8px; }
+.planet-state.waiting-label { border: 1px solid var(--border); color: var(--muted); }
 .planet-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .planet-actions > .msg-error { flex-basis: 100%; }
 

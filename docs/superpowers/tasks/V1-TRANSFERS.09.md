@@ -203,3 +203,61 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-11-29 — accepted deviation
+- **Original sha256**: 4164c222236ce726e8c16024513aaaa0543d0f9a7955eb10b6af4f3f91b50849
+- **Verdict ref**: APPROVE (round 0), V1-TRANSFERS.09, lanes-reviewer
+- **Deviation**: in `Decisions.tsx` a moon decision's badge is `text(decision["kind"])` (was `String(...)`), its key is `String(decision["id"] ?? "")`, and its title also guards `undefined`.
+- **Reason accepted**: identical for every row a server sends (render comparison against the baseline); a malformed row now prints nothing where it printed `undefined`, which the spec's Context requires.
+- **Affected paths**: web/src/components/Decisions.tsx
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-11-29 — accepted deviation
+- **Original sha256**: 4164c222236ce726e8c16024513aaaa0543d0f9a7955eb10b6af4f3f91b50849
+- **Verdict ref**: APPROVE (round 0), V1-TRANSFERS.09, lanes-reviewer
+- **Deviation**: `decisionTarget` returns `taskId: ""` for a moon decision whose `target_id` is not a string; the old page used `String(target_id)`.
+- **Reason accepted**: `decisions.target_id` is `TEXT NOT NULL` (migration 001), so no server row is affected; it follows the module's rule that a malformed value reads as empty and never prints `undefined`.
+- **Affected paths**: web/src/planets.ts
+- **Acceptance criteria**: criterion 7's "<target_id as a string>" means the string `target_id`, or `""` when it is not a string.
+
+### A3 — 2026-11-29 — accepted deviation
+- **Original sha256**: 4164c222236ce726e8c16024513aaaa0543d0f9a7955eb10b6af4f3f91b50849
+- **Verdict ref**: APPROVE (round 0), V1-TRANSFERS.09, lanes-reviewer
+- **Deviation**: every planet's `<h3>`, including barren planets and planets from an older server, sits inside a new `div.planet-line` (flex), and `.planet-line h3 { min-width: 100px }` applies to them; the spec said unstaged planets are shown exactly as today.
+- **Reason accepted**: one rendering path for all planets; the rendered markup of an older-server page equals the baseline apart from that wrapper. The visual change is a few pixels of spacing (inferred from the CSS, not seen in a browser).
+- **Affected paths**: web/src/components/SystemView.tsx, web/src/style.css
+- **Acceptance criteria**: unchanged
+
+### A4 — 2026-11-29 — accepted deviation
+- **Original sha256**: 4164c222236ce726e8c16024513aaaa0543d0f9a7955eb10b6af4f3f91b50849
+- **Verdict ref**: APPROVE (round 0), V1-TRANSFERS.09, lanes-reviewer
+- **Deviation**: `SystemView.tsx` was restructured into the sub-components `MoonRows` and `Planet`, not edited in place.
+- **Reason accepted**: each planet's moon subtree renders identically to the baseline (elements, badges, order, classes, click) on a new-server and an older-server snapshot, apart from the two changes the spec orders (`waiting on stream`, `voyagesOfMoon`).
+- **Affected paths**: web/src/components/SystemView.tsx
+- **Acceptance criteria**: unchanged
+
+### A5 — 2026-11-29 — accepted deviation
+- **Original sha256**: 4164c222236ce726e8c16024513aaaa0543d0f9a7955eb10b6af4f3f91b50849
+- **Verdict ref**: APPROVE (round 0), V1-TRANSFERS.09, lanes-reviewer
+- **Deviation**: in `tests/http/page-waiting.test.mjs` the changed assertion's failure message was reworded too ("waiting-on-stream copy"), on the same line.
+- **Reason accepted**: the old message would name the wrong copy; the file's diff is still that one line.
+- **Affected paths**: tests/http/page-waiting.test.mjs
+- **Acceptance criteria**: unchanged
+
+### A6 — 2026-11-29 — accepted deviation
+- **Original sha256**: 4164c222236ce726e8c16024513aaaa0543d0f9a7955eb10b6af4f3f91b50849
+- **Verdict ref**: APPROVE (round 0), V1-TRANSFERS.09, lanes-reviewer
+- **Deviation**: criterion 11's test forbids `freighter` and `carrier` anywhere in the eight touched `web/src` files and in the built assets, not only on changed lines.
+- **Reason accepted**: stricter than asked and consistent with `tests/wording.test.mjs`, which already forbids both words across `web/src/`.
+- **Affected paths**: tests/http/page-planets.test.mjs
+- **Acceptance criteria**: criterion 11 reads "none of the eight touched files under `web/src/` and none of the built assets matches `/freighter|carrier/i`, `planet is adrift` or `planet adrift`".
+
+### A7 — 2026-11-29 — accepted deviation
+- **Original sha256**: 4164c222236ce726e8c16024513aaaa0543d0f9a7955eb10b6af4f3f91b50849
+- **Verdict ref**: APPROVE (round 0), V1-TRANSFERS.09, lanes-reviewer
+- **Deviation**: behaviour for rows the spec does not describe: a planet with a state but no `stage` key is shown as an unstaged planet with no state line and no buttons; a planet decision whose `target_id` has no `/` gives `systemId: ""` and its click calls `selectSystem("")`; `PlanetActions` posts `planetId: ""` for a row with no string id; stage headings and planet names are both `<h3>`.
+- **Reason accepted**: none is reachable with the .08 server (an assigned planet always has `id`, `stage` and `state`; a planet id always has a `/`); all render with no error and no `undefined`.
+- **Affected paths**: web/src/planets.ts, web/src/components/SystemView.tsx, web/src/components/PlanetActions.tsx, web/src/components/Decisions.tsx
+- **Acceptance criteria**: unchanged
