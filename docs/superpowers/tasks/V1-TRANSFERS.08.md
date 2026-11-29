@@ -196,3 +196,29 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-11-29 — accepted deviation
+- **Original sha256**: a3e9847ee599a57899fd10afc96466d06e2a54653e2d046970c7acae2921b920
+- **Verdict ref**: FIX (round 0), V1-TRANSFERS.08, lanes-reviewer
+- **Deviation**: `VoyageView` in `src/server/commands/query.ts` was module-private and is now exported.
+- **Reason accepted**: additive; the spec names the type as a produced interface and nothing else changes.
+- **Affected paths**: src/server/commands/query.ts
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-11-29 — accepted deviation
+- **Original sha256**: a3e9847ee599a57899fd10afc96466d06e2a54653e2d046970c7acae2921b920
+- **Verdict ref**: FIX (round 0), V1-TRANSFERS.08, lanes-reviewer
+- **Deviation**: `VoyageView.direction` is set from the row's column only when `role === "carry"` (and the value is `hq` or `planet`); otherwise null.
+- **Reason accepted**: this is the spec's own wording ("null for every voyage that is not a carry voyage"); for every row it equals the raw column.
+- **Affected paths**: src/server/commands/query.ts
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-11-29 — accepted deviation
+- **Original sha256**: a3e9847ee599a57899fd10afc96466d06e2a54653e2d046970c7acae2921b920
+- **Verdict ref**: FIX (round 0), V1-TRANSFERS.08, lanes-reviewer
+- **Deviation**: (a) criterion 8's `--json` case asserts that stdout parses as JSON with `outcome: "docked"`, not the whole `TransferResult`; (b) criterion 3 asserts C's `state.waitingOn` (stream B) before B's moon lands, and after it lands asserts C's line `waiting on stream B` plus equality of `state` between `showSystem` and the snapshot.
+- **Reason accepted**: both assertions fail under mutation (`--json` ignored; `waitingOn` emptied). Criterion 3's sentence does not fix the moment for C, and C waits on B at both moments.
+- **Affected paths**: tests/cli/transfer.test.mjs, tests/http/transfer-commands.test.mjs
+- **Acceptance criteria**: unchanged
