@@ -12,7 +12,7 @@ To enable generated cargo lore, add the following to `.nexus/config.json` and re
 }
 ```
 
-`provider` names an existing `claude-sdk` provider. The optional `model` field overrides that provider's `models.fast` value. The SDK's `haiku` alias is the default when neither is set. Each attempt requires an `ok` fuel reading for the chosen provider and model. Remove `cargo_lore` to disable further generation. Previously generated products remain visible, and the Bridge omits lore for streams without a generated product.
+`provider` names an existing `claude-sdk` provider. The optional `model` field overrides that provider's `models.fast` value. The SDK's `haiku` alias is the default when neither is set. Each attempt requires an `ok` fuel reading for the chosen provider and model; a provider with no `pool` block (or `pool.kind: "free"`) needs no reading and is held only after it hits the wall. Remove `cargo_lore` to disable further generation. Previously generated products remain visible, and the Bridge omits lore for streams without a generated product.
 
 ## Lifecycle
 

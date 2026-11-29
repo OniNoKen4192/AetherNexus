@@ -113,7 +113,9 @@ export async function generateCargoLore(g: Galaxy, systemId: string, complete: T
   if (wanted.size > 0 && Buffer.byteLength(prompt) <= MAX_PROMPT_BYTES) {
     for (let i = 0; i < 2 && !signal.aborted; i++) {
       // Fiction can wait for a verified reserve, even for providers that can fly a normal voyage with an unknown pool.
-      if (poolState(g, provider, model).state !== "ok") {
+      // A provider with no metered pool ("free") has no reserve to protect; a wall hit still reads "dry" and holds it.
+      const pool = poolState(g, provider, model).state;
+      if (pool !== "ok" && pool !== "free") {
         if (i === 0) return "held";
         break;
       }

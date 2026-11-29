@@ -112,7 +112,7 @@ test("partial output and provider failure keep fallback stable and use at most t
   assert.deepEqual(systemCargo(g, systemId), fallback);
 });
 
-test("lore waits for an ok reading for its own model and skips unknown, free, low and dry pools", async (t) => {
+test("lore waits for an ok reading for its own model and skips unknown, low and dry pools", async (t) => {
   const { g, assign, systemId } = await world(t, false);
   assign("A");
   let calls = 0;
@@ -121,9 +121,6 @@ test("lore waits for an ok reading for its own model and skips unknown, free, lo
   assert.equal(await generate(), "held");
   fuel(g, 0.2, "unrelated");
   assert.equal(await generate(), "held");
-  g.config.providers.fake.pool = { kind: "free" };
-  assert.equal(await generate(), "held");
-  g.config.providers.fake.pool = { kind: "window", reserve_floor: 0.2 };
   fuel(g, 0.95);
   assert.equal(await generate(), "held");
   fuel(g, 0.2);
@@ -135,6 +132,22 @@ test("lore waits for an ok reading for its own model and skips unknown, free, lo
   assert.equal(systemCargo(g, systemId).size, 0);
   g.now = () => reset + 1;
   await generate();
+  assert.equal(calls, 1);
+  assert.equal(events(g).length, 1);
+});
+
+test("a provider with no metered pool gets lore without a reading, and is still held after a wall hit", async (t) => {
+  const { g, assign, systemId } = await world(t, false);
+  g.config.providers.fake.pool = { kind: "free" };
+  assign("A");
+  let calls = 0;
+  const complete = async () => { calls++; return manifest(entry("A")); };
+  const reset = g.now() + 30000;
+  append(g.db, { kind: "fuel.exhausted", provider: "fake", payload: { until: new Date(reset).toISOString() } });
+  assert.equal(await generateCargoLore(g, systemId, complete, options()), "held");
+  assert.equal(calls, 0);
+  g.now = () => reset + 1;
+  assert.equal(await generateCargoLore(g, systemId, complete, options()), undefined);
   assert.equal(calls, 1);
   assert.equal(events(g).length, 1);
 });
