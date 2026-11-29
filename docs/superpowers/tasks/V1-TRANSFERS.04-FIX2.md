@@ -117,3 +117,21 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-11-29 — accepted deviation
+- **Original sha256**: 627d719f0f95d641af80055d7f89f589c5cd683f3fb8aae241dc5794282d2025
+- **Verdict ref**: APPROVE verdict, V1-TRANSFERS.04 (round 0 + FIX1 + FIX2), lanes-reviewer
+- **Deviation**: the test "two moons on different planets land with only their own files" passes explicit `writes` (`src/A/A1.js`, `src/B/B1.js`) instead of relying on the fixture's default `writes`.
+- **Reason accepted**: the paths are the default paths and the assertions are the ones the criterion asks for; a reviewer probe ran the same checks with default `writes` and they pass. The default branch of the fixture is exercised by every other test that lands a moon.
+- **Affected paths**: `tests/server/planet-state.test.mjs`
+- **Acceptance criteria**: criterion 3 reads "Two moons on different planets, each writing `src/<stream>/<id>.js`"; otherwise unchanged.
+
+### A2 — 2026-11-29 — accepted deviation
+- **Original sha256**: 627d719f0f95d641af80055d7f89f589c5cd683f3fb8aae241dc5794282d2025
+- **Verdict ref**: APPROVE verdict, V1-TRANSFERS.04 (round 0 + FIX1 + FIX2), lanes-reviewer
+- **Deviation**: besides the Action label, the non-exported `specBody` takes the fixture repo dir as a new first parameter and its one call site in `writeMoon` passes `w.dir`.
+- **Reason accepted**: the Interfaces section requires the label to be decided against the fixture repo dir, which `specBody` did not have. No exported signature and no other behaviour changed.
+- **Affected paths**: `tests/fixtures/waterfall.mjs`
+- **Acceptance criteria**: unchanged

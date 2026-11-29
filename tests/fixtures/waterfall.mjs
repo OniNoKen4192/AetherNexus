@@ -15,8 +15,8 @@ const defaults = (streamId, moon) => ({
   writes: moon.writes ?? [{ path: `src/${streamId}/${moon.id}.js`, content: `export const v = "${moon.id}";\n` }],
 });
 
-function specBody(streamId, moon) {
-  const rows = moon.writes.map((write) => `| \`${write.path}\` | ${fs.existsSync(write.path) ? "modify" : "create"} | fixture |`).join("\n");
+function specBody(repoDir, streamId, moon) {
+  const rows = moon.writes.map((write) => `| \`${write.path}\` | ${fs.existsSync(path.join(repoDir, write.path)) ? "modify" : "create"} | fixture |`).join("\n");
   return read("tests/fixtures/specs/good-basic.md")
     .replace("# TASK: thing-add-x", `# TASK: thing-add-x\n<!-- FAKE-SCRIPT: w-${moon.id} -->`)
     .replace(/^- \*\*Depends on\*\*:.*$/m, `- **Depends on**: ${moon.deps.length ? moon.deps.join(", ") : "none"}`)
@@ -25,7 +25,7 @@ function specBody(streamId, moon) {
 
 function writeMoon(w, streamId, input) {
   const moon = defaults(streamId, input);
-  const specPath = writeSpec(w.dir, moon.id, specBody(streamId, moon));
+  const specPath = writeSpec(w.dir, moon.id, specBody(w.dir, streamId, moon));
   fs.writeFileSync(path.join(w.scriptsDir, `w-${moon.id}.json`), JSON.stringify({
     name: `w-${moon.id}`, role: "implement",
     steps: [...moon.writes.map((write) => ({ write })), { done: { status: "IMPLEMENTED" } }],

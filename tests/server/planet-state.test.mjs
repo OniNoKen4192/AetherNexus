@@ -10,6 +10,8 @@ import { assignPlanet } from "../../dist/server/commands/assign.js";
 import { planetState, planetActions, systemStages } from "../../dist/server/commands/planets.js";
 import { dependencyState } from "../../dist/server/commands/deps.js";
 import { sendDelivery } from "../../dist/server/commands/delivery.js";
+import { sendCustoms } from "../../dist/server/commands/customs.js";
+import { dockCargo } from "../../dist/server/commands/dock.js";
 import { parkMoonOnly, cancelDelivery } from "../../dist/server/commands/park.js";
 
 function stable(w) { const before = dumpProjections(w.g.db); rebuild(w.g.db); assert.equal(dumpProjections(w.g.db), before); }
@@ -230,5 +232,75 @@ test("waterfall fixture scripts write only their declared paths and isolate plan
     await sendDelivery(w.g, { taskId: "B1" }); const b = path.join(w.g.paths.worktrees, "B1");
     assert.equal(fs.readFileSync(path.join(b, writesB[0].path), "utf8"), writesB[0].content);
     assert.equal(fs.existsSync(path.join(b, writesA[0].path)), false); stable(w);
+  } finally { w.cleanup(); }
+});
+
+test("two moons, one landed, nothing delivered: cargo is held but not ready", async () => {
+  const w = await worldWithStreams([{ id: "A", moons: [{ id: "A1" }, { id: "A2" }] }]);
+  try {
+    await landMoon(w, "A1"); const state = planetState(w.g, w.planetOf("A"));
+    assert.equal(state.holdsCargo, true); assert.equal(state.cargoUnits, 1); assert.equal(state.cargoReady, false);
+    assert.deepEqual(state.moons, { assigned: 2, settled: 1 }); assert.equal(state.line, "1 of 2 moons settled");
+    assert.deepEqual(planetActions(w.g, w.planetOf("A")), []); stable(w);
+  } finally { w.cleanup(); }
+});
+
+test("a reconciling moon suppresses a due supply", async () => {
+  const w = await worldWithStreams([{ id: "UP", moons: [{ id: "U1" }] }, { id: "DOWN", dependsOn: ["UP"], moons: [] }]);
+  try {
+    await landMoon(w, "U1"); delivered(w, "UP"); const planetId = w.planetOf("DOWN");
+    assert.deepEqual(planetActions(w.g, planetId), ["supply"]);
+    const free = w.g.db.all("moons.byPlanet", { planet_id: planetId }).find((moon) => moon.body_status === "barren");
+    append(w.g.db, { kind: "moon.assigned", system_id: w.systemId, planet_id: planetId, moon_id: free.id, task_id: "DOWN-RECONCILE-1",
+      payload: { task_id: "DOWN-RECONCILE-1", spec_path: ".nexus/specs/down-r.md", spec_sha: "x", touch: ["src/a.js", "src/b.js"], depends_on: [], tier: "",
+        reconciles: { voyage_id: "v", hq_sha: "h", files: [{ path: "src/a.js", kind: "both_modified" }, { path: "src/b.js", kind: "both_modified" }] } } });
+    const state = planetState(w.g, planetId); assert.equal(state.supplyDue, true);
+    assert.deepEqual(state.reconciling, { taskId: "DOWN-RECONCILE-1", files: 2 });
+    assert.equal(state.line, "reconciling with Fleet HQ (task DOWN-RECONCILE-1, 2 files)");
+    assert.deepEqual(planetActions(w.g, planetId), []); stable(w);
+  } finally { w.cleanup(); }
+});
+
+test("two moons on different planets land with only their own files", async () => {
+  const writesA = [{ path: "src/A/A1.js", content: "export const v = 'A1';\n" }];
+  const writesB = [{ path: "src/B/B1.js", content: "export const v = 'B1';\n" }];
+  const w = await worldWithStreams([{ id: "A", moons: [{ id: "A1", writes: writesA }] }, { id: "B", moons: [{ id: "B1", writes: writesB }] }]);
+  try {
+    await sendDelivery(w.g, { taskId: "A1" }); const a = path.join(w.g.paths.worktrees, "A1");
+    const changed = [
+      ...w.git("-C", a, "ls-files", "--others", "--exclude-standard").split(/\r?\n/),
+      ...w.git("-C", a, "diff", "--name-only", w.g.db.get("planets.byId", { id: w.planetOf("A") }).branch).split(/\r?\n/),
+    ].filter((file) => file.startsWith("src/")).sort();
+    assert.deepEqual(changed, writesA.map((write) => write.path));
+    await sendCustoms(w.g, { taskId: "A1" }); dockCargo(w.g, { taskId: "A1" }); await landMoon(w, "B1");
+    for (const [stream, own] of [["A", writesA[0].path], ["B", writesB[0].path]]) {
+      const branch = w.g.db.get("planets.byId", { id: w.planetOf(stream) }).branch;
+      const files = w.git("ls-tree", "-r", "--name-only", branch).split(/\r?\n/)
+        .filter((file) => file.startsWith("src/A/") || file.startsWith("src/B/"));
+      assert.deepEqual(files, [own]);
+    }
+    stable(w);
+  } finally { w.cleanup(); }
+});
+
+test("a Touch row is modify when the fixture repo has the file", async () => {
+  const stream = "TOUCH"; const taskId = "T1";
+  const w = await worldWithStreams([{ id: stream, moons: [{ id: taskId, writes: [
+    { path: "src/lib/thing.js", content: "changed\n" }, { path: `src/${stream}/new.js`, content: "new\n" },
+  ] }] }]);
+  try {
+    const spec = fs.readFileSync(path.join(w.dir, ".nexus", "specs", `${taskId}.md`), "utf8");
+    assert.equal(spec.includes("| `src/lib/thing.js` | modify | fixture |"), true);
+    assert.equal(spec.includes(`| \`src/${stream}/new.js\` | create | fixture |`), true); stable(w);
+  } finally { w.cleanup(); }
+});
+
+test("an adrift carry voyage with no direction is not reported", async () => {
+  const w = await worldWithStreams([{ id: "A", moons: [{ id: "A1" }] }]);
+  try {
+    await landMoon(w, "A1"); const run = carry(w, "A", null);
+    append(w.g.db, { kind: "voyage.adrift", system_id: w.systemId, planet_id: run.planetId, voyage_id: run.voyageId,
+      ship_id: run.shipId, payload: { reason: "transfer_error" } });
+    assert.equal(planetState(w.g, w.planetOf("A")).adrift, null); stable(w);
   } finally { w.cleanup(); }
 });
