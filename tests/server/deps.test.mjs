@@ -58,7 +58,7 @@ async function settle(g, taskId) {
 test("a moon with no dependencies is not waiting", async () => {
   const w = await world([{ streamId: "P1", moons: [{ taskId: "T1" }] }]);
   try {
-    assert.deepEqual(dependencyState(w.g, "T1"), { visited: false, waitingOn: [], waitingOnPlanets: [] });
+    assert.deepEqual(dependencyState(w.g, "T1"), { visited: false, waitingOn: [], waitingOnPlanets: [], suppliesDue: false });
   } finally { w.cleanup(); }
 });
 
@@ -113,7 +113,7 @@ test("a visited moon is not re-checked before its next delivery is sent", async 
     await sendDelivery(w.g, { taskId: "T1", provider: "fake" });
     await sendCustoms(w.g, { taskId: "T1", provider: "fake", reviewScript: "review-fix" });
     w.g.db.raw.prepare("UPDATE moons SET depends_on = ? WHERE task_id = ?").run('["NOPE"]', "T1");
-    assert.deepEqual(dependencyState(w.g, "T1"), { visited: true, waitingOn: ["NOPE"], waitingOnPlanets: [] });
+    assert.deepEqual(dependencyState(w.g, "T1"), { visited: true, waitingOn: ["NOPE"], waitingOnPlanets: [], suppliesDue: false });
     await assert.doesNotReject(sendDelivery(w.g, { taskId: "T1", provider: "fake" }));
     assert.deepEqual(snapshotMoon(w.g, "T1").waiting_on, []);
   } finally { w.cleanup(); }

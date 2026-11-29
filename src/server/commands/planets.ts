@@ -1,0 +1,135 @@
+import { Refusal } from "../errors.js";
+import type { Galaxy } from "../galaxy.js";
+import { pendingTreeDecision } from "./decision.js";
+
+export type PlanetAction = "transfer" | "supply";
+export type PlanetWait = { stream: string; reason: "unknown_stream" | "nothing_delivered" | "work_outstanding" | "cargo_waiting" };
+export type PlanetState = {
+  planetId: string; streamId: string;
+  moons: { assigned: number; settled: number };
+  holdsCargo: boolean; cargoUnits: number; cargoReady: boolean; delivered: boolean;
+  waitingOn: PlanetWait[]; supplyDue: boolean;
+  reconciling: { taskId: string; files: number } | null;
+  adrift: { voyageId: string; reason: string; to: "hq" | "planet" } | null;
+  line: string;
+};
+
+type PlanetRow = {
+  id: string; system_id: string; name: string; body_status: string; stream_id: string | null;
+  depends_on: string | null; cargo_event_id: number | null; delivered_event_id: number | null; supplied_event_id: number | null;
+};
+type MoonRow = { task_id: string | null; status: string | null; reconciles: string | null };
+type VoyageRow = { id: string; status: string; direction: "hq" | "planet" | null; report: string | null };
+
+function jsonValue(value: string | null): unknown {
+  if (!value) return undefined;
+  try { return JSON.parse(value); } catch { return undefined; }
+}
+function stringArray(value: string | null): string[] {
+  const parsed = jsonValue(value);
+  return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : [];
+}
+function assignedMoons(g: Galaxy, planetId: string): MoonRow[] {
+  return g.db.all<MoonRow>("moons.byPlanet", { planet_id: planetId }).filter((moon) => moon.task_id !== null);
+}
+function holdsCargo(planet: PlanetRow): boolean {
+  return planet.cargo_event_id !== null && (planet.delivered_event_id === null || planet.cargo_event_id > planet.delivered_event_id);
+}
+function waits(g: Galaxy, planet: PlanetRow): { waitingOn: PlanetWait[]; highestDelivered: number } {
+  const waitingOn: PlanetWait[] = []; let highestDelivered = 0;
+  for (const stream of stringArray(planet.depends_on)) {
+    const upstream = g.db.get<PlanetRow>("planets.byStream", { system_id: planet.system_id, stream_id: stream });
+    if (!upstream) { waitingOn.push({ stream, reason: "unknown_stream" }); continue; }
+    if (upstream.delivered_event_id !== null) highestDelivered = Math.max(highestDelivered, upstream.delivered_event_id);
+    if (assignedMoons(g, upstream.id).some((moon) => moon.status !== "merged")) waitingOn.push({ stream, reason: "work_outstanding" });
+    else if (holdsCargo(upstream)) waitingOn.push({ stream, reason: "cargo_waiting" });
+    else if (upstream.delivered_event_id === null) waitingOn.push({ stream, reason: "nothing_delivered" });
+  }
+  return { waitingOn, highestDelivered };
+}
+
+export function planetState(g: Galaxy, planetId: string): PlanetState {
+  const planet = g.db.get<PlanetRow>("planets.byId", { id: planetId });
+  if (!planet) throw new Refusal(`planet '${planetId}' does not exist`);
+  if (planet.body_status === "barren" || !planet.stream_id) throw new Refusal(`planet '${planet.name}' has no stream assigned`);
+  const moonRows = assignedMoons(g, planetId); const settled = moonRows.filter((moon) => moon.status === "merged").length;
+  const cargoHeld = holdsCargo(planet);
+  const cargoUnits = g.db.get<{ n: number }>("events.countKindByPlanetSince", { kind: "moon.merged", planet_id: planetId, id: planet.delivered_event_id ?? 0 })?.n ?? 0;
+  const voyages = g.db.all<VoyageRow>("voyages.carryByPlanet", { planet_id: planetId });
+  const active = voyages.some((voyage) => voyage.status === "launched" || voyage.status === "working");
+  const cargoReady = cargoHeld && settled === moonRows.length && !active;
+  const dependency = waits(g, planet); const dependencies = stringArray(planet.depends_on);
+  const supplyDue = dependencies.length > 0 && dependency.waitingOn.length === 0 && !active
+    && (planet.supplied_event_id === null || planet.supplied_event_id < dependency.highestDelivered);
+  let reconciling: PlanetState["reconciling"] = null;
+  for (const moon of moonRows) {
+    if (moon.status === "merged") continue;
+    const value = jsonValue(moon.reconciles);
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const files = (value as { files?: unknown }).files;
+    reconciling = { taskId: moon.task_id!, files: Array.isArray(files) ? files.length : 0 }; break;
+  }
+  let adrift: PlanetState["adrift"] = null; const newest = voyages.at(-1);
+  if (newest?.status === "adrift" && (newest.direction === "hq" || newest.direction === "planet")) {
+    const report = jsonValue(newest.report);
+    const raw = report && typeof report === "object" && !Array.isArray(report) ? (report as { adrift?: unknown }).adrift : undefined;
+    const reason = raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { reason?: unknown }).reason === "string"
+      ? (raw as { reason: string }).reason : "unknown";
+    adrift = { voyageId: newest.id, reason, to: newest.direction };
+  }
+  let line: string;
+  if (adrift) line = `transfer adrift: ${adrift.reason}`;
+  else if (reconciling) line = `reconciling with Fleet HQ (task ${reconciling.taskId}, ${reconciling.files} ${reconciling.files === 1 ? "file" : "files"})`;
+  else if (dependency.waitingOn[0]) { const first = dependency.waitingOn[0]; line = `waiting on stream ${first.stream}${first.reason === "nothing_delivered" ? " (it has delivered nothing)" : ""}`; }
+  else if (supplyDue) line = "waiting for supplies from Fleet HQ";
+  else if (cargoReady) line = "cargo ready for transfer";
+  else if (moonRows.length > settled) line = `${settled} of ${moonRows.length} moons settled`;
+  else if (planet.delivered_event_id !== null) line = "delivered to Fleet HQ";
+  else line = "no moons assigned";
+  return { planetId, streamId: planet.stream_id, moons: { assigned: moonRows.length, settled }, holdsCargo: cargoHeld, cargoUnits,
+    cargoReady, delivered: planet.delivered_event_id !== null, waitingOn: dependency.waitingOn, supplyDue, reconciling, adrift, line };
+}
+
+export function planetActions(g: Galaxy, planetId: string): PlanetAction[] {
+  const state = planetState(g, planetId); const moons = assignedMoons(g, planetId);
+  if (moons.some((moon) => pendingTreeDecision(g, moon.task_id!))) return [];
+  if (state.adrift) return [state.adrift.to === "hq" ? "transfer" : "supply"];
+  if (state.reconciling) return [];
+  return [...(state.cargoReady ? ["transfer" as const] : []), ...(state.supplyDue ? ["supply" as const] : [])];
+}
+
+type StageResult = { stage: number | null; blocked: string | null };
+export function systemStages(g: Galaxy, systemId: string): { planetId: string; stage: number | null; blocked: string | null }[] {
+  const planets = g.db.all<PlanetRow>("planets.bySystem", { system_id: systemId }).filter((p) => p.body_status !== "barren" && p.stream_id !== null);
+  const byStream = new Map(planets.map((p) => [p.stream_id!, p])); const memo = new Map<string, StageResult>();
+  const visit = (planet: PlanetRow, path: string[]): StageResult => {
+    const cached = memo.get(planet.stream_id!); if (cached) return cached;
+    const cycleAt = path.indexOf(planet.stream_id!);
+    if (cycleAt >= 0) return { stage: null, blocked: `dependency cycle: ${[...path.slice(cycleAt), planet.stream_id!].join(" → ")}` };
+    let stage = 1;
+    for (const dependency of stringArray(planet.depends_on)) {
+      const upstream = byStream.get(dependency);
+      if (!upstream) { const result = { stage: null, blocked: `unknown stream '${dependency}'` }; memo.set(planet.stream_id!, result); return result; }
+      const result = visit(upstream, [...path, planet.stream_id!]);
+      if (result.stage === null) { memo.set(planet.stream_id!, result); return result; }
+      stage = Math.max(stage, result.stage + 1);
+    }
+    const result = { stage, blocked: null }; memo.set(planet.stream_id!, result); return result;
+  };
+  return planets.map((planet) => ({ planetId: planet.id, ...visit(planet, []) }));
+}
+
+export function dependencyCycle(g: Galaxy, systemId: string, streamId: string, dependsOn: string[]): string[] | null {
+  const graph = new Map<string, string[]>();
+  for (const planet of g.db.all<PlanetRow>("planets.bySystem", { system_id: systemId })) if (planet.stream_id) graph.set(planet.stream_id, stringArray(planet.depends_on));
+  graph.set(streamId, dependsOn);
+  const search = (current: string, path: string[], seen: Set<string>): string[] | null => {
+    if (current === streamId) return [...path, streamId];
+    if (seen.has(current)) return null;
+    const nextSeen = new Set(seen); nextSeen.add(current);
+    for (const next of graph.get(current) ?? []) { const found = search(next, [...path, current], nextSeen); if (found) return found; }
+    return null;
+  };
+  for (const dependency of dependsOn) { const found = search(dependency, [streamId], new Set()); if (found) return found; }
+  return null;
+}
