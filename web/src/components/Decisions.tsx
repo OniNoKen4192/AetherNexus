@@ -1,4 +1,7 @@
 import type { Bridge } from "../store";
+import { decisionTarget } from "../planets";
+
+const text = (value: unknown): string => typeof value === "string" ? value : "";
 
 export function Decisions({ b }: { b: Bridge }) {
   const snapshot = b.snapshot;
@@ -12,17 +15,19 @@ export function Decisions({ b }: { b: Bridge }) {
         <div>No decisions waiting.</div>
       ) : (
         snapshot.decisions.map((decision) => {
-          const targetId = String(decision["target_id"]);
+          const target = decisionTarget(decision);
+          const targetId = target.kind === "planet" ? target.planetId : target.taskId;
           const reasoning = decision["reasoning"];
+          const planetName = target.kind === "planet" ? target.planetId.slice(target.planetId.lastIndexOf("/") + 1) : "";
           return (
             <div
               className={`row${targetId === b.taskId ? " selected" : ""}`}
-              key={String(decision["id"])}
-              onClick={() => b.openMoon(targetId)}
-              title={reasoning === null ? undefined : String(reasoning)}
+              key={String(decision["id"] ?? "")}
+              onClick={() => target.kind === "planet" ? b.selectSystem(target.systemId) : b.openMoon(target.taskId)}
+              title={reasoning === null || reasoning === undefined ? undefined : String(reasoning)}
             >
-              <span className="badge">{String(decision["kind"])}</span>
-              <span>{targetId}</span>
+              <span className="badge">{text(decision["kind"])}</span>
+              <span>{target.kind === "planet" ? <>{planetName} transfer</> : targetId}</span>
             </div>
           );
         })

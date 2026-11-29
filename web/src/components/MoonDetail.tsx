@@ -94,7 +94,7 @@ export function MoonDetail({ b }: { b: Bridge }) {
             </div>;
           })}
           {waitingOn.length > 0 && <div className="badge waiting-label">waiting on {waitingOn.join(", ")}</div>}
-          {waitingOnPlanets.length > 0 && <div className="badge waiting-label">waiting on planet {waitingOnPlanets.join(", ")}</div>}
+          {waitingOnPlanets.length > 0 && <div className="badge waiting-label">waiting on stream {waitingOnPlanets.join(", ")}</div>}
           {waitingOn.length === 0 && waitingOnPlanets.length === 0 && fuelWait !== null && <div className="badge waiting-label">{fuelWaitText(fuelWait, (iso) => timeText(iso, Date.now()))}</div>}
           {moon["park_reason"] !== null && <>
             <div className={`moon-park-reason${attention ? " attention-label" : ""}`}>{parkReasonText(parkReason)}</div>
