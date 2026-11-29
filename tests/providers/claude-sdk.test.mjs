@@ -1,5 +1,6 @@
 import { test } from "node:test"; import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
+import "../guard.mjs";
 import { buildEnv, makeTouchGate, mapMessage, createClaudeAdapter } from "../../dist/providers/claude-sdk/index.js";
 import { buildAdapters } from "../../dist/providers/index.js";
 
