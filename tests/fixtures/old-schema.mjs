@@ -9,14 +9,19 @@ export const migrationSql = (n) => read(`src/db/migrations/${String(n).padStart(
 const COPY_ORDER = ["events", ...[...PROJECTION_TABLES].reverse()];
 const OLD_CLASS = { delivery: "freighter", customs: "customs", transfer: "carrier", survey: "surveyor" };
 
-/** A row of today's schema as schema 1 and 2 stored it: a ship had a class and nothing else; a voyage had no cargo. */
-function oldRow(table, row) {
-  if (table === "ships") { const { job, faction, weight, formation, ...rest } = row; return { id: rest.id, name: rest.name, class: OLD_CLASS[job], fleet: rest.fleet, status: rest.status, voyage_count: rest.voyage_count, last_event_id: rest.last_event_id }; }
-  if (table === "voyages") { const { cargo, ...rest } = row; return rest; }
+/**
+ * A row of today's schema as schema `version` stored it. Before 004: a voyage had no direction, a planet no cargo columns,
+ * a moon no `reconciles`. Before 003: a ship had a class and nothing else, and a voyage had no cargo.
+ */
+function oldRow(table, row, version) {
+  if (table === "planets") { const { cargo_event_id, cargo_sha, delivered_event_id, delivered_sha, supplied_event_id, supplied_hq_sha, ...rest } = row; return rest; }
+  if (table === "moons") { const { reconciles, ...rest } = row; return rest; }
+  if (table === "voyages") { const { direction, ...v3 } = row; if (version >= 3) return v3; const { cargo, ...rest } = v3; return rest; }
+  if (table === "ships" && version < 3) return { id: row.id, name: row.name, class: OLD_CLASS[row.job], fleet: row.fleet, status: row.status, voyage_count: row.voyage_count, last_event_id: row.last_event_id };
   return row;
 }
 
-/** A database file exactly as schema `version` (1 or 2) left it, optionally filled by `fill(raw)`. */
+/** A database file exactly as schema `version` (1, 2 or 3) left it, optionally filled by `fill(raw)`. */
 export function oldSchemaFile(version, fill) {
   const file = tmpDb();
   const raw = new DatabaseSync(file);
@@ -28,11 +33,11 @@ export function oldSchemaFile(version, fill) {
   raw.close(); return file;
 }
 
-/** Copy the log and every projection row of a current database (`from`, a raw handle) into an old-schema one. */
-export function copyRowsDown(from, to) {
+/** Copy the log and every projection row of a current database (`from`, a raw handle) into one of schema `version` (default 2). */
+export function copyRowsDown(from, to, version = 2) {
   for (const t of COPY_ORDER) {
     for (const current of from.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()) {
-      const r = oldRow(t, current); const cols = Object.keys(r);
+      const r = oldRow(t, current, version); const cols = Object.keys(r);
       to.prepare(`INSERT INTO ${t} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`).run(...cols.map((c) => r[c]));
     }
   }
