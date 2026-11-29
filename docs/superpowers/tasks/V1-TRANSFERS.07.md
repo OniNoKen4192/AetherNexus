@@ -198,3 +198,29 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-11-29 — accepted deviation
+- **Original sha256**: 300ea58e38fb9048ad7fe595e296df81941dd59309316f025afbae6129dbe702
+- **Verdict ref**: FIX (round 0 review), V1-TRANSFERS.07, lanes-reviewer
+- **Deviation**: Criterion 12's test starts the server at `manual`, overwrites `happy.json`, then posts `config.automation { level: "roundabout" }`, instead of starting at `roundabout`.
+- **Reason accepted**: `startStreams` starts the scheduler before the test can replace the script; setting the rung is the precondition, not a delivery, transfer or supply command. The reviewer's probe confirmed the same outcome with the server started at `roundabout`.
+- **Affected paths**: tests/server/scheduler-transfers.test.mjs
+- **Acceptance criteria**: criterion 12 reads "With a server brought to `roundabout` (it may start at `manual` and be switched by `config.automation`; no other command) …"; the rest is unchanged.
+
+### A2 — 2026-11-29 — accepted deviation
+- **Original sha256**: 300ea58e38fb9048ad7fe595e296df81941dd59309316f025afbae6129dbe702
+- **Verdict ref**: FIX (round 0 review), V1-TRANSFERS.07, lanes-reviewer
+- **Deviation**: `startStreams` also accepts `opts.webRoot`.
+- **Reason accepted**: identical to `startWorld` in tests/http/helpers.mjs, whose shape the spec asked for.
+- **Affected paths**: tests/fixtures/waterfall.mjs
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-11-29 — criterion replaced (spec error found in review; not an accepted deviation)
+- **Original sha256**: 300ea58e38fb9048ad7fe595e296df81941dd59309316f025afbae6129dbe702
+- **Verdict ref**: FIX (round 0 review), V1-TRANSFERS.07, lanes-reviewer
+- **Deviation**: Criterion 11 cannot be met as written. `addMoon` commits a spec to the main tree; done while C's delivery is in flight, it moves HEAD and `runVoyage` opens `main_tree_changed` on C's moon, so the voyage cannot dock without an answer.
+- **Reason accepted**: reviewer probes: with the commit made before anything flies and only `assignMoon` done mid-flight, no decision opens and the voyage docks.
+- **Affected paths**: tests/server/scheduler-transfers.test.mjs
+- **Acceptance criteria**: criterion 11 is replaced by the text in the fix-round delta spec V1-TRANSFERS.07-FIX1 (item F2). Criterion 5 additionally requires the due-supplies arrangement (F1). Criterion 12's "no decision is ever opened" is asserted on the log (F3).
