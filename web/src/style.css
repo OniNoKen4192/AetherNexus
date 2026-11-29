@@ -83,6 +83,15 @@ textarea.field { font-family: inherit; resize: vertical; }
 .system-moons { margin-left: 10px; }
 .system-moons .row code { margin-left: auto; }
 .system-barren-moon { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; color: var(--muted); }
+.system-hq { margin-bottom: 8px; font-weight: 600; }
+.system-stage + .system-stage, .system-stage + .system-planet { margin-top: 12px; }
+.system-stage > h3 { margin: 4px 0 8px; }
+.planet-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.planet-line h3 { min-width: 100px; }
+.planet-stream { min-width: 90px; font-family: var(--mono); color: var(--muted); }
+.planet-state { flex: 1; min-width: 180px; }
+.planet-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.planet-actions > .msg-error { flex-basis: 100%; }
 
 .moon-detail-bar, .moon-detail-heading, .moon-verdict-heading { display: flex; align-items: center; gap: 8px; }
 .moon-detail-bar { justify-content: space-between; }

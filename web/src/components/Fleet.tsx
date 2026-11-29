@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { familyLines, gaugeText, meterValue } from "../gauge";
 import { asFormation, formationText, sortShips } from "../ships";
+import { fleetHeading } from "../planets";
 import type { Bridge } from "../store";
 import type { PoolView, Row } from "../types";
 import { useCommand } from "./ActionBar";
@@ -102,7 +103,7 @@ export function Fleet({ b }: { b: Bridge }) {
         <>
         {Array.from(providers.values()).map((provider) => (
           <div className="fleet-group" key={provider.name}>
-            <h3>{provider.name}</h3>
+            <h3>{fleetHeading(provider.name)}</h3>
             {poolsByProvider.has(provider.name) && <Gauge pool={poolsByProvider.get(provider.name)!} />}
             {Array.from(provider.classes.values()).map((shipClass) => (
               <div className="fleet-line" key={shipClass.name}>
