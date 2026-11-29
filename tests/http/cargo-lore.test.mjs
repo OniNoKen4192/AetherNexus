@@ -42,9 +42,9 @@ test("Bridge waits for healthy fuel and adds lore to carry manifests as deliveri
 
   await setTimeout(650);
   assert.equal(calls, 0, "the lore provider has no fuel reading at startup");
-  recordReading(w.g, {}, "lore", { window: "five-hour", used: 0.2 });
-  assert.equal(await requested.promise, "test-fast");
 
+  // The slow work happens while lore is still waiting for fuel, not while the model's reply is held: an attempt has a
+  // real 8 s deadline, and a slow runner spends longer than that landing a moon.
   await landMoon(w, "T1");
   const transfer = sendTransfer(w.g, { planetId: w.planetOf("P1") });
   const supply = sendSupplies(w.g, { planetId: w.planetOf("P2") });
@@ -58,6 +58,9 @@ test("Bridge waits for healthy fuel and adds lore to carry manifests as deliveri
   const ship = before.voyages.find((voyage) => voyage.id === transfer.voyageId);
   assert.ok(ship.cargo.label);
   assert.deepEqual(ship.cargo, JSON.parse(w.g.db.get("voyages.byId", { id: ship.id }).cargo));
+  assert.equal(calls, 0, "deliveries and transfers completed with no lore requested");
+  recordReading(w.g, {}, "lore", { window: "five-hour", used: 0.2 });
+  assert.equal(await requested.promise, "test-fast");
 
   const product = { stream_id: "P1", label: "Calibrated lens blanks", description: "Precision optics for deep-space survey instruments.", manufacturer: "Atlas Optical", designation: "AO-14" };
   const instrument = { stream_id: "P2", label: "Survey camera heads", description: "Optical assemblies for glacier mapping." };
