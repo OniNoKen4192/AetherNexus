@@ -1,4 +1,5 @@
 import type { Row } from "../db/open.js";
+import type { HqView, PlanetView } from "../server/commands/system.js";
 
 /** Fixed-width table: header row, then one row per entry, columns padded to their widest cell. */
 export function table(headers: string[], rows: string[][]): string {
@@ -16,6 +17,17 @@ export function statusTable(st: { moons: Row[]; voyages: Row[] }, shipName: (id:
     return [s(m["task_id"]), s(m["id"]), s(m["status"] ?? m["body_status"]), s(m["round"]), latest ? `${s(latest["status"])} (${shipName(String(latest["ship_id"]))})` : "-"];
   });
   return table(["task", "body", "status", "round", "latest voyage"], rows);
+}
+
+/** One line per assigned planet of a shown system, then the Fleet HQ line; barren planets are not listed. */
+export function waterfallLines(shown: { hq: HqView; planets: PlanetView[] }): string[] {
+  const lines = shown.planets.flatMap((planet) => {
+    if (planet.stage === undefined) return [];
+    return [planet.stage === null
+      ? `Blocked  ${String(planet["name"])}  ${String(planet["stream_id"])}  ${String(planet.blocked)}`
+      : `Stage ${planet.stage}  ${String(planet["name"])}  ${String(planet["stream_id"])}  ${planet.state.line}`];
+  });
+  return [...lines, `Fleet HQ: ${shown.hq.delivered} of ${shown.hq.streams} streams delivered`];
 }
 
 export function fleetTable(ships: Row[]): string {

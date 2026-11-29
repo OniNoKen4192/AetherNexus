@@ -151,7 +151,7 @@ test("a click racing the scheduler is not a failure", async () => {
     await until(async () => { await post(x, "cargo.dock", { taskId: "T1" }); return moon(x).status === "merged"; });
     await sleep(300);
     assert.equal(moon(x).status, "merged");
-    assert.equal(log(x).filter((e) => e.kind === "voyage.docked").length, 1);
+    assert.equal(log(x).filter((e) => e.kind === "voyage.docked" && e.task_id === "T1").length, 1);
     assert.deepEqual(log(x).filter((e) => e.kind === "moon.adrift"), []);
     assert.deepEqual(pending(x), []);
   } finally { release(); await x.close(); }

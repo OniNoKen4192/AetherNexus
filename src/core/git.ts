@@ -28,6 +28,23 @@ const TREE_WRITERS = /^(checkout|switch|reset|stash|rebase|commit|merge|clean)$/
 // Inherited variables that would point git at some other repository, index or object store than the cwd's.
 const REDIRECT_ENV = new Set(["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CEILING_DIRECTORIES"]);
 
+export type ConflictKind = "both_modified" | "both_added" | "deleted_by_us" | "deleted_by_them" | "other";
+export type Conflict = { path: string; kind: ConflictKind };
+const CONFLICT_KINDS: Record<string, ConflictKind> = { UU: "both_modified", AA: "both_added", DU: "deleted_by_us", UD: "deleted_by_them", DD: "other", AU: "other", UA: "other" };
+// `git status --porcelain=v1 -z` record stream -> the unmerged entries. NUL-separated, so a path with a space or a quote
+// arrives as it is.
+function conflictsZ(out: string): Conflict[] {
+  const conflicts: Conflict[] = []; const tokens = out.split("\0");
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!; if (token.length < 4) continue;
+    const code = token.slice(0, 2);
+    if (code[0] === "R" || code[0] === "C") { i++; continue; }   // a rename or copy carries its old path as the next field
+    const kind = Object.hasOwn(CONFLICT_KINDS, code) ? CONFLICT_KINDS[code] : undefined;
+    if (kind) conflicts.push({ path: normalizePath(token.slice(3)), kind });
+  }
+  return conflicts.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
 // `git status --porcelain -z` record stream -> every path named (renames/copies
 // contribute both sides; the original path is its own NUL-terminated field).
 function statusPathsZ(out: string): string[] {
@@ -250,15 +267,38 @@ export class Git {
     this.run(["-c", `user.name=${author.name}`, "-c", `user.email=${author.email}`, "commit", "-q", "-m", message], { cwd });
     return this.headSha(cwd);
   }
-  mergeNoFF(cwd: string, branch: string, message: string): { ok: true; sha: string } | { ok: false; conflict: true; files: string[] } {
+  mergeNoFF(cwd: string, branch: string, message: string): { ok: true; sha: string } | { ok: false; conflict: true; files: string[]; kinds: Conflict[] } {
     try { this.run(["merge", "--no-ff", "-m", message, branch], { cwd }); return { ok: true, sha: this.headSha(cwd) }; }
     catch (err) {
-      let inProgress = true;
-      try { this.run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd }); } catch { inProgress = false; }
-      if (!inProgress) throw err; // not a conflict (unknown branch, dirty tree, ...): surface the real error
+      if (!this.mergeInProgress(cwd)) throw err; // not a conflict (unknown branch, dirty tree, ...): surface the real error
       const files = this.run(["diff", "--name-only", "--diff-filter=U"], { cwd }).split(/\r?\n/).filter(Boolean).map(normalizePath);
+      const kinds = this.conflictKinds(cwd);
       this.run(["merge", "--abort"], { cwd });
-      return { ok: false, conflict: true, files };
+      return { ok: false, conflict: true, files, kinds };
+    }
+  }
+  private mergeInProgress(cwd: string): boolean {
+    try { this.run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd }); return true; } catch { return false; }
+  }
+  /** The paths a merge in progress could not combine, each with the kind of conflict. Empty when no merge is in progress. */
+  conflictKinds(cwd: string): Conflict[] {
+    return conflictsZ(this.runRaw(["status", "--porcelain=v1", "-z", "--untracked-files=no"], { cwd }));
+  }
+  /**
+   * Merge `branch` into the checkout at `cwd` and commit the result whatever it is. A clean merge is an ordinary merge
+   * commit. A conflicted one is committed as it stands, conflict markers included (where one side deleted a file the
+   * other changed, the changed file is kept), with both parents and under `author`: the commit holds both sides, and a
+   * later change resolves it. Never leaves a merge in progress. A failure that is not a conflict throws.
+   */
+  mergeKeepingConflicts(cwd: string, branch: string, message: string, author: { name: string; email: string }): { sha: string; conflicted: Conflict[] } {
+    const as = ["-c", `user.name=${author.name}`, "-c", `user.email=${author.email}`];
+    try { this.run([...as, "merge", "--no-ff", "-m", message, branch], { cwd }); return { sha: this.headSha(cwd), conflicted: [] }; }
+    catch (err) {
+      if (!this.mergeInProgress(cwd)) throw err;
+      const conflicted = this.conflictKinds(cwd);
+      this.run(["add", "-A"], { cwd });
+      this.run([...as, "commit", "-q", "-m", message], { cwd });
+      return { sha: this.headSha(cwd), conflicted };
     }
   }
 }

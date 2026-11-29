@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { withGitLog, withoutGitLog, type GitLog } from "../../core/git.js";
-import { append, appendAll } from "../../db/events.js";
+import { append, appendAll, type NexusEvent } from "../../db/events.js";
+import { parseReconciles } from "./reconcile.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { loadMoon, loadPlanet, moonScope, parkVoyage } from "../dispatch.js";
@@ -42,6 +43,16 @@ export function dockCargo(g: Galaxy, input: { taskId: string }): { mergeSha: str
   const moonWorktree = path.join(g.paths.worktrees, taskId);
   const planetWorktree = path.resolve(g.repoRoot, planet.worktree);
 
+  // A reconciliation task brought Fleet HQ's work to the planet: when it docks, the planet holds everything Fleet HQ has,
+  // which is what a supply run would have recorded. If Fleet HQ has moved on since the task started, nothing is recorded
+  // here and an ordinary supply run brings the rest.
+  const suppliedByReconciliation = (): NexusEvent[] => {
+    if (!parseReconciles((moon as { reconciles?: string | null }).reconciles)) return [];
+    const system = g.db.get<{ integration_branch: string }>("systems.byId", { id: planet.system_id });
+    if (!system) return [];
+    const hqSha = g.git.revParse(system.integration_branch);
+    return g.git.isAncestor(hqSha, planetBranch) ? [{ kind: "planet.supplied", system_id: planet.system_id, planet_id: planet.id, payload: { hq_sha: hqSha, voyage_id: null } }] : [];
+  };
   // Every git command this dock issues becomes a tool_use event on the voyage.
   const gitLog: GitLog = (entry) => {
     try { append(g.db, { kind: "voyage.event", ...fscope, payload: { event: { kind: "tool_use", ts: new Date().toISOString(), data: { name: "git", input: entry.args } } } }); } catch { /* logging must never break git */ }
@@ -99,6 +110,7 @@ export function dockCargo(g: Galaxy, input: { taskId: string }): { mergeSha: str
       { kind: "voyage.docked", ...fscope, payload: { merge_sha: mergeSha, planet_branch: planetBranch } },
       { kind: "moon.merged", ...scope, payload: { merge_sha: mergeSha } },
       { kind: "ship.released", ...fscope, payload: { voyage_id: voyage.id, outcome: "docked" } },
+      ...suppliedByReconciliation(),
     ]);
     return finish(planetBranch, mergeSha);
   });

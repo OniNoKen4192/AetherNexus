@@ -19,7 +19,7 @@ test("the built Bridge bundle contains moon waiting labels", async () => {
   ).join("\n");
 
   assert.ok(bundle.includes("waiting on "), "built bundle is missing waiting-on copy");
-  assert.ok(bundle.includes("waiting on planet "), "built bundle is missing waiting-on-planet copy");
+  assert.ok(bundle.includes("waiting on stream "), "built bundle is missing waiting-on-stream copy");
   assert.ok(!bundle.includes("blocked from"), "built bundle contains forbidden blocked-from copy");
 });
 

@@ -189,7 +189,7 @@ test("a restart resumes from the log", async () => {
   } finally { if (restarted) await restarted.close(); await x.close(); }
 });
 
-test("a planet with dependencies gets no first delivery", async () => {
+test("a planet with dependencies starts once its dependency is at Fleet HQ", async () => {
   const x = await startWorld("happy", undefined, FAST);
   const feed = readFeed(x.srv, { since: 0 });
   try {
@@ -203,13 +203,16 @@ test("a planet with dependencies gets no first delivery", async () => {
     });
     await assign(x, planet.json.result.planetId, dPath);
     await post(x, "config.automation", { level: "roundabout" });
-    await until(async () => findMoon(await snapshot(x), "T1")?.status === "merged");
-    await delay(300);
-    assert.deepEqual((await moonDetail(x, "D")).voyages, []);
-    assert.equal(feed.events.some((event) => event.kind === "voyage.launched" && event.task_id === "D"), false);
-    assert.deepEqual(findMoon(await snapshot(x), "D").waiting_on_planets, ["P1"]);
-    await post(x, "delivery.send", { taskId: "D" });
     await until(async () => findMoon(await snapshot(x), "D")?.status === "merged");
+    await until(() => feed.events.some((event) => event.kind === "voyage.launched" && event.task_id === "D" && event.payload.role === "implement"));
+    const p1Delivered = feed.events.find((event) => event.kind === "planet.delivered" && event.planet_id === x.w.planetId);
+    const p2Supplied = feed.events.find((event) => event.kind === "planet.supplied" && event.planet_id === planet.json.result.planetId);
+    const dLaunch = feed.events.find((event) => event.kind === "voyage.launched" && event.task_id === "D" && event.payload.role === "implement");
+    assert.ok(p1Delivered);
+    assert.ok(p2Supplied);
+    assert.ok(p2Supplied.id > p1Delivered.id);
+    assert.ok(dLaunch.id > p2Supplied.id);
+    assert.equal(findMoon(await snapshot(x), "T1").status, "merged");
     await finish(x);
   } finally { feed.close(); await x.close(); }
 });

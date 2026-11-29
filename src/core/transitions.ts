@@ -1,5 +1,5 @@
 export type MoonStatus = "emitted" | "gated" | "implementing" | "audited" | "reviewing" | "merged" | "adrift" | "quarantined" | "dropped" | "awaiting_pickup";
-export type VoyageStatus = "launched" | "working" | "holding" | "cleared" | "en_route" | "docked" | "superseded" | "adrift" | "quarantined" | "out_of_fuel";
+export type VoyageStatus = "launched" | "working" | "holding" | "cleared" | "en_route" | "docked" | "superseded" | "adrift" | "quarantined" | "out_of_fuel" | "turned_back";
 
 export class TransitionRefused extends Error {
   constructor(public entity: "moon" | "voyage", public id: string, public from: string, public event: string) {
@@ -33,6 +33,10 @@ export const VOYAGE_TRANSITIONS: Record<string, Partial<Record<VoyageStatus, Voy
   "voyage.cleared": { holding: "cleared" },
   "voyage.departed": { cleared: "en_route" },
   "voyage.docked": { en_route: "docked" },
+  // a transfer or a supply run is over in one step: it docks straight from the launch
+  "voyage.docked:carry": { launched: "docked", working: "docked" },
+  // a transfer that met a conflict comes back; the conflict becomes a task, so nobody has to look at the voyage
+  "voyage.turned_back": { launched: "turned_back", working: "turned_back" },
   "voyage.out_of_fuel": { launched: "out_of_fuel", working: "out_of_fuel", holding: "out_of_fuel" },
   "voyage.superseded": { holding: "superseded", cleared: "superseded", en_route: "superseded", adrift: "superseded", quarantined: "superseded", out_of_fuel: "superseded" },
   // cleared -> adrift: the dock's pre-commit checks (re-audit, worktree registration) can still park an approved voyage

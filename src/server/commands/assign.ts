@@ -7,6 +7,7 @@ import { attentionMatches } from "../../validate/attention.js";
 import { normalizePath } from "../../validate/match.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
+import { dependencyCycle } from "./planets.js";
 
 type SystemRow = { id: string; seed: number; theme: string; integration_branch: string };
 type PlanetRow = { id: string; system_id: string; name: string; orbit_index: number; body_status: string };
@@ -39,6 +40,13 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
     kind: "planet.assigned", system_id: input.systemId, planet_id: planetId,
     payload: { stream_id: input.streamId, mission: input.mission, territory: input.territory, depends_on: input.dependsOn ?? [], branch, worktree },
   }, () => {
+    const dependsOn = input.dependsOn ?? [];
+    // One stream, one planet: a dependency names a stream, and it must lead to exactly one place.
+    const carrying = g.db.get<PlanetRow>("planets.byStream", { system_id: input.systemId, stream_id: input.streamId });
+    if (carrying) throw new Refusal(`stream '${input.streamId}' is already assigned to planet '${carrying.name}'`);
+    if (dependsOn.includes(input.streamId)) throw new Refusal(`stream '${input.streamId}' cannot depend on itself`);
+    const cycle = dependencyCycle(g, input.systemId, input.streamId, dependsOn);
+    if (cycle) throw new Refusal(`depends_on would close a cycle: ${cycle.join(" → ")}`);
     const cur = g.db.get<PlanetRow>("planets.byId", { id: planetId });
     if (!cur || cur.body_status !== "barren") throw new Refusal(`planet '${planetName}' is not barren`);
   });
@@ -49,7 +57,7 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
   return { planetId, branch, worktree, discovered };
 }
 
-export function assignMoon(g: Galaxy, input: { planetId: string; specPath: string; moonName?: string }): { moonId: string; taskId: string; discovered: boolean; attention: Record<string, string[]> } {
+export function assignMoon(g: Galaxy, input: { planetId: string; specPath: string; moonName?: string; /** Set by the server for a reconciliation task: the turned-back voyage it answers. */ reconciles?: { voyage_id: string; hq_sha: string; files: { path: string; kind: string }[] } }): { moonId: string; taskId: string; discovered: boolean; attention: Record<string, string[]> } {
   const planet = g.db.get<PlanetRow>("planets.byId", { id: input.planetId });
   if (!planet) throw new Refusal(`planet '${input.planetId}' does not exist`);
   if (planet.body_status !== "assigned") throw new Refusal(`planet '${planet.name}' has no stream assigned yet`);
@@ -94,7 +102,7 @@ export function assignMoon(g: Galaxy, input: { planetId: string; specPath: strin
   const moonId = moon.id;
   const assigned = append(g.db, {
     kind: "moon.assigned", system_id: planet.system_id, planet_id: input.planetId, moon_id: moonId, task_id: taskId,
-    payload: { task_id: taskId, spec_path: specRel, spec_sha: hashSpec(text).bodySha, touch: spec.touch, depends_on: spec.dependsOn, tier: spec.modelHint ?? "" },
+    payload: { task_id: taskId, spec_path: specRel, spec_sha: hashSpec(text).bodySha, touch: spec.touch, depends_on: spec.dependsOn, tier: spec.modelHint ?? "", ...(input.reconciles ? { reconciles: input.reconciles } : {}) },
   }, check);
 
   const categories = Object.keys(attention);

@@ -154,9 +154,11 @@ test("a visited moon left gated is sent again at verdicts and roundabout", async
 });
 
 test("a planet dependency does not block a visited moon left gated", async () => {
-  await withWorld(() => world([{ taskId: "T1", script: "fix-round" }], { planetDependsOn: ["P0"] }), async (w) => {
+  await withWorld(() => world([{ taskId: "T1", script: "fix-round" }]), async (w) => {
     await sendDelivery(w.g, { taskId: "T1", provider: "fake" });
     await sendCustoms(w.g, { taskId: "T1", provider: "fake", reviewScript: "review-fix" });
+    // The planet gains a dependency after the moon's first visit (a first delivery to a dependent planet is refused).
+    w.g.db.raw.prepare("UPDATE planets SET depends_on = ? WHERE stream_id = ?").run('["P0"]', "P1");
     gateWithoutLaunch(w);
     assert.deepEqual(plan(w.g, ctx("roundabout")), [action("send")]);
   });
@@ -210,11 +212,13 @@ test("moon dependencies block first deliveries, including cycles", async () => {
   });
 });
 
-test("a planet dependency blocks only the first delivery", async () => {
+// Since transfers exist (v1 slice 3 piece 1) the hold is on the command too, not only on the scheduler; that a later
+// visit is not held is the test "a planet dependency does not block a visited moon left gated" above.
+test("a planet dependency holds the first delivery, sent by the scheduler or by hand", async () => {
   await withWorld(() => world([{ taskId: "T1" }], { planetDependsOn: ["P0"] }), async (w) => {
     assert.deepEqual(plan(w.g, ctx("roundabout")), []);
-    await sendDelivery(w.g, { taskId: "T1", provider: "fake" });
-    assert.deepEqual(plan(w.g, ctx("roundabout")), [action("inspect")]);
+    await assert.rejects(sendDelivery(w.g, { taskId: "T1", provider: "fake" }), /moon T1 is waiting on stream P0/);
+    assert.deepEqual(plan(w.g, ctx("roundabout")), []);
   });
 });
 

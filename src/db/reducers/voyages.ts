@@ -15,7 +15,17 @@ const json = (v: unknown): string | null => (v === undefined ? null : JSON.strin
 
 export const voyageReducers: Record<string, Reducer> = {
   "voyage.launched": (db, ev) => {
-    const p = ev.payload as { role: string; round: number; provider: string; model?: string; ship_id: string; session_id?: string; cargo?: { id: string; label: string } };
+    const p = ev.payload as { role: string; round: number; provider: string; model?: string; ship_id: string; session_id?: string; cargo?: { id: string; label: string }; to?: string };
+    if (p.role === "carry") {
+      // A transfer or a supply run serves a planet: no moon moves, and the voyage has no task or assignment.
+      if (!ev.planet_id) throw new Error(`voyage '${ev.voyage_id}' carries for no planet`);
+      const carrier = p.ship_id ?? ev.ship_id;
+      const taken = db.get<{ status: string }>("ships.byId", { id: carrier });
+      if (taken?.status !== "idle") throw new Error(`ship '${carrier}' is ${taken ? `'${taken.status}'` : "unknown"}, not idle`);
+      db.run("ships.setStatus", { id: carrier, status: "assigned", last_event_id: ev.id });
+      db.run("voyages.insert", { id: ev.voyage_id!, ship_id: carrier, moon_id: null, planet_id: ev.planet_id, task_id: null, assignment_id: null, role: p.role, round: p.round, provider: p.provider ?? ev.provider, model: null, session_id: null, launched_ts: ev.ts, last_event_id: ev.id, cargo: json(p.cargo), direction: p.to ?? null });
+      return;
+    }
     transitionMoon(db, ev.moon_id, `voyage.launched:${p.role}`, ev.id);
     // History is keyed by assignment, not by body or task id: a body is reused after a drop, and so is a task id.
     const cur = db.get<{ task_id: string | null; assignment_id: number | null }>("moons.byId", { id: ev.moon_id });
@@ -26,7 +36,7 @@ export const voyageReducers: Record<string, Reducer> = {
     const ship = db.get<{ status: string }>("ships.byId", { id: shipId });
     if (ship?.status !== "idle") throw new Error(`ship '${shipId}' is ${ship ? `'${ship.status}'` : "unknown"}, not idle`);
     db.run("ships.setStatus", { id: shipId, status: "assigned", last_event_id: ev.id });
-    db.run("voyages.insert", { id: ev.voyage_id!, ship_id: shipId, moon_id: ev.moon_id ?? null, planet_id: ev.planet_id ?? null, task_id: taskId, assignment_id: cur.assignment_id, role: p.role, round: p.round, provider: p.provider ?? ev.provider, model: p.model ?? null, session_id: p.session_id ?? null, launched_ts: ev.ts, last_event_id: ev.id, cargo: json(p.cargo) });
+    db.run("voyages.insert", { id: ev.voyage_id!, ship_id: shipId, moon_id: ev.moon_id ?? null, planet_id: ev.planet_id ?? null, task_id: taskId, assignment_id: cur.assignment_id, role: p.role, round: p.round, provider: p.provider ?? ev.provider, model: p.model ?? null, session_id: p.session_id ?? null, launched_ts: ev.ts, last_event_id: ev.id, cargo: json(p.cargo), direction: null });
   },
   "voyage.event": set("voyage.event"),
   "voyage.returned": (db, ev) => {
@@ -39,10 +49,12 @@ export const voyageReducers: Record<string, Reducer> = {
   "voyage.cleared": set("voyage.cleared"),
   "voyage.departed": set("voyage.departed"),
   "voyage.docked": (db, ev) => {
-    const status = transitionVoyage(db, ev.voyage_id, "voyage.docked");
+    const role = db.get<{ role: string }>("voyages.byId", { id: ev.voyage_id! })?.role;
+    const status = transitionVoyage(db, ev.voyage_id, role === "carry" ? "voyage.docked:carry" : "voyage.docked");
     db.run("voyages.setDocked", { id: ev.voyage_id!, status, docked_ts: ev.ts, last_event_id: ev.id });
   },
   "voyage.out_of_fuel": set("voyage.out_of_fuel"),
+  "voyage.turned_back": set("voyage.turned_back"),
   "voyage.superseded": set("voyage.superseded"),
   "voyage.quarantined": set("voyage.quarantined"),
   "voyage.adrift": (db, ev) => {
