@@ -232,3 +232,21 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-11-29 — accepted deviation
+- **Original sha256**: f639d707eada063e5f4bf4b28905d8eb1471425ff9970b8ea21dc5db5d012792
+- **Verdict ref**: FIX verdict, V1-TRANSFERS.04 (round 0 + FIX1), lanes-reviewer
+- **Deviation**: `planetState(...).adrift` is set only when the newest carry voyage is `adrift` and its `direction` is `hq` or `planet`; a null direction gives `adrift: null`, and the planet is then described as if that voyage did not exist.
+- **Reason accepted**: `adrift.to` is typed `"hq" | "planet"`; a null direction comes only from a carry voyage launched without `to`. Not throwing matches the spec's rule for absent data. Later tasks must always launch a transfer with `to`.
+- **Affected paths**: `src/server/commands/planets.ts`
+- **Acceptance criteria**: adds 16. An adrift carry voyage whose direction is null gives `adrift === null` (test added by V1-TRANSFERS.04-FIX2).
+
+### A2 — 2026-11-29 — accepted deviation
+- **Original sha256**: f639d707eada063e5f4bf4b28905d8eb1471425ff9970b8ea21dc5db5d012792
+- **Verdict ref**: FIX verdict, V1-TRANSFERS.04 (round 0 + FIX1), lanes-reviewer
+- **Deviation**: the first dispatch was cut by a network outage and continued on the same thread without re-running the gate. Round 0 then reported BLOCKED because `tests/server/deps.test.mjs` was missing from Touch; the planner's delta spec V1-TRANSFERS.04-FIX1 added `suppliesDue: false` to its two whole-object expectations.
+- **Reason accepted**: the baseline stayed at `b2e32c7`; the audit shows the spec unmodified and every round-0 path in Touch. The Touch gap was a planning error, corrected by FIX1 with a clean audit.
+- **Affected paths**: `tests/server/deps.test.mjs`
+- **Acceptance criteria**: unchanged
