@@ -4,6 +4,13 @@ import { generateSystem } from "../../core/bodies.js";
 import { SAFE_ID, idError } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
+import { planetActions, planetState, systemStages, type PlanetAction, type PlanetState } from "./planets.js";
+
+export type PlanetView = Row & { moons: Row[] } & (
+  | { stage: number | null; blocked: string | null; state: PlanetState; actions: PlanetAction[] }
+  | { stage?: undefined }
+);
+export type HqView = { delivered: number; streams: number };
 
 function fnv1a(s: string): number {
   let h = 0x811c9dc5;
@@ -28,9 +35,15 @@ export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" 
   return { systemId, baseSha, planets: gen.planets.length, moons: gen.planets.reduce((n, p) => n + p.moons.length, 0) };
 }
 
-export function showSystem(g: Galaxy, systemId: string): { system: Row; planets: (Row & { moons: Row[] })[] } {
+export function showSystem(g: Galaxy, systemId: string): { system: Row; hq: HqView; planets: PlanetView[] } {
   const system = g.db.get("systems.byId", { id: systemId });
   if (!system) throw new Refusal(`system '${systemId}' does not exist`);
-  const planets = g.db.all("planets.bySystem", { system_id: systemId }).map((p) => ({ ...p, moons: g.db.all("moons.byPlanet", { planet_id: p["id"] }) }));
-  return { system, planets };
+  const stages = new Map(systemStages(g, systemId).map((entry) => [entry.planetId, entry]));
+  const planets: PlanetView[] = g.db.all("planets.bySystem", { system_id: systemId }).map((p) => {
+    const base = { ...p, moons: g.db.all("moons.byPlanet", { planet_id: p["id"] }) };
+    const stage = stages.get(String(p["id"]));
+    return stage === undefined ? base : { ...base, stage: stage.stage, blocked: stage.blocked, state: planetState(g, stage.planetId), actions: planetActions(g, stage.planetId) };
+  });
+  const assigned = planets.filter((planet) => planet["body_status"] === "assigned" || planet["body_status"] === "settled");
+  return { system, hq: { delivered: assigned.filter((planet) => planet["delivered_event_id"] !== null).length, streams: assigned.length }, planets };
 }
