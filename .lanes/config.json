@@ -41,7 +41,7 @@
   "pipeline": {
     "plans_dir": "docs/superpowers/plans",
     "tasks_dir": "docs/superpowers/tasks",
-    "ledger": ".superpowers/sdd/2026-11-19-ship-catalogue/progress.md"
+    "ledger": ".superpowers/sdd/2026-11-28-v1-transfers/progress.md"
   },
   "automation": {
     "level": "roundabout",
