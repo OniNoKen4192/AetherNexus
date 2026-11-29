@@ -8,6 +8,7 @@ import { sendDelivery } from "../../dist/server/commands/delivery.js";
 import { sendCustoms } from "../../dist/server/commands/customs.js";
 import { dockCargo } from "../../dist/server/commands/dock.js";
 import { createFakeAdapter } from "../../dist/providers/fake/index.js";
+import { rawRequest } from "../http/helpers.mjs";
 
 const defaults = (streamId, moon) => ({
   ...moon,
@@ -53,6 +54,29 @@ export async function worldWithStreams(streams, patch) {
   if (specs.length) { w.git("add", "-A"); w.git("commit", "-qm", "specs"); }
   for (const entry of specs) assignMoon(w.g, { planetId: planets.get(entry.streamId), specPath: entry.specPath });
   return { ...w, systemId, scriptsDir, planetOf: (streamId) => planets.get(streamId) };
+}
+
+/** worldWithStreams plus a server on it, in the shape tests/http/helpers.mjs startWorld returns. */
+export async function startStreams(streams, patchConfig, opts = {}) {
+  const { startServer } = await import("../../dist/server/http/server.js");
+  const w = await worldWithStreams(streams, patchConfig);
+  const ownsWebRoot = opts.webRoot === undefined;
+  const webRoot = opts.webRoot ?? fs.mkdtempSync(path.join(os.tmpdir(), "nexus-web-"));
+  let srv;
+  try { srv = await startServer(w.g, { port: 0, webRoot, ...opts.server }); }
+  catch (error) { w.cleanup(); if (ownsWebRoot) fs.rmSync(webRoot, { recursive: true, force: true }); throw error; }
+  const origin = `http://127.0.0.1:${srv.port}`;
+  const api = (route, { method = "GET", body, headers = {} } = {}) => rawRequest(srv.port, {
+    method, path: route,
+    headers: { cookie: `nexus_token=${srv.token}`, origin, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  let closed = false;
+  const close = async () => {
+    if (closed) return; closed = true;
+    try { await srv.close(); } finally { w.cleanup(); if (ownsWebRoot) fs.rmSync(webRoot, { recursive: true, force: true }); }
+  };
+  return { w, srv, webRoot, origin, api, close };
 }
 
 /** Assign one more moon to a stream's planet after the world exists. */

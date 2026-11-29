@@ -1,9 +1,13 @@
+import { rowToEvent } from "../../db/events.js";
 import type { Role } from "../../providers/adapter.js";
 import { dependencyState } from "../commands/deps.js";
+import { planetActions, planetState, type PlanetAction } from "../commands/planets.js";
 import { availableActions } from "../commands/query.js";
+import { parseReconciles } from "../commands/reconcile.js";
 import { loadMoon } from "../dispatch.js";
 import type { Galaxy } from "../galaxy.js";
 import { chooseProvider, type Capacity } from "../limiter/limiter.js";
+import { pidAlive } from "../lock.js";
 
 export type Rung = "manual" | "verdicts" | "roundabout";
 
@@ -15,7 +19,7 @@ export function effectiveRung(level: string): Rung {
 }
 
 export type PlannedAction = {
-  action: "dock" | "park_stale" | "record_verdict" | "inspect" | "send";
+  action: "dock" | "park_stale" | "record_verdict" | "inspect" | "send" | "transfer" | "supply";
   taskId: string;
   /** true when this would be the first delivery sent to the moon under its current assignment */
   first: boolean;
@@ -25,6 +29,8 @@ export type PlannedAction = {
   model?: string;
   /** Present (true) only on a refuel. */
   refuel?: true;
+  /** Present only for a transfer or supply run: the planet the ship flies for. */
+  planetId?: string;
 };
 
 export type Hold = { taskId: string; role: Role; provider: string; reason: "dry" | "low"; until?: string };
@@ -51,9 +57,25 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   const rung = ctx.rung ?? effectiveRung(g.config.automation.level);
   if (rung === "manual") return { actions: [], holds: [] };
 
+  const planetPlanned: PlannedAction[] = [];
   const candidates: Candidate[] = [];
   for (const system of g.db.all("systems.all")) {
     for (const planet of g.db.all("planets.bySystem", { system_id: system["id"] })) {
+      const planetId = typeof planet["id"] === "string" ? planet["id"] : undefined;
+      if (planetId && planet["body_status"] !== "barren" && typeof planet["stream_id"] === "string") {
+        const state = planetState(g, planetId);
+        if (!state.adrift) {
+          const voyages = g.db.all("voyages.carryByPlanet", { planet_id: planetId });
+          const newest = voyages.at(-1);
+          let actions: PlanetAction[];
+          if (newest && (newest["status"] === "launched" || newest["status"] === "working")) {
+            const launched = g.db.all("events.byVoyage", { voyage_id: newest["id"] }).map(rowToEvent).find((e) => e.kind === "voyage.launched");
+            const owner = Number(launched?.payload["owner_pid"]);
+            actions = owner !== ctx.ownPid && pidAlive(owner) ? [] : newest["direction"] === "hq" ? ["transfer"] : newest["direction"] === "planet" ? ["supply"] : [];
+          } else actions = planetActions(g, planetId);
+          for (const action of actions) planetPlanned.push({ action, taskId: "", first: false, planetId });
+        }
+      }
       for (const row of g.db.all("moons.byPlanet", { planet_id: planet["id"] })) {
         if (typeof row["task_id"] !== "string" || ctx.busy?.has(row["task_id"])) continue;
         const taskId = row["task_id"];
@@ -71,13 +93,14 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
           if (moon.status === "awaiting_pickup") action = "send";
           else {
             const dependencies = dependencyState(g, taskId);
+            const reconciliation = parseReconciles((moon as { reconciles?: string | null }).reconciles) !== null;
             first = !dependencies.visited;
             if (moon.status === "audited") action = "send";
             else if (moon.status === "adrift" || moon.status === "quarantined") {
-              if (dependencies.visited || (rung === "roundabout" && dependencies.waitingOn.length === 0 && dependencies.waitingOnPlanets.length === 0)) action = "send";
+              if (dependencies.visited || (rung === "roundabout" && dependencies.waitingOn.length === 0 && (reconciliation || (dependencies.waitingOnPlanets.length === 0 && !dependencies.suppliesDue)))) action = "send";
             } else if (moon.status === "emitted" || moon.status === "gated") {
               // A visited moon left gated (the launch after its gate never happened) is a later visit, like a replied park.
-              if (dependencies.visited || (rung === "roundabout" && dependencies.waitingOn.length === 0 && dependencies.waitingOnPlanets.length === 0)) action = "send";
+              if (dependencies.visited || (rung === "roundabout" && dependencies.waitingOn.length === 0 && (reconciliation || (dependencies.waitingOnPlanets.length === 0 && !dependencies.suppliesDue)))) action = "send";
             }
           }
         }
@@ -96,7 +119,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
     free: g.config.scheduler.max_concurrent_ships - inFlight.length,
     providerUse,
   };
-  const actions: PlannedAction[] = [];
+  const actions: PlannedAction[] = [...planetPlanned];
   const holds: Hold[] = [];
 
   for (const candidate of candidates) {
