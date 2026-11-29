@@ -5,13 +5,15 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { append, appendAll, rowToEvent } from "../../dist/db/events.js";
 import { dumpProjections, rebuild } from "../../dist/db/rebuild.js";
+import { assignMoon } from "../../dist/server/commands/assign.js";
 import { sendCustoms } from "../../dist/server/commands/customs.js";
 import { sendDelivery } from "../../dist/server/commands/delivery.js";
-import { planetActions } from "../../dist/server/commands/planets.js";
+import { planetActions, planetState } from "../../dist/server/commands/planets.js";
 import { hqWorktree, sendSupplies, sendTransfer } from "../../dist/server/commands/transfer.js";
 import { plan, planWithHolds } from "../../dist/server/scheduler/plan.js";
 import { fuelPatch } from "../fixtures/world.mjs";
 import { addMoon, landMoon, startStreams, worldWithStreams } from "../fixtures/waterfall.mjs";
+import { writeSpec } from "../helpers.mjs";
 
 const action = (name, planetId) => ({ action: name, taskId: "", first: false, planetId });
 const ctx = (rung) => ({ ownPid: process.pid, rung });
@@ -117,6 +119,32 @@ test("a reconciliation moon gets its first delivery while its planet gets no act
   } finally { w.cleanup(); }
 });
 
+test("a reconciliation moon on a planet that is due supplies still gets its first delivery", async () => {
+  const w = await worldWithStreams([
+    { id: "A", territory: ["src/shared/**"], moons: [shared("A1", "export const x = 'a1';\n")] },
+    { id: "C", dependsOn: ["A"], territory: ["src/shared/**", "src/C/**"], moons: [] },
+  ]);
+  try {
+    await landMoon(w, "A1");
+    sendTransfer(w.g, { planetId: w.planetOf("A") });
+    sendSupplies(w.g, { planetId: w.planetOf("C") });
+    addMoon(w, "C", shared("C1", "export const x = 'c1';\n"));
+    await landMoon(w, "C1");
+    addMoon(w, "A", shared("A2", "export const x = 'a2';\n"));
+    await landMoon(w, "A2");
+    sendTransfer(w.g, { planetId: w.planetOf("A") });
+    addMoon(w, "C", { id: "C2" });
+    const r = sendSupplies(w.g, { planetId: w.planetOf("C") });
+    assert.equal(r.outcome, "turned_back");
+    assert.equal(planetState(w.g, w.planetOf("C")).supplyDue, true);
+    const planned = plan(w.g, ctx("roundabout"));
+    assert.ok(planned.some((a) => a.action === "send" && a.taskId === r.taskId && a.first === true));
+    assert.equal(planned.some((a) => a.taskId === "C2"), false);
+    assert.equal(planned.some((a) => a.planetId === w.planetOf("C")), false);
+    stable(w);
+  } finally { w.cleanup(); }
+});
+
 test("open carry voyages are recovered only when their owner is this process or dead", async () => {
   for (const [direction, ownerPid, expected] of [
     ["hq", 2147483646, "transfer"],
@@ -205,24 +233,30 @@ test("a refused transfer is reported once until the planet changes, then retried
 test("new upstream cargo supplies a dependent planet while its delivery remains in flight", async () => {
   const x = await startStreams([
     { id: "A", moons: [{ id: "A1" }] }, { id: "C", dependsOn: ["A"], moons: [{ id: "C1" }] },
-  ], (config) => { config.automation.level = "roundabout"; }, { server: { pollMs: 20, schedulerTickMs: 100 } });
+  ], (config) => { config.automation.level = "manual"; }, { server: { pollMs: 20, schedulerTickMs: 100 } });
   try {
     fs.writeFileSync(path.join(x.w.scriptsDir, "w-C1.json"), JSON.stringify({ name: "w-C1", role: "implement", steps: [
       { delay_ms: 15000, text: "working" }, { write: { path: "src/C/C1.js", content: "export const v = 'C1';\n" } }, { done: { status: "IMPLEMENTED" } },
     ] }));
+    const a2 = writeSpec(x.w.dir, "A2");
+    x.w.git("add", "-A");
+    x.w.git("commit", "-qm", "spec A2");
+    await post(x, "config.automation", { level: "roundabout" });
     await until(() => events(x.w.g).some((e) => e.kind === "voyage.launched" && e.task_id === "C1" && e.payload.role === "implement"));
-    addMoon(x.w, "A", { id: "A2" });
+    assignMoon(x.w.g, { planetId: x.w.planetOf("A"), specPath: a2 });
     await until(() => events(x.w.g).filter((e) => e.kind === "planet.supplied" && e.planet_id === x.w.planetOf("C")).length === 2);
     const secondSupply = events(x.w.g).filter((e) => e.kind === "planet.supplied" && e.planet_id === x.w.planetOf("C"))[1];
     const flying = x.w.g.db.all("voyages.byTask", { task_id: "C1" }).at(-1);
     assert.ok(["launched", "working"].includes(flying.status));
-    assert.ok(events(x.w.g).filter((e) => e.kind === "planet.delivered" && e.planet_id === x.w.planetOf("A")).length >= 2);
-    assert.ok(secondSupply.id > events(x.w.g).filter((e) => e.kind === "planet.delivered" && e.planet_id === x.w.planetOf("A")).at(-1).id);
-    const settledOrQuestion = await until(() => x.w.g.db.get("moons.byTask", { task_id: "C1" }).status === "merged"
-      ? "merged" : x.w.g.db.all("decisions.pending").find((d) => d.target_id === "C1"), 30000);
-    if (settledOrQuestion !== "merged") await post(x, "decision.answer", { decisionId: settledOrQuestion.id, answer: "mine" });
+    const deliveredA = events(x.w.g).filter((e) => e.kind === "planet.delivered" && e.planet_id === x.w.planetOf("A"));
+    assert.equal(deliveredA.length, 2);
+    assert.ok(secondSupply.id > deliveredA[1].id);
     await until(() => x.w.g.db.get("moons.byTask", { task_id: "C1" }).status === "merged");
     await until(() => events(x.w.g).some((e) => e.kind === "planet.delivered" && e.planet_id === x.w.planetOf("C")));
+    const cFiles = x.w.git("ls-tree", "-r", "--name-only", planet(x.w, "C").branch).split(/\r?\n/);
+    assert.ok(cFiles.includes("src/lib/thing.test.js"));
+    assert.ok(cFiles.includes("src/C/C1.js"));
+    assert.equal(events(x.w.g).some((e) => e.kind === "decision.opened"), false);
     await x.srv.close(); stable(x.w);
   } finally { await x.close(); }
 });
@@ -243,6 +277,7 @@ test("a collision is reconciled and delivered unattended without a decision", as
     await until(() => events(x.w.g).some((e) => e.kind === "planet.delivered" && e.planet_id === x.w.planetOf("B")));
     assert.equal(events(x.w.g).filter((e) => e.kind === "voyage.turned_back").length, 1);
     assert.equal(x.w.g.db.all("decisions.pending").length, 0);
+    assert.equal(events(x.w.g).some((e) => e.kind === "decision.opened"), false);
     await x.srv.close(); stable(x.w);
   } finally { await x.close(); }
 });
