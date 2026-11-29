@@ -41,6 +41,9 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
     payload: { stream_id: input.streamId, mission: input.mission, territory: input.territory, depends_on: input.dependsOn ?? [], branch, worktree },
   }, () => {
     const dependsOn = input.dependsOn ?? [];
+    // One stream, one planet: a dependency names a stream, and it must lead to exactly one place.
+    const carrying = g.db.get<PlanetRow>("planets.byStream", { system_id: input.systemId, stream_id: input.streamId });
+    if (carrying) throw new Refusal(`stream '${input.streamId}' is already assigned to planet '${carrying.name}'`);
     if (dependsOn.includes(input.streamId)) throw new Refusal(`stream '${input.streamId}' cannot depend on itself`);
     const cycle = dependencyCycle(g, input.systemId, input.streamId, dependsOn);
     if (cycle) throw new Refusal(`depends_on would close a cycle: ${cycle.join(" → ")}`);

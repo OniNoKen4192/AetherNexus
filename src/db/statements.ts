@@ -8,6 +8,7 @@ export const STATEMENTS = {
   "events.maxId": "SELECT COALESCE(MAX(id), 0) AS id FROM events",
   "events.kindSince": "SELECT * FROM events WHERE kind = @kind AND id > @id ORDER BY id",
   "events.all": "SELECT * FROM events ORDER BY id",
+  "events.byVoyage": "SELECT * FROM events WHERE voyage_id = @voyage_id ORDER BY id",
   "events.byMoon": "SELECT * FROM events WHERE moon_id = @moon_id ORDER BY id",
   "events.byTask": "SELECT * FROM events WHERE task_id = @task_id ORDER BY id",
   "events.byAssignment": "SELECT * FROM events WHERE assignment_id = @assignment_id ORDER BY id",
@@ -57,7 +58,8 @@ export const STATEMENTS = {
   "voyages.carryByPlanet": "SELECT * FROM voyages WHERE planet_id = @planet_id AND role = 'carry' ORDER BY rowid",
   "voyages.byId": "SELECT * FROM voyages WHERE id = @id",
   "voyages.count": "SELECT COUNT(*) AS n FROM voyages",
-  "voyages.inFlight": "SELECT * FROM voyages WHERE status IN ('launched','working') ORDER BY launched_ts, rowid",
+  // A transfer or a supply run (role 'carry') is over in one step, flies no model and takes no flight slot: it is never "in flight".
+  "voyages.inFlight": "SELECT * FROM voyages WHERE status IN ('launched','working') AND role <> 'carry' ORDER BY launched_ts, rowid",
   // Only a voyage launched after @ts counts: one already in flight when another ship hit the wall proves nothing about the pool.
   "voyages.returnedByProviderSince": "SELECT model FROM voyages WHERE provider = @provider AND launched_ts > @ts AND returned_ts > @ts",
   "voyages.byTask": "SELECT * FROM voyages WHERE task_id = @task_id ORDER BY launched_ts, rowid",
