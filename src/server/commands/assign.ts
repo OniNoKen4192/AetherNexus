@@ -7,6 +7,7 @@ import { attentionMatches } from "../../validate/attention.js";
 import { normalizePath } from "../../validate/match.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
+import { dependencyCycle } from "./planets.js";
 
 type SystemRow = { id: string; seed: number; theme: string; integration_branch: string };
 type PlanetRow = { id: string; system_id: string; name: string; orbit_index: number; body_status: string };
@@ -39,6 +40,10 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
     kind: "planet.assigned", system_id: input.systemId, planet_id: planetId,
     payload: { stream_id: input.streamId, mission: input.mission, territory: input.territory, depends_on: input.dependsOn ?? [], branch, worktree },
   }, () => {
+    const dependsOn = input.dependsOn ?? [];
+    if (dependsOn.includes(input.streamId)) throw new Refusal(`stream '${input.streamId}' cannot depend on itself`);
+    const cycle = dependencyCycle(g, input.systemId, input.streamId, dependsOn);
+    if (cycle) throw new Refusal(`depends_on would close a cycle: ${cycle.join(" → ")}`);
     const cur = g.db.get<PlanetRow>("planets.byId", { id: planetId });
     if (!cur || cur.body_status !== "barren") throw new Refusal(`planet '${planetName}' is not barren`);
   });

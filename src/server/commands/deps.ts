@@ -1,13 +1,15 @@
 import { loadMoon } from "../dispatch.js";
 import type { Galaxy } from "../galaxy.js";
+import { planetState } from "./planets.js";
 
 export type DependencyState = {
   /** A delivery has been sent to this moon under its current assignment (an implement voyage exists). */
   visited: boolean;
   /** Task ids in the moon's depends_on that are not settled on the same planet. */
   waitingOn: string[];
-  /** Stream ids in the planet's depends_on. In this slice every one of them counts as unmet. */
+  /** Stream ids in the planet's depends_on that have not arrived. */
   waitingOnPlanets: string[];
+  suppliesDue: boolean;
 };
 
 type MoonDependencyRow = {
@@ -17,8 +19,6 @@ type MoonDependencyRow = {
   status: string | null;
   depends_on: string | null;
 };
-
-type PlanetDependencyRow = { depends_on: string | null };
 
 function stringArray(value: string | null): string[] {
   if (!value) return [];
@@ -41,12 +41,13 @@ export function dependencyState(g: Galaxy, taskId: string): DependencyState {
       .filter((candidate) => candidate.status === "merged")
       .map((candidate) => candidate.task_id),
   );
-  const planet = g.db.get<PlanetDependencyRow>("planets.byId", { id: moon.planet_id });
+  const planet = planetState(g, moon.planet_id);
   const visited = g.db.get("voyages.latestByAssignmentRole", { assignment_id: loaded.assignment_id, role: "implement" }) !== undefined;
 
   return {
     visited,
     waitingOn: dependencies.filter((dependency) => !settled.has(dependency)),
-    waitingOnPlanets: stringArray(planet?.depends_on ?? null),
+    waitingOnPlanets: planet.waitingOn.map((wait) => wait.stream),
+    suppliesDue: planet.supplyDue,
   };
 }
