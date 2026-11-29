@@ -10,6 +10,8 @@ export type AuditReport = {
   task: string; base_sha: string; spec_modified: boolean; spec_appendix_modified: boolean;
   commits_past_base: string[]; in_scope: string[]; out_of_scope: string[];
   forbidden: { path: string; list: string; pattern: string }[]; allowlisted: string[];
+  /** Paths from `noMarkersIn` that still hold a merge conflict marker. Empty unless the audit was asked to look. */
+  conflict_markers: string[];
   verdict: "clean" | "violations"; error?: string;
 };
 export type AuditInput = {
@@ -17,13 +19,23 @@ export type AuditInput = {
   stateDir: string; specText?: string;
   /** Exact commit SHAs exempt from commits_past_base: the Nexus's own carry-over commits (moon.gated carried_sha). */
   ignoreShas?: string[];
+  /** Repo-relative paths that must hold no merge conflict marker (a reconciliation task's files). A path that does not exist is skipped. */
+  noMarkersIn?: string[];
 };
+
+/** A line git writes around the two sides of a conflict: `<<<<<<< `, a bare `=======`, `>>>>>>> `. */
+function hasConflictMarker(text: string): boolean {
+  return text.split("\n").some((raw) => {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    return line.startsWith("<<<<<<< ") || line === "=======" || line.startsWith(">>>>>>> ");
+  });
+}
 
 export function audit(input: AuditInput): AuditReport {
   const { git, worktree, taskId, routing, pipeline } = input;
   const errorReport = (error: string, task = taskId, base_sha = ""): AuditReport => ({
     task, base_sha, spec_modified: false, spec_appendix_modified: false, commits_past_base: [],
-    in_scope: [], out_of_scope: [], forbidden: [], allowlisted: [], verdict: "violations", error,
+    in_scope: [], out_of_scope: [], forbidden: [], allowlisted: [], conflict_markers: [], verdict: "violations", error,
   });
   if (!SAFE_ID.test(taskId)) return errorReport(idError(taskId));
 
@@ -52,7 +64,7 @@ export function audit(input: AuditInput): AuditReport {
     spec_modified: sha256(specBody(specText)) !== state.spec_sha256,
     spec_appendix_modified: sha256(specAppendix(specText)) !== (state.spec_appendix_sha256 ?? sha256("")),
     commits_past_base: commits,
-    in_scope: [], out_of_scope: [], forbidden: [], allowlisted: [],
+    in_scope: [], out_of_scope: [], forbidden: [], allowlisted: [], conflict_markers: [],
     verdict: "clean",
   };
   for (const p of [...changed].sort()) {
@@ -69,6 +81,10 @@ export function audit(input: AuditInput): AuditReport {
       report.out_of_scope.push(p);
     }
   }
-  report.verdict = (report.forbidden.length || report.out_of_scope.length || report.commits_past_base.length || report.spec_modified) ? "violations" : "clean";
+  for (const p of [...new Set(input.noMarkersIn ?? [])].sort()) {
+    const abs = path.join(worktree, p);
+    if (fs.existsSync(abs) && fs.statSync(abs).isFile() && hasConflictMarker(fs.readFileSync(abs, "utf8"))) report.conflict_markers.push(p);
+  }
+  report.verdict = (report.forbidden.length || report.out_of_scope.length || report.commits_past_base.length || report.spec_modified || report.conflict_markers.length) ? "violations" : "clean";
   return report;
 }
