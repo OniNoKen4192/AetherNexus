@@ -1,19 +1,18 @@
-# Seed — 2026-11-20
+# Seed — 2026-11-29
 
-**HEAD at close:** 42ec34f13c91bc4179219fb987d548e2eb15774a
+**HEAD at close:** 4201f42d0512a24786846730305e8c42ea06ed32
 
-**Where we left off:** v1 slices 1 and 2 and the command rename are merged to `main` (PRs #4–#6). The ship catalogue is complete on `design/ship-catalogue` (all ten plan tasks plus the stranded-ship fix; 764 tests / 760 pass / 4 live skipped) but is not pushed and has no PR. The next round is the follow-up items, one at a time; item 1 is proposed and waiting for the owner's go.
+**Where we left off:** `main` holds everything through v1 slice 3 piece 1 (transfers and the waterfall, PR #10) and opt-in cargo lore (PR #11). Tree clean, nothing unpushed, no open PRs apart from this rest stop's own. The owner walked the Bridge on a demo galaxy and called it good for now, expecting tweaks once a real project runs at real speed. Pieces 2 to 4 of slice 3 (planning, the map, intake) are not designed.
 
 **Parked:**
-- `design/ship-catalogue`: 27 commits ahead of `origin/main` (plus the rest-stop commit), no upstream, no PR. Needs the owner's explicit go to push.
-- Follow-ups, in order: (1) `verdicts` never sends to a `gated` moon that was already visited (`src/server/scheduler/plan.ts`, the send rule); proposed fix: allow it when the moon was visited; (2) a newer wall hit can shorten a known longer hold; (3) a pickup after a wall hit in a fix round does not carry customs' instructions; (4) the test guard (`makeGalaxy`) does not cover a second galaxy handle or a CLI child process; (5) a crash between a customs return and its verdict leaves the moon `reviewing` with no action (`availableActions` in `src/server/commands/query.ts`; the verdict is in the `voyage.returned` report); (6) a delivery sent to a visited moon left `gated` by a fix round flies without customs' instructions (`deltaSpec` in `src/server/commands/delivery.ts` is attached only when the moon is `audited`; same family as 3). Item 1 is done (5aef063). Proposed branch: `fix/fuel-followups`.
-- Merged branches not deleted: 26 local `lanes/*`; local and remote `design/v1-fuel`, `design/v1-scheduler`, `chore/npm-audit-fix`, `chore/send-freighter-rename`.
-- 14 empty folders under `.lanes/worktrees/` (`V1-FUEL.*`, `V1-SCHEDULER.09`); git-ignored, delete by hand.
-- Git-ignored ledgers under `.superpowers/sdd/` (scheduler, fuel, ship catalogue): the only copy of the reviewers' minors; keep or delete.
-- Not seen in the browser for the ship catalogue: a truly narrow window, a Retire click, the rung selector.
-- The stored words `dropped` / `moon.dropped` and the `drop` outcome need a migration; ship art per faction is not designed; v1 slices 3–6 are not designed.
-- Carried from the 2026-11-14 seed, not re-checked: Bridge minors (`Routing.tsx`, `src/server/follow.ts`), no rendering tests for the page, older v0 items (see that seed in git history, commit 47ba846).
+- Emily has no collaborator access; her work arrives under the owner's GitHub login and git identity. Needs an invite, her own `gh` login and her own `git config` where her agent runs. The owner is looking into it.
+- Owner decision for the piece 2 design: should a spec-only commit to the main tree be exempt from `main_tree_changed` while a delivery flies?
+- Cargo lore: the 8 s model deadline is untested live (pinned; raise when a real project runs). Transfer manifests are looked up at display time and every past transfer with lore stays listed under its planet.
+- Transfers minors, none blocking: listed in PR #10's description and the git-ignored ledger `.superpowers/sdd/2026-11-28-v1-transfers/progress.md`.
+- 19 empty folders under `.lanes/worktrees/`; git-ignored, delete by hand.
+- Leftover `nexus-*` folders in the Windows Temp directory from demo and test runs.
+- Still open from before: the stored words `dropped` / `moon.dropped` need a migration; ship art per faction; the v1.5 items in the fork notes; no rendering tests for the page.
 
-**See:** triplog.md (2026-11-20 entry) for the session narrative.
+**See:** triplog.md (2026-11-29 entry) for the session narrative.
 
-**First action on resume:** get the owner's answer on pushing `design/ship-catalogue` and opening its PR, then start follow-up 1 on `fix/fuel-followups`.
+**First action on resume:** start the design conversation for slice 3 piece 2 (planning), beginning with the main-tree-commit decision.

@@ -4,6 +4,25 @@ Session-by-session project memory, newest first: what shipped, what
 was decided and why, what was left loose. Written by /lanes-rest-stop;
 the dated specs remain the deep record each entry links to.
 
+## 2026-11-29 — fuel follow-ups, transfers and the waterfall, cargo lore
+
+**Shipped:** 42ec34f..4201f42 — merged to `main`: the ship catalogue (PR #7); fuel follow-ups 1–6, with crash-safe customs verdicts, `record_verdict` and the test guard `NEXUS_NO_REAL_ADAPTERS` (PR #8); two open items for v1.5 in the fork notes (PR #9); v1 slice 3 piece 1, transfers and the waterfall: `transfer.send`, `supplies.send`, planet dependencies, the scheduler running the waterfall at `verdicts` and `roundabout`, conflicts turned into reconciliation tasks, migration 004, planets by stage on the Bridge (PR #10, ten plan tasks through Lanes, nothing parked); opt-in cargo lore, Emily's contribution (PR #11). Full suite on the final tree: 898 tests, 0 fail; CI green on all five jobs.
+
+**Decisions:**
+- Slice 3 is built as four pieces, back to front: transfers, planning, the map (`highways`), intake. Transfers first because every later piece needs somewhere to send its output.
+- A planet is a place: never "finished", "closed" or "adrift". Its finished work is cargo, and what it holds, has delivered and has been supplied with is projected from events. Spec `docs/superpowers/specs/2026-11-28-v1-transfers-design.md`.
+- The owner manages Fleet HQ; the orchestrator is the owner's trusted direct report. The orchestrator assigns dependencies and the server runs the waterfall, so the owner never times a transfer.
+- A transfer is a real voyage (role `carry`, fleet and faction `hq`), not a bare git step: rejected the lighter option so transfers show up in the fleet, the log and the Bridge like every other trip.
+- A conflict becomes a task (`<stream>-RECONCILE-<n>`), not a question for the owner: with code in a language the owner does not write, resolving it by hand is what would end up delegated anyway. Two reconciliations in a row, and the third conflict asks.
+- A first delivery to a planet whose dependencies have not arrived, or that is due supplies, is refused at every rung. Four older tests that expected a hand-sent one to be accepted were changed.
+- Cargo lore: lore sits on transfer and supply-run manifests, not delivery rows, so "cargo" keeps one meaning; nothing shows until real lore exists; the model call checks the pool first, and a provider with no metered pool needs no reading.
+- Emily owns her contribution: review feedback goes to her to fix, unless the owner says otherwise. PR #11 was merged with two fixes of mine at the owner's word.
+- Deferred to the piece 2 design: a commit to the main tree while a delivery flies opens `main_tree_changed` and holds that planet's transfers, which would stall a planner that commits specs mid-run.
+- Pinned by the owner: the lore call's 8-second deadline has never been run live; raise it when a real project runs.
+- Ledger with the reviewers' minors for transfers: `.superpowers/sdd/2026-11-28-v1-transfers/progress.md` (git-ignored); the same list is in PR #10's description.
+
+**Loose ends:** see `.lanes/seed.md` (2026-11-29).
+
 ## 2026-11-20 — v1 scheduler, fuel and limiter, command rename, ship catalogue
 
 **Shipped:** 2ed1514..42ec34f — merged to `main`: npm audit fix (PR #3); v1 slice 1, the scheduler and the lower trust rungs with a rung selector on the Bridge (PR #4); v1 slice 2, fuel readings, the limiter, refuelling and the fuel gauge (PR #5); commands renamed after what moves (PR #6). On `design/ship-catalogue` (27 commits, not pushed): ships as lasting records with job, fleet, faction, weight and formation, commissioned on demand inside the launch transaction; cargo drawn per trip; the catalogue (`src/core/catalogue/`, optional `.nexus/catalogue.json`); migration 003; reads, `nexus fleet` and the Bridge show ships in words; voyage-ending events release their ship in the same transaction, with `nexus fleet recover`. Full suite on the branch: 764 tests / 760 pass / 4 live skipped / 0 fail.
