@@ -6,6 +6,7 @@ import { dockCargo } from "../commands/dock.js";
 import { sendDelivery } from "../commands/delivery.js";
 import { parkMoonOnly, parkStaleMoon } from "../commands/park.js";
 import { recordVerdict, sendCustoms } from "../commands/customs.js";
+import { sendSupplies, sendTransfer } from "../commands/transfer.js";
 import { loadMoon, moonScope } from "../dispatch.js";
 import { Refusal } from "../errors.js";
 import { followEvents } from "../follow.js";
@@ -43,6 +44,8 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   const busy = new Set<string>();
   /** One failed attempt per (moon, action), with the moon's status at the time. A second failure in a row parks the moon. */
   const failed = new Map<string, { taskId: string; status: string | null; gaveUp?: true }>();
+  /** One reported failure per unchanged planet database state. Kept separate from the moon retry/park policy. */
+  const failedPlanets = new Map<string, string>();
   let stopped = false;
   let again = false;
   let current: Promise<void> | undefined;
@@ -53,6 +56,16 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   const statusOf = (taskId: string): string | null => {
     try { return loadMoon(g, taskId).status; } catch { return null; }
   };
+  const planetKey = (a: PlannedAction): string => `${a.action}\n${a.planetId}`;
+  const planetStateKey = (planetId: string): string => {
+    const planet = g.db.get("planets.byId", { id: planetId });
+    if (!planet) return "missing";
+    const highestDelivered = g.db.all("planets.bySystem", { system_id: planet["system_id"] })
+      .reduce((highest, row) => Math.max(highest, Number(row["delivered_event_id"]) || 0), 0);
+    const newest = g.db.all("voyages.carryByPlanet", { planet_id: planetId }).at(-1);
+    return [planet["cargo_event_id"], planet["delivered_event_id"], planet["supplied_event_id"], highestDelivered,
+      newest?.["id"] ?? null, newest?.["status"] ?? null].join("\n");
+  };
   /** A notice for the Bridge that is not about one moon's attempt. The same text is not repeated pass after pass. */
   const notice = (message: string): void => {
     if (message === lastNotice) return;
@@ -61,6 +74,8 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   };
 
   async function execute(a: PlannedAction): Promise<void> {
+    if (a.action === "transfer") { sendTransfer(g, { planetId: a.planetId! }); return; }
+    if (a.action === "supply") { sendSupplies(g, { planetId: a.planetId! }); return; }
     if (a.action === "dock") { dockCargo(g, { taskId: a.taskId }); return; }
     if (a.action === "park_stale") { parkStaleMoon(g, { taskId: a.taskId, reason: "the voyage's process is gone", details: "parked by the scheduler: the voyage's process is gone" }); return; }
     if (a.action === "record_verdict") { recordVerdict(g, { taskId: a.taskId }); return; }
@@ -113,6 +128,30 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     for (const [k, record] of failed) if (statusOf(record.taskId) !== record.status) failed.delete(k);
     for (const action of actions) {
       if (stopped) return;
+      if (action.action === "transfer" || action.action === "supply") {
+        const planetId = action.planetId!;
+        const failureKey = planetKey(action), stateKey = planetStateKey(planetId);
+        if (failedPlanets.get(failureKey) === stateKey) continue;
+        failedPlanets.delete(failureKey);
+        try {
+          const planet = g.db.get("planets.byId", { id: planetId })!;
+          append(g.db, {
+            kind: "scheduler.acted", system_id: planet["system_id"] as string, planet_id: planetId,
+            payload: { action: action.action, planet_id: planetId, rung: effectiveRung(g.config.automation.level) },
+          });
+          await execute(action);
+        } catch (error) {
+          let stillPlanned: boolean;
+          try { stillPlanned = planWithHolds(g, ctx()).actions.some((a) => a.action === action.action && a.planetId === planetId); }
+          catch { stillPlanned = false; }
+          if (!stillPlanned) continue;
+          failedPlanets.set(failureKey, planetStateKey(planetId));
+          runner.report({ taskId: planetId, message: action.action === "transfer"
+            ? `the scheduler could not send the transfer for ${planetId}: ${messageOf(error)}`
+            : `the scheduler could not send supplies to ${planetId}: ${messageOf(error)}` });
+        }
+        continue;
+      }
       if (failed.get(key(action))?.gaveUp) continue;
       try {
         append(g.db, {
