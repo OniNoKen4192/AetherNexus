@@ -57,7 +57,7 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
   return { planetId, branch, worktree, discovered };
 }
 
-export function assignMoon(g: Galaxy, input: { planetId: string; specPath: string; moonName?: string }): { moonId: string; taskId: string; discovered: boolean; attention: Record<string, string[]> } {
+export function assignMoon(g: Galaxy, input: { planetId: string; specPath: string; moonName?: string; /** Set by the server for a reconciliation task: the turned-back voyage it answers. */ reconciles?: { voyage_id: string; hq_sha: string; files: { path: string; kind: string }[] } }): { moonId: string; taskId: string; discovered: boolean; attention: Record<string, string[]> } {
   const planet = g.db.get<PlanetRow>("planets.byId", { id: input.planetId });
   if (!planet) throw new Refusal(`planet '${input.planetId}' does not exist`);
   if (planet.body_status !== "assigned") throw new Refusal(`planet '${planet.name}' has no stream assigned yet`);
@@ -102,7 +102,7 @@ export function assignMoon(g: Galaxy, input: { planetId: string; specPath: strin
   const moonId = moon.id;
   const assigned = append(g.db, {
     kind: "moon.assigned", system_id: planet.system_id, planet_id: input.planetId, moon_id: moonId, task_id: taskId,
-    payload: { task_id: taskId, spec_path: specRel, spec_sha: hashSpec(text).bodySha, touch: spec.touch, depends_on: spec.dependsOn, tier: spec.modelHint ?? "" },
+    payload: { task_id: taskId, spec_path: specRel, spec_sha: hashSpec(text).bodySha, touch: spec.touch, depends_on: spec.dependsOn, tier: spec.modelHint ?? "", ...(input.reconciles ? { reconciles: input.reconciles } : {}) },
   }, check);
 
   const categories = Object.keys(attention);

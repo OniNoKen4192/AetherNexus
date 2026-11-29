@@ -208,8 +208,11 @@ test("a planet with dependencies gets no first delivery", async () => {
     assert.deepEqual((await moonDetail(x, "D")).voyages, []);
     assert.equal(feed.events.some((event) => event.kind === "voyage.launched" && event.task_id === "D"), false);
     assert.deepEqual(findMoon(await snapshot(x), "D").waiting_on_planets, ["P1"]);
-    await post(x, "delivery.send", { taskId: "D" });
-    await until(async () => findMoon(await snapshot(x), "D")?.status === "merged");
+    // By hand it is refused too: P1's work is not at Fleet HQ (nothing carries it there until the scheduler sends transfers).
+    const refused = await x.api("/api/commands/delivery.send", { method: "POST", body: { taskId: "D" } });
+    assert.equal(refused.status, 409, refused.text);
+    assert.match(refused.text, /moon D is waiting on stream P1/);
+    assert.equal(findMoon(await snapshot(x), "D").status, "emitted");
     await finish(x);
   } finally { feed.close(); await x.close(); }
 });

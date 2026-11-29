@@ -8,6 +8,7 @@ import type { Galaxy } from "../galaxy.js";
 import { pidAlive } from "../lock.js";
 import { pendingTreeDecision } from "./decision.js";
 import { planetActions, planetState, type PlanetAction, type PlanetState } from "./planets.js";
+import { conflictsInARow, ensureReconciliation, finishReconciliation, RECONCILE_CAP } from "./reconcile.js";
 
 /** Fleet HQ's own fleet and faction: its ships carry between a planet and Fleet HQ, fly no model and burn no fuel. */
 export const HQ_FLEET = "hq";
@@ -67,7 +68,10 @@ function whyNot(g: Galaxy, planet: PlanetRow, state: PlanetState, action: Planet
 
 function carry(g: Galaxy, planetId: string, to: TransferDirection): TransferResult {
   const action: PlanetAction = to === "hq" ? "transfer" : "supply";
-  const state = planetState(g, planetId);   // refuses an unknown or a barren planet
+  planetState(g, planetId);   // refuses an unknown or a barren planet
+  // A conflict whose task was never written (the process died after the turn-back) gets its task first.
+  finishReconciliation(g, planetId);
+  const state = planetState(g, planetId);
   const planet = g.db.get<PlanetRow>("planets.byId", { id: planetId })!;
   const system = g.db.get<SystemRow>("systems.byId", { id: planet.system_id });
   if (!system) throw new Refusal(`system '${planet.system_id}' does not exist`);
@@ -174,7 +178,13 @@ function carry(g: Galaxy, planetId: string, to: TransferDirection): TransferResu
         else {
           const message = to === "hq" ? `transfer ${stream} to Fleet HQ (${voyageId})` : `supplies for ${stream} from Fleet HQ (${voyageId})`;
           const merged = g.git.mergeNoFF(targetDir, sourceBranch, message);
-          if (!merged.ok) return conflict(g, { planet, scope: vscope, to, voyageId, shipId, files: merged.kinds, planetSha: g.git.revParse(planetBranch), hqSha: g.git.revParse(hqBranch) });
+          if (!merged.ok) {
+            // Git names the sides from where the merge ran. The task is done at the planet, so the kinds are recorded as
+            // the planet sees them: on a transfer the merge ran at Fleet HQ and "us" and "them" change places.
+            const swap: Record<string, string> = { deleted_by_us: "deleted_by_them", deleted_by_them: "deleted_by_us" };
+            const files = merged.kinds.map((f) => ({ path: f.path, kind: to === "hq" ? swap[f.kind] ?? f.kind : f.kind }));
+            return conflict(g, { planet, scope: vscope, to, voyageId, shipId, files, planetSha: g.git.revParse(planetBranch), hqSha: g.git.revParse(hqBranch) });
+          }
           mergeSha = merged.sha;
         }
         // One transaction: the voyage docks, the work is recorded as arrived and the ship is free. Under the write lock
@@ -201,9 +211,23 @@ type ConflictInput = {
   planet: PlanetRow; scope: Scope & { voyage_id: string; ship_id: string }; to: TransferDirection; voyageId: string; shipId: string;
   files: { path: string; kind: string }[]; planetSha: string; hqSha: string;
 };
-/** The merge met a conflict (and was aborted). Until conflicts become tasks, the ship goes adrift. */
+/**
+ * The merge met a conflict (and was aborted). The ship turns back and the conflict becomes a task on the planet; nobody
+ * is asked. After RECONCILE_CAP conflicts in a row the server stops writing tasks: the ship goes adrift and the owner is asked.
+ */
 function conflict(g: Galaxy, c: ConflictInput): TransferResult {
-  return setAdrift(g, { scope: c.scope, planet: c.planet, to: c.to, voyageId: c.voyageId, shipId: c.shipId, reason: "merge_conflict", details: JSON.stringify({ files: c.files }) });
+  if (conflictsInARow(g, c.planet.id) >= RECONCILE_CAP) {
+    return setAdrift(g, { scope: c.scope, planet: c.planet, to: c.to, voyageId: c.voyageId, shipId: c.shipId, reason: "reconcile_cap",
+      details: `${RECONCILE_CAP} reconciliations in a row did not clear the conflict in ${c.files.map((f) => f.path).join(", ")}` });
+  }
+  // One transaction: a voyage that turned back never keeps its ship.
+  appendAll(g.db, () => [
+    { kind: "voyage.turned_back", ...c.scope, payload: { to: c.to, planet_sha: c.planetSha, hq_sha: c.hqSha, files: c.files } },
+    { kind: "ship.released", ...c.scope, payload: { voyage_id: c.voyageId, outcome: "turned_back" } },
+  ]);
+  // Written from the turned-back event, so a process that dies here leaves a task the next send still writes.
+  const { taskId } = ensureReconciliation(g, c.voyageId);
+  return { outcome: "turned_back", voyageId: c.voyageId, taskId };
 }
 
 /** The ship is adrift and a decision is open on the planet. The planet's own row is not touched: the place is not adrift. */

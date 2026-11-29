@@ -119,11 +119,12 @@ test("a visited moon is not re-checked before its next delivery is sent", async 
   } finally { w.cleanup(); }
 });
 
-test("planet dependencies are reported but do not block a delivery", async () => {
+// Since transfers exist (v1 slice 3 piece 1) a planet's dependencies can be met, so they hold a first delivery at every rung.
+test("planet dependencies are reported and hold a first delivery until that work is at Fleet HQ", async () => {
   const w = await world([{ streamId: "P1", dependsOn: ["P0"], moons: [{ taskId: "T1" }] }]);
   try {
     assert.deepEqual(dependencyState(w.g, "T1").waitingOnPlanets, ["P0"]);
     assert.deepEqual(snapshotMoon(w.g, "T1").waiting_on_planets, ["P0"]);
-    await assert.doesNotReject(sendDelivery(w.g, { taskId: "T1", provider: "fake" }));
+    await assert.rejects(sendDelivery(w.g, { taskId: "T1", provider: "fake" }), /moon T1 is waiting on stream P0 — a delivery can be sent once that work is at Fleet HQ/);
   } finally { w.cleanup(); }
 });
