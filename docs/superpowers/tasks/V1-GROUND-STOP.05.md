@@ -151,3 +151,61 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-11-30 — accepted deviation
+- **Original sha256**: 6464a578dc71abab3b8c7dae43dbaaf529dc581678faa5d123c0396057c4a86c
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.05, lanes-reviewer, first pass
+- **Deviation**: criterion 4's test asserts `stop_traffic` on all four kinds when free, `resume_traffic` on the system and the galaxy as carriers, and `[]` on the planet and the moon under a system stop. Not asserted in the snapshot: a planet and a moon carrying their own stop, and a system under the galaxy stop.
+- **Reason accepted**: the omitted cells go through the same `trafficActions` call with ids the test already proves correct; a reviewer probe confirmed all three on 2026-11-30. Carried as a Minor for final review.
+- **Affected paths**: tests/server/traffic-reads.test.mjs
+- **Acceptance criteria**: criterion 4 as tested: stop on a free galaxy, system, planet and moon; resume on a system and on the galaxy carrying a stop; nothing on a planet and a moon below a system stop.
+
+### A2 — 2026-11-30 — accepted deviation
+- **Original sha256**: 6464a578dc71abab3b8c7dae43dbaaf529dc581678faa5d123c0396057c4a86c
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.05, lanes-reviewer, first pass
+- **Deviation**: `status(systemId)` is tested keeping the system's own stop and leaving out another system's planet stop. The galaxy, own-planet and own-moon branches of the filter are not tested.
+- **Reason accepted**: criterion 6 is met as worded; a reviewer probe confirmed the other branches on 2026-11-30. Carried as a Minor for final review.
+- **Affected paths**: tests/server/traffic-reads.test.mjs, src/server/commands/query.ts
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-11-30 — accepted deviation
+- **Original sha256**: 6464a578dc71abab3b8c7dae43dbaaf529dc581678faa5d123c0396057c4a86c
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.05, lanes-reviewer, first pass
+- **Deviation**: criterion 2 has one case per action, not one per moon status that offers it. `cancel_delivery` is asserted only beside `reply`; `awaiting_pickup` (usual list `send`, `cancel_delivery`) and `cancel` have no case.
+- **Reason accepted**: a reviewer probe on 2026-11-30 confirmed `awaiting_pickup` under a stop gives `["cancel_delivery"]` and that `cancel` stays on offer. Carried as a Minor for final review; the `awaiting_pickup` case is the one most worth adding.
+- **Affected paths**: tests/server/traffic-reads.test.mjs
+- **Acceptance criteria**: criterion 2 as tested: one case each for send (emitted), inspect, dock, reply with cancel_delivery, answer, park_stale and record_verdict.
+
+### A4 — 2026-11-30 — accepted deviation
+- **Original sha256**: 6464a578dc71abab3b8c7dae43dbaaf529dc581678faa5d123c0396057c4a86c
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.05, lanes-reviewer, first pass
+- **Deviation**: `PlanetView.moons` is typed `MoonView[]` (a non-exported `Row & { stopped?: StopView | null; traffic_actions?: TrafficAction[] }`) instead of `Row[]`.
+- **Reason accepted**: unassigned moon rows gain nothing, so the fields are optional; the typecheck is clean and no consumer needs the name.
+- **Affected paths**: src/server/commands/system.ts
+- **Acceptance criteria**: unchanged
+
+### A5 — 2026-11-30 — accepted deviation
+- **Original sha256**: 6464a578dc71abab3b8c7dae43dbaaf529dc581678faa5d123c0396057c4a86c
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.05, lanes-reviewer, first pass
+- **Deviation**: the fuel test sets `providers.fake.pool` inline and appends its own `fuel.reading` instead of using the `fuelPatch` pattern.
+- **Reason accepted**: roles are pinned to fake, and the test asserts `waiting_on_fuel.reason === "low"` before the stop, so it proves its premise.
+- **Affected paths**: tests/server/traffic-reads.test.mjs
+- **Acceptance criteria**: unchanged
+
+### A6 — 2026-11-30 — accepted deviation
+- **Original sha256**: 6464a578dc71abab3b8c7dae43dbaaf529dc581678faa5d123c0396057c4a86c
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.05, lanes-reviewer, first pass
+- **Deviation**: the implementer agent added a developer note beside the verbatim spec saying `vite build` cannot run in the delegate's sandbox; the delegate's own acceptance run timed out there.
+- **Reason accepted**: process only, no effect on the diff; the reviewer reran acceptance, the typecheck and the full suite outside the sandbox.
+- **Affected paths**: none
+- **Acceptance criteria**: unchanged
+
+### A7 — 2026-11-30 — accepted deviation
+- **Original sha256**: 6464a578dc71abab3b8c7dae43dbaaf529dc581678faa5d123c0396057c4a86c
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.05, lanes-reviewer, first pass
+- **Deviation**: before dispatch the acceptance command exited 0 with `tests/server/traffic-reads.test.mjs` missing, because `node --test` ignores a path that matches nothing.
+- **Reason accepted**: an emission property, not a defect of this diff; the reviewer confirmed the nine tests by name. Tasks .06, .07 and .08 have the same shape.
+- **Affected paths**: none
+- **Acceptance criteria**: unchanged; the nine named tests must appear by name in the acceptance output.
