@@ -168,3 +168,37 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-11-30 — accepted deviation
+- **Original sha256**: 152dc98ad6b6919d2b19710b23a14793c78bd3bcfd9bfa35dc0d9e5906f39ad8
+- **Verdict ref**: FIX (review round 1), V1-GROUND-STOP.02, lanes-reviewer
+- **Deviation**: criterion 11's test does not fly a `slow` delivery in each of two systems; it appends `moon.gated` and `voyage.launched` by hand (scope from `moonScope`, ship from `idleShip`) for one moon in each system.
+- **Reason accepted**: the voyages rows are written by the real reducers and counted by the real `voyages.inFlight` statement; the test is deterministic, leaves no live flight racing the rebuild check, and stays valid once task .03 recalls ships in flight.
+- **Affected paths**: tests/server/traffic.test.mjs
+- **Acceptance criteria**: criterion 11 becomes: two voyages in status `launched`, appended through `moon.gated` + `voyage.launched`, one in each of two systems; stopping one system reports `inFlight: 1`.
+
+### A2 — 2026-11-30 — accepted deviation
+- **Original sha256**: 152dc98ad6b6919d2b19710b23a14793c78bd3bcfd9bfa35dc0d9e5906f39ad8
+- **Verdict ref**: FIX (review round 1), V1-GROUND-STOP.02, lanes-reviewer
+- **Deviation**: the refusals `a ground stop already stands on <target>` and `no ground stop on <target>` name a planet by its id (`planet '<system-id>/<planet-name>'`), not by its name. `stopMessage` names it by name, as specified.
+- **Reason accepted**: the id is what the caller passed and is unique across systems; a planet name is not. No later task depends on the wording.
+- **Affected paths**: src/server/commands/traffic.ts
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-11-30 — accepted deviation
+- **Original sha256**: 152dc98ad6b6919d2b19710b23a14793c78bd3bcfd9bfa35dc0d9e5906f39ad8
+- **Verdict ref**: FIX (review round 1), V1-GROUND-STOP.02, lanes-reviewer
+- **Deviation**: criterion 4's two callers (two galaxy handles on one repository) call `stopTraffic` one after the other, not at the same moment.
+- **Reason accepted**: the API is synchronous; the guarantee that two processes cannot both succeed comes from the already-standing check running in `append`'s precheck inside `BEGIN IMMEDIATE`, with the unique index behind it.
+- **Affected paths**: tests/server/traffic.test.mjs, src/server/commands/traffic.ts
+- **Acceptance criteria**: unchanged
+
+### A4 — 2026-11-30 — accepted deviation
+- **Original sha256**: 152dc98ad6b6919d2b19710b23a14793c78bd3bcfd9bfa35dc0d9e5906f39ad8
+- **Verdict ref**: FIX (review round 1), V1-GROUND-STOP.02, lanes-reviewer
+- **Deviation**: criterion 10's test asserts "stop when free" and "resume on the carrier" for a system only, and "nothing under a stop from above" for a planet and a moon; the galaxy is not asserted.
+- **Reason accepted**: the reviewer probed the unasserted cells against the built module and found them correct; task .05's criterion 4 asserts all four kinds through the snapshot.
+- **Affected paths**: tests/server/traffic.test.mjs
+- **Acceptance criteria**: unchanged
