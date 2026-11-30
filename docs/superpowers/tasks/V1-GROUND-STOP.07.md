@@ -143,3 +143,29 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-11-30 — accepted deviation
+- **Original sha256**: 495df7fe1e32b28da6ed1b03f6e3b92fae1d6305c8279d757e2860d7a287a7a1
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.07, lanes-reviewer, first pass
+- **Deviation**: the test for criterion 12 is titled "status prints standing stops first, and system show does too; with none standing the output is what it was" instead of "status prints standing stops first".
+- **Reason accepted**: the title begins with the quoted name and one test covers the whole criterion (first line of `status`, first line of `system show`, output unchanged after the lift); nothing depends on the title.
+- **Affected paths**: `tests/cli/traffic.test.mjs`
+- **Acceptance criteria**: criterion 12 is covered by the test of that longer title; otherwise unchanged.
+
+### A2 — 2026-11-30 — accepted deviation
+- **Original sha256**: 495df7fe1e32b28da6ed1b03f6e3b92fae1d6305c8279d757e2860d7a287a7a1
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.07, lanes-reviewer, first pass
+- **Deviation**: the CLI gets the target wording for `ground stop issued on <target>` and `ground stop on <target> lifted` by cutting the `stopMessage` string (`stopTarget` in `src/cli/run.ts`: drops the leading `ground stop on `, keeps what precedes the first ` since `).
+- **Reason accepted**: `src/server/commands/traffic.ts` exports no function for the target name alone and was off limits. The cut is wrong only for a name containing ` since `; planet names and task ids become git branch segments and cannot hold a space. If `stopMessage`'s wording ever changes, `stopTarget` must change with it.
+- **Affected paths**: `src/cli/run.ts`
+- **Acceptance criteria**: unchanged.
+
+### A3 — 2026-11-30 — accepted deviation
+- **Original sha256**: 495df7fe1e32b28da6ed1b03f6e3b92fae1d6305c8279d757e2860d7a287a7a1
+- **Verdict ref**: APPROVE, V1-GROUND-STOP.07, lanes-reviewer, first pass
+- **Deviation**: `nexus system show <id>` prints its stop lines from `status(g, <system-id>).stops`, not from the `showSystem` result.
+- **Reason accepted**: the spec named no source; this prints the same stops as `nexus status <system-id>` (the galaxy's, the system's, and those on its planets and moons), which `showSystem`'s per-place `stopped` (nearest covering stop only) cannot list in full. `system show --json` still prints the `showSystem` object unchanged.
+- **Affected paths**: `src/cli/run.ts`
+- **Acceptance criteria**: unchanged.
