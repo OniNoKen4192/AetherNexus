@@ -7,6 +7,8 @@ import { read, tmpDb } from "../helpers.mjs";
 export const migrationSql = (n) => read(`src/db/migrations/${String(n).padStart(3, "0")}.sql`);
 // insert order respects foreign keys (the reverse of the delete order)
 const COPY_ORDER = ["events", ...[...PROJECTION_TABLES].reverse()];
+// tables a later schema added: absent from every schema before it
+const ADDED_IN = { ground_stops: 5 };
 const OLD_CLASS = { delivery: "freighter", customs: "customs", transfer: "carrier", survey: "surveyor" };
 
 /**
@@ -14,6 +16,7 @@ const OLD_CLASS = { delivery: "freighter", customs: "customs", transfer: "carrie
  * a moon no `reconciles`. Before 003: a ship had a class and nothing else, and a voyage had no cargo.
  */
 function oldRow(table, row, version) {
+  if (version >= 4) return row;   // 005 added a table and widened a CHECK: no column changed
   if (table === "planets") { const { cargo_event_id, cargo_sha, delivered_event_id, delivered_sha, supplied_event_id, supplied_hq_sha, ...rest } = row; return rest; }
   if (table === "moons") { const { reconciles, ...rest } = row; return rest; }
   if (table === "voyages") { const { direction, ...v3 } = row; if (version >= 3) return v3; const { cargo, ...rest } = v3; return rest; }
@@ -36,6 +39,7 @@ export function oldSchemaFile(version, fill) {
 /** Copy the log and every projection row of a current database (`from`, a raw handle) into one of schema `version` (default 2). */
 export function copyRowsDown(from, to, version = 2) {
   for (const t of COPY_ORDER) {
+    if ((ADDED_IN[t] ?? 0) > version) continue;
     for (const current of from.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()) {
       const r = oldRow(t, current, version); const cols = Object.keys(r);
       to.prepare(`INSERT INTO ${t} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`).run(...cols.map((c) => r[c]));
@@ -46,7 +50,8 @@ export function copyRowsDown(from, to, version = 2) {
 /** Every projection row of a raw handle, whatever its schema. */
 export function rawDump(raw) {
   const out = {};
-  for (const t of [...PROJECTION_TABLES].sort()) out[t] = raw.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all();
+  const has = (t) => raw.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t) !== undefined;
+  for (const t of [...PROJECTION_TABLES].sort()) if (has(t)) out[t] = raw.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all();
   return out;
 }
 export const tableSql = (raw, name) => raw.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(name).sql;
