@@ -7,6 +7,7 @@ import { commissionShip, drawCargo, jobFor, pickIdleShip } from "../core/fleet.j
 import { factionOf, weightFor } from "../core/weight.js";
 import type { AgentEvent, Job, Role } from "../providers/adapter.js";
 import { Refusal } from "./errors.js";
+import { refuseIfStopped, stopCovering, type StopView } from "./commands/traffic.js";
 import type { Galaxy } from "./galaxy.js";
 import { recordReading } from "./limiter/pool.js";
 import { endOutOfFuel } from "./limiter/wall.js";
@@ -19,7 +20,7 @@ export type PlanetRow = { id: string; system_id: string; branch: string | null; 
 export type DispatchOutcome = {
   voyageId: string; shipId: string; events: number;
   done?: AgentEvent & { kind: "done" }; error?: AgentEvent & { kind: "error" }; threw?: string;
-  /** Set when runVoyage itself ended the voyage without a result: the park reason recorded on the moon, or "out_of_fuel" when the ship hit the wall and the cargo awaits pickup (no park). */
+  /** Set when runVoyage itself ended the voyage without a result: the park reason recorded on the moon, "out_of_fuel" when the ship hit the wall and the cargo awaits pickup (no park), or "recalled" when a ground stop called the ship back (no park, no decision: the cargo awaits pickup, or the moon is audited again). */
   parkReason?: string;
 };
 export type VoyageInput = {
@@ -33,10 +34,14 @@ export type VoyageInput = {
   model?: string;
   /** The provider whose pool this voyage is refuelling for; recorded on voyage.launched. */
   refuelFor?: string;
+  /** How often a flying voyage asks whether a ground stop now covers its moon. Default RECALL_POLL_MS; tests pass a small value. */
+  recallPollMs?: number;
 };
 
 const PROMPTS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "prompts");
 const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
+/** A ship in flight learns of a ground stop within this long. The question is asked of the shared database, so a stop issued by any process reaches it. */
+export const RECALL_POLL_MS = 1000;
 
 export function promptPath(name: string): string { return path.join(PROMPTS_DIR, name); }
 
@@ -137,8 +142,11 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
   // ship flies (an idle one of this fleet, job and weight, or a new one commissioned here), the voyage id and the cargo.
   // A refused launch appends nothing: no ship is commissioned for a voyage that does not fly.
   const ship = { id: "" }; let voyageId = "";
+  const place = { systemId: scope.system_id ?? null, planetId: scope.planet_id ?? null, moonId: scope.moon_id ?? null };
   const rows = appendAll(g.db, () => {
-    // Scheduler limits first. They are the only limits on how many ships fly: the fleet grows to whatever the work needs.
+    // A ground stop first: nothing is sent to a stopped place, whoever asks. Inside the transaction, so a stop and a launch cannot cross.
+    refuseIfStopped(g, place);
+    // Then the scheduler limits. They are the only limits on how many ships fly: the fleet grows to whatever the work needs.
     const inFlight = g.db.all<InFlightRow>("voyages.inFlight");
     const total = g.config.scheduler.max_concurrent_ships;
     if (inFlight.length >= total) throw new Refusal(skyFull(inFlight.length, total));
@@ -176,9 +184,18 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let cost: number | undefined;
   const ac = new AbortController();
-  let abortCause: "timeout" | "interrupted" | undefined;
-  const abortFor = (cause: "timeout" | "interrupted"): void => { if (!ac.signal.aborted) { abortCause = cause; ac.abort(); } };
+  let abortCause: "timeout" | "interrupted" | "recalled" | undefined;
+  const abortFor = (cause: "timeout" | "interrupted" | "recalled"): void => { if (!ac.signal.aborted) { abortCause = cause; ac.abort(); } };
   const timer = setTimeout(() => abortFor("timeout"), timeoutMs);
+  // A ground stop issued after the launch recalls the ship: the stop is remembered and the adapter is aborted.
+  let recalledBy: StopView | undefined;
+  const recallPoll = setInterval(() => {
+    if (ac.signal.aborted) return;
+    try {
+      const stop = stopCovering(g, place);
+      if (stop) { recalledBy = stop; abortFor("recalled"); }
+    } catch { /* a failed check must never break a voyage */ }
+  }, input.recallPollMs ?? RECALL_POLL_MS);
   const onExternalAbort = (): void => abortFor("interrupted");
   if (input.signal?.aborted) onExternalAbort(); else input.signal?.addEventListener("abort", onExternalAbort, { once: true });
   const logEvent = (e: AgentEvent): void => { append(g.db, { kind: "voyage.event", ...scope, voyage_id: voyageId, ship_id: ship.id, payload: { event: e } }); };
@@ -203,7 +220,7 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
     const c = adapter.classify(err);
     out.parkReason = c === "unknown" ? "backend_failure" : c;
   } finally {
-    clearTimeout(timer); input.signal?.removeEventListener("abort", onExternalAbort);
+    clearTimeout(timer); clearInterval(recallPoll); input.signal?.removeEventListener("abort", onExternalAbort);
   }
 
   // Someone else already parked this voyage (nexus moon park, for a process presumed dead): leave it as it is.
@@ -241,6 +258,18 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
       ? [returned, { kind: "ship.released", ...scope, voyage_id: voyageId, ship_id: ship.id, payload: { voyage_id: voyageId, outcome: "docked" } }]
       : [returned]);
     delete out.parkReason;
+    return out;
+  }
+  // Recalled by a ground stop: the voyage ends, its ship is free and the moon knows what it waits for, in one transaction.
+  // Nobody has to look: no park, no decision, and nothing is said to the limiter (a recall is not a wall hit). Whatever the
+  // adapter reported on its way down is beside the point. A ship that had already reported `done` returned above instead.
+  if (abortCause === "recalled") {
+    appendAll(g.db, () => [
+      { kind: "voyage.recalled", ...scope, voyage_id: voyageId, ship_id: ship.id, payload: { stop: { target_kind: recalledBy!.target_kind, target_id: recalledBy!.target_id } } },
+      { kind: "ship.released", ...scope, voyage_id: voyageId, ship_id: ship.id, payload: { voyage_id: voyageId, outcome: "recalled" } },
+      { kind: input.role === "implement" ? "moon.awaiting_pickup" : "moon.review_abandoned", ...scope, payload: {} },
+    ]);
+    out.parkReason = "recalled";
     return out;
   }
   const reason = abortCause ?? out.parkReason ?? (out.error ? (out.error.data.classification === "unknown" ? "backend_failure" : out.error.data.classification) : "backend_failure");

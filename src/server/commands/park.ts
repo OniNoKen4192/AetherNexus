@@ -10,11 +10,12 @@ import { loadMoon, moonScope, parkVoyage, recordTreeWrite, type MoonRow } from "
 
 type VoyageRow = { id: string; ship_id: string; status: string };
 type DecisionRow = { id: number };
-const SUPERSEDABLE = new Set(["holding", "cleared", "en_route", "adrift", "quarantined", "out_of_fuel"]);
+const SUPERSEDABLE = new Set(["holding", "cleared", "en_route", "adrift", "quarantined", "out_of_fuel", "recalled"]);
 
 /**
- * Supersede every parked or out-of-fuel voyage of the moon and free the ships they still hold. A voyage that ended out of
- * fuel gave its ship back at the wall, and that ship may be flying for another moon by now: it is never released here.
+ * Supersede every parked, out-of-fuel or recalled voyage of the moon and free the ships they still hold. A voyage that ended
+ * out of fuel gave its ship back at the wall, and a recalled one at the recall; that ship may be flying for another moon by
+ * now: it is never released here.
  * A moon parked with no voyage (carry-over park) has nothing to do.
  */
 export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop"): void {
@@ -25,7 +26,7 @@ export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | 
     // one transaction: a superseded voyage never keeps its ship
     appendAll(g.db, () => {
       const ship = g.db.get<{ status: string }>("ships.byId", { id: v.ship_id });
-      const free = v.status !== "out_of_fuel" && ship && ship.status !== "idle" && ship.status !== "retired";
+      const free = v.status !== "out_of_fuel" && v.status !== "recalled" && ship && ship.status !== "idle" && ship.status !== "retired";
       return [{ kind: "voyage.superseded", ...vscope, payload: {} }, ...(free ? [{ kind: "ship.released", ...vscope, payload: { voyage_id: v.id, outcome } }] : [])];
     });
   }
