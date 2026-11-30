@@ -5,6 +5,7 @@ import { appendAmendment, hashSpec } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { requireTreeAnswered } from "./decision.js";
+import { liftMoonStop } from "./traffic.js";
 import { loadMoon, moonScope, parkVoyage, recordTreeWrite, type MoonRow } from "../dispatch.js";
 
 type VoyageRow = { id: string; ship_id: string; status: string };
@@ -90,7 +91,7 @@ export function cancelDelivery(g: Galaxy, input: { taskId: string }): { moonId: 
   releaseMoonVoyages(g, moon, "drop");
   resolveDecisions(g, moon, "drop", "");
   append(g.db, { kind: "moon.dropped", ...scope, payload: {} });
-  append(g.db, { kind: "moon.cleared", ...scope, payload: {} });
+  appendAll(g.db, () => [{ kind: "moon.cleared", ...scope, payload: {} }, ...liftMoonStop(g, moon.id, "delivery_cancelled")]);
   return { moonId: moon.id };
 }
 
