@@ -4,6 +4,7 @@ import { THEMES } from "../core/names.js";
 import { appendAll, rowToEvent, type EventRow } from "../db/events.js";
 import type { Row } from "../db/open.js";
 import type { TextCompletion } from "../providers/adapter.js";
+import { stopCovering } from "./commands/traffic.js";
 import type { Galaxy } from "./galaxy.js";
 import { poolState } from "./limiter/pool.js";
 
@@ -98,6 +99,7 @@ async function attempt(complete: TextCompletion, prompt: string, model: string, 
 export async function generateCargoLore(g: Galaxy, systemId: string, complete: TextCompletion, options: { provider: string; model: string; signal: AbortSignal; timeoutMs?: number }): Promise<"held" | undefined> {
   const { signal, provider, model, timeoutMs = TIMEOUT_MS } = options;
   if (signal.aborted) return;
+  if (stopCovering(g, { systemId })) return "held";
   const { graph } = loadGraph(g, systemId);
   if (!graph.complete || graph.nodes.length === 0) return;
   const previous = recorded(g, systemId);
@@ -128,6 +130,7 @@ export async function generateCargoLore(g: Galaxy, systemId: string, complete: T
   }
 
   if (signal.aborted) return;
+  if (stopCovering(g, { systemId })) return "held";
   appendAll(g.db, () => {
     const latest = loadGraph(g, systemId).graph;
     if (latest.fingerprint !== graph.fingerprint || recorded(g, systemId)?.revision === graph.fingerprint) return [];
@@ -202,6 +205,10 @@ export function startCargoLore(g: Galaxy): { onEvents(rows: readonly EventRow[])
           changed = true;
         }
         if (held.size > 0 && row.provider === providerId && (row.kind === "fuel.reading" || row.kind === "voyage.returned")) {
+          for (const systemId of held) pending.add(systemId);
+          changed = true;
+        }
+        if (held.size > 0 && row.kind === "traffic.resumed") {
           for (const systemId of held) pending.add(systemId);
           changed = true;
         }

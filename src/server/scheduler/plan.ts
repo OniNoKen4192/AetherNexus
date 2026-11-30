@@ -4,6 +4,7 @@ import { dependencyState } from "../commands/deps.js";
 import { planetActions, planetState, type PlanetAction } from "../commands/planets.js";
 import { availableActions } from "../commands/query.js";
 import { parseReconciles } from "../commands/reconcile.js";
+import { stopCovering } from "../commands/traffic.js";
 import { loadMoon } from "../dispatch.js";
 import type { Galaxy } from "../galaxy.js";
 import { chooseProvider, type Capacity } from "../limiter/limiter.js";
@@ -60,9 +61,10 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   const planetPlanned: PlannedAction[] = [];
   const candidates: Candidate[] = [];
   for (const system of g.db.all("systems.all")) {
-    for (const planet of g.db.all("planets.bySystem", { system_id: system["id"] })) {
+    const systemId = String(system["id"]);
+    for (const planet of g.db.all("planets.bySystem", { system_id: systemId })) {
       const planetId = typeof planet["id"] === "string" ? planet["id"] : undefined;
-      if (planetId && planet["body_status"] !== "barren" && typeof planet["stream_id"] === "string") {
+      if (planetId && !stopCovering(g, { systemId, planetId }) && planet["body_status"] !== "barren" && typeof planet["stream_id"] === "string") {
         const state = planetState(g, planetId);
         if (!state.adrift) {
           const voyages = g.db.all("voyages.carryByPlanet", { planet_id: planetId });
@@ -78,6 +80,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
       }
       for (const row of g.db.all("moons.byPlanet", { planet_id: planet["id"] })) {
         if (typeof row["task_id"] !== "string" || ctx.busy?.has(row["task_id"])) continue;
+        if (stopCovering(g, { systemId, ...(planetId ? { planetId } : {}), ...(typeof row["id"] === "string" ? { moonId: row["id"] } : {}) })) continue;
         const taskId = row["task_id"];
         const moon = loadMoon(g, taskId);
         const actions = availableActions(g, taskId, { ownPid: ctx.ownPid, ...(ctx.tracks ? { tracks: ctx.tracks } : {}) });
