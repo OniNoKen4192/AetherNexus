@@ -117,3 +117,22 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+All three: **Original sha256** fd8cd8866d4d2a8b52e64f5362a15a669152454b82ba6045b37d9f086087a8ce; **Verdict ref** FIX (round 1) then APPROVE, V1-GROUND-STOP.06, lanes-reviewer; 2026-11-30, accepted deviation. The fix round is `V1-GROUND-STOP.06-FIX1.md`.
+
+### A1
+- **Deviation**: the tests for criteria 2 and 3 assert nothing before the stop is issued.
+- **Reason accepted**: each asserts the after-lift half the criterion asks for, which proves the scenario would be planned without the stop.
+- **Affected paths**: tests/server/scheduler-traffic.test.mjs. **Acceptance criteria**: unchanged.
+
+### A2
+- **Deviation**: `generateCargoLore` checks `stopCovering(g, { systemId })` a second time, after the model has answered and before recording; a stop issued while the model is answering discards the answer and returns `"held"`.
+- **Reason accepted**: nothing is recorded for a stopped system; it matches the design's recall rule (§4.3). Cost: the request is paid for again after the lift. The owner accepted this on 2026-11-30.
+- **Affected paths**: src/server/cargo-lore.ts, tests/server/scheduler-traffic.test.mjs. **Acceptance criteria**: adds criterion 7, the named test `"a stop issued while the model is answering records no cargo lore"`.
+
+### A3
+- **Deviation**: the working copies of `plan.ts` and `cargo-lore.ts` had mixed line endings (added lines CRLF).
+- **Reason accepted**: `.gitattributes` normalises on `git add`; the index is LF.
+- **Affected paths**: src/server/scheduler/plan.ts, src/server/cargo-lore.ts. **Acceptance criteria**: unchanged.
