@@ -123,3 +123,42 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+All seven: **Original sha256** c152e1a70fc74e712ea7a48aa7d336926e77db3927edc97da7f8f14fb9725d65; **Verdict ref** APPROVE, V1-GROUND-STOP.04, lanes-reviewer; 2026-11-30, accepted deviation.
+
+### A1
+- **Deviation**: The Codex dispatch call timed out (1800 s, no response) after the delegate had finished writing. There is no delegate self-report; the implementer agent ran the audit, the acceptance command and the full suite itself.
+- **Reason accepted**: Provenance only. The reviewer read every changed file in full for half-finished edits (none found) and reran the audit, acceptance command, typecheck and full suite.
+- **Affected paths**: all five Touch paths. **Acceptance criteria**: unchanged.
+
+### A2
+- **Deviation**: In `carry`, the finish-under-a-stop exemption applies only when the open voyage is in the same direction as the command. An open voyage in the other direction under a stop gets the ground-stop refusal, not "… is still out".
+- **Reason accepted**: A command in the other direction finishes nothing, so it is refused like any fresh carry. With no stop the "still out" refusal is unchanged (reviewer probe).
+- **Affected paths**: `src/server/commands/transfer.ts`. **Acceptance criteria**: unchanged.
+
+### A3
+- **Deviation**: `refuseIfStopped` is called a second time in `carry`, just before the `planetActions` check, when no voyage is open.
+- **Reason accepted**: Harmless. It can only fire for a stop issued by another process since the first check, and it comes before the Fleet HQ worktree is created.
+- **Affected paths**: `src/server/commands/transfer.ts`. **Acceptance criteria**: unchanged.
+
+### A4
+- **Deviation**: `carry` reads `voyages.carryByPlanet` and picks the open voyage before `finishReconciliation`, not after, and reuses the result.
+- **Reason accepted**: Needed so a refused carry writes nothing (`finishReconciliation` can write a spec and assign a moon). The reused result cannot be stale: `finishReconciliation` appends only `tree.written`, `moon.discovered`, `moon.assigned`, `moon.gate_failed` and `decision.opened`, and none of their reducers writes a voyage row.
+- **Affected paths**: `src/server/commands/transfer.ts`. **Acceptance criteria**: unchanged. Consequence: under a stop, a turned-back voyage whose reconciliation task was never written gets its task from the first send after the lift, not from a refused send.
+
+### A5
+- **Deviation**: Test 6 covers the `resuming` dock case only. The `finishing` case (moon already `merged`) is implemented but has no test under a stop in the repo.
+- **Reason accepted**: Criterion 6 names the resume case. The reviewer's probe showed the `finishing` case completes under a moon stop.
+- **Affected paths**: `tests/server/traffic-refusals.test.mjs`, `src/server/commands/dock.ts`. **Acceptance criteria**: unchanged.
+
+### A6
+- **Deviation**: Test 10 issues and lifts a stop in fresh worlds, then runs the delivery, the customs inspection, the dock and the transfer. It does not reuse the worlds of the earlier tests.
+- **Reason accepted**: Tests do not share worlds; test 4 shows refused, lifted, succeeds in one world for the transfer.
+- **Affected paths**: `tests/server/traffic-refusals.test.mjs`. **Acceptance criteria**: criterion 10 reads "after a stop is issued and lifted, the delivery, the customs inspection, the dock and the transfer succeed".
+
+### A7
+- **Deviation**: "No worktree was created" is asserted for the delivery, customs, dock and first transfer refusals. The supply-run refusals (tests 4 and 7) and the fresh-transfer refusal in test 5 assert only the message and that no event was appended.
+- **Reason accepted**: In those cases the target worktree already exists, so the assertion would prove nothing.
+- **Affected paths**: `tests/server/traffic-refusals.test.mjs`. **Acceptance criteria**: for these three, message and no event appended.
