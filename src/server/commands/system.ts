@@ -5,9 +5,11 @@ import { SAFE_ID, idError } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { planetActions, planetState, systemStages, type PlanetAction, type PlanetState } from "./planets.js";
+import { stopCovering, trafficActions, type StopView, type TrafficAction } from "./traffic.js";
 
-export type PlanetView = Row & { moons: Row[] } & (
-  | { stage: number | null; blocked: string | null; state: PlanetState; actions: PlanetAction[] }
+type MoonView = Row & { stopped?: StopView | null; traffic_actions?: TrafficAction[] };
+export type PlanetView = Row & { moons: MoonView[] } & (
+  | { stage: number | null; blocked: string | null; state: PlanetState; actions: PlanetAction[]; traffic_actions: TrafficAction[] }
   | { stage?: undefined }
 );
 export type HqView = { delivered: number; streams: number };
@@ -35,15 +37,24 @@ export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" 
   return { systemId, baseSha, planets: gen.planets.length, moons: gen.planets.reduce((n, p) => n + p.moons.length, 0) };
 }
 
-export function showSystem(g: Galaxy, systemId: string): { system: Row; hq: HqView; planets: PlanetView[] } {
+export function showSystem(g: Galaxy, systemId: string): { system: Row & { stopped: StopView | null; traffic_actions: TrafficAction[] }; hq: HqView; planets: PlanetView[] } {
   const system = g.db.get("systems.byId", { id: systemId });
   if (!system) throw new Refusal(`system '${systemId}' does not exist`);
   const stages = new Map(systemStages(g, systemId).map((entry) => [entry.planetId, entry]));
   const planets: PlanetView[] = g.db.all("planets.bySystem", { system_id: systemId }).map((p) => {
-    const base = { ...p, moons: g.db.all("moons.byPlanet", { planet_id: p["id"] }) };
+    const planetId = String(p["id"]);
+    const moons = g.db.all("moons.byPlanet", { planet_id: p["id"] }).map((moon) => moon["task_id"] === null || moon["task_id"] === undefined ? moon : {
+      ...moon,
+      stopped: stopCovering(g, { systemId, planetId, moonId: String(moon["id"]) }),
+      traffic_actions: trafficActions(g, "moon", String(moon["id"])),
+    });
+    const base = { ...p, moons };
     const stage = stages.get(String(p["id"]));
-    return stage === undefined ? base : { ...base, stage: stage.stage, blocked: stage.blocked, state: planetState(g, stage.planetId), actions: planetActions(g, stage.planetId) };
+    return stage === undefined ? base : { ...base, stage: stage.stage, blocked: stage.blocked, state: planetState(g, stage.planetId), actions: planetActions(g, stage.planetId), traffic_actions: trafficActions(g, "planet", stage.planetId) };
   });
   const assigned = planets.filter((planet) => planet.stage !== undefined);
-  return { system, hq: { delivered: assigned.filter((planet) => planet["delivered_event_id"] !== null).length, streams: assigned.length }, planets };
+  return {
+    system: { ...system, stopped: stopCovering(g, { systemId }), traffic_actions: trafficActions(g, "system", systemId) },
+    hq: { delivered: assigned.filter((planet) => planet["delivered_event_id"] !== null).length, streams: assigned.length }, planets,
+  };
 }
