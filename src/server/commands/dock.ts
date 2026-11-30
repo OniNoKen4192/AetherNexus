@@ -9,6 +9,7 @@ import { loadMoon, loadPlanet, moonScope, parkVoyage } from "../dispatch.js";
 import type { AuditReport } from "../../validate/audit.js";
 import { requireTreeAnswered } from "./decision.js";
 import { auditTask, BaselineTampered } from "./delivery.js";
+import { refuseIfStopped } from "./traffic.js";
 
 type VoyageRow = { id: string; ship_id: string; status: string; provider: string };
 type VerdictRow = { verdict: string };
@@ -24,11 +25,12 @@ export function dockCargo(g: Galaxy, input: { taskId: string }): { mergeSha: str
   requireTreeAnswered(g, taskId);
   const moon = loadMoon(g, taskId);
   const finishing = moon.status === "merged";   // resuming a dock that crashed after moon.merged
+  const voyage = g.db.get<VoyageRow>("voyages.latestByAssignmentRole", { assignment_id: moon.assignment_id, role: "implement" });
+  const resuming = voyage?.status === "docked";   // docked already: only the remaining steps are left
+  if (!finishing && !resuming) refuseIfStopped(g, { moonId: moon.id });
   if (moon.status !== "reviewing" && !finishing) throw new Refusal(`moon ${taskId} is '${moon.status}' — only a 'reviewing' moon with an APPROVE verdict can dock`);
   const verdicts = g.db.all<VerdictRow>("verdicts.byAssignment", { assignment_id: moon.assignment_id });
   if (!finishing && verdicts[verdicts.length - 1]?.verdict !== "APPROVE") throw new Refusal(`moon ${taskId} has no APPROVE verdict to dock on`);
-  const voyage = g.db.get<VoyageRow>("voyages.latestByAssignmentRole", { assignment_id: moon.assignment_id, role: "implement" });
-  const resuming = voyage?.status === "docked";   // docked already: only the remaining steps are left
   if (!voyage || (voyage.status !== "cleared" && voyage.status !== "en_route" && !resuming)) throw new Refusal(`moon ${taskId} has no cleared delivery voyage to dock`);
   if (finishing && g.db.get<{ status: string }>("ships.byId", { id: voyage.ship_id })?.status !== "assigned" && !fs.existsSync(path.join(g.paths.worktrees, taskId))) {
     throw new Refusal(`moon ${taskId} is already merged`);

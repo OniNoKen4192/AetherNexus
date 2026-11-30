@@ -9,6 +9,7 @@ import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { chooseProvider } from "../limiter/limiter.js";
 import { requireTreeAnswered } from "./decision.js";
+import { refuseIfStopped } from "./traffic.js";
 import { loadMoon, moonScope, parkEvents, recordTreeWrite, promptPath, moonTouch, renderPrompt, runVoyage, type MoonRow } from "../dispatch.js";
 
 type VoyageRow = { id: string; ship_id: string; status: string; round: number; report: string | null };
@@ -28,6 +29,7 @@ export async function sendCustoms(
   const { taskId } = input;
   requireTreeAnswered(g, taskId);
   const moon = loadMoon(g, taskId);
+  refuseIfStopped(g, { moonId: moon.id });
   if (unrecordedReturn(g, moon)) throw new Refusal(`moon ${taskId} is 'reviewing' — customs already came back and its verdict is waiting to be recorded; run 'nexus verdict record'`);
   if (moon.status !== "audited") throw new Refusal(`moon ${taskId} is '${moon.status}' — only an 'audited' moon can be inspected`);
   const delivery = g.db.get<VoyageRow>("voyages.latestByAssignmentRole", { assignment_id: moon.assignment_id, role: "implement" });

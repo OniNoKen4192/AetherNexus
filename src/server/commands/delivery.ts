@@ -14,6 +14,7 @@ import { amendForFix } from "./customs.js";
 import { requireTreeAnswered } from "./decision.js";
 import { dependencyState } from "./deps.js";
 import { parseReconciles } from "./reconcile.js";
+import { refuseIfStopped } from "./traffic.js";
 import { loadMoon, loadPlanet, moonScope, parkVoyage, refuseIfAtCap, refuseIfSkyFull, promptPath, moonTouch, renderPrompt, runVoyage } from "../dispatch.js";
 
 const NEXUS_AUTHOR = { name: "nexus", email: "nexus@nexus.local" };
@@ -104,6 +105,7 @@ export async function sendDelivery(
   const { taskId } = input;
   requireTreeAnswered(g, taskId);
   const moon = loadMoon(g, taskId);
+  refuseIfStopped(g, { moonId: moon.id });
   const status = moon.status;
   const verdicts = g.db.all<VerdictRow>("verdicts.byAssignment", { assignment_id: moon.assignment_id });
   const lastVerdict = verdicts[verdicts.length - 1];
