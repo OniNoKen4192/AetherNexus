@@ -70,14 +70,14 @@ test("planet state reader accepts full and minimal states", () => {
     holdsCargo: true, cargoUnits: 3, cargoReady: true, delivered: false,
     waitingOn: [{ stream: "pricing", reason: "dependency" }], supplyDue: true,
     reconciling: { taskId: "T1", files: 4 },
-    adrift: { voyageId: "V1", reason: "lost", to: "hq" }, line: "x",
+    adrift: { voyageId: "V1", reason: "lost", to: "hq" }, stopped: null, line: "x",
   };
   assert.deepEqual(asPlanetState(full), full);
   const minimal = asPlanetState({ line: "x" });
   assert.deepEqual(minimal, {
     planetId: "", streamId: "", moons: { assigned: 0, settled: 0 },
     holdsCargo: false, cargoUnits: 0, cargoReady: false, delivered: false,
-    waitingOn: [], supplyDue: false, reconciling: null, adrift: null, line: "x",
+    waitingOn: [], supplyDue: false, reconciling: null, adrift: null, stopped: null, line: "x",
   });
   for (const value of [null, "x", {}, { line: 3 }]) assert.equal(asPlanetState(value), null);
 });

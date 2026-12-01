@@ -18,18 +18,22 @@ export type FuelWait = { provider: string; reason: string; until?: string };
 export type RefuelOffer = { provider: string; model: string };
 export type ShipView = Row & { formation: { id: string; name: string; vessels: { hull: string; count: number; role: string }[] } };
 export type PlanetAction = "transfer" | "supply";
+export type Stop = { target_kind: "galaxy" | "system" | "planet" | "moon"; target_id: string; task_id: string | null; note: string; since: string };
+export type TrafficAction = "stop_traffic" | "resume_traffic";
 export type PlanetState = {
   planetId: string; streamId: string; moons: { assigned: number; settled: number };
   holdsCargo: boolean; cargoUnits: number; cargoReady: boolean; delivered: boolean;
   waitingOn: { stream: string; reason: string }[]; supplyDue: boolean;
   reconciling: { taskId: string; files: number } | null;
   adrift: { voyageId: string; reason: string; to: "hq" | "planet" } | null;
+  stopped: Stop | null;
   line: string;
 };
 export type HqView = { delivered: number; streams: number };
 export type CargoLore = { stream_id: string; label: string; description: string; manufacturer?: string; designation?: string };
 export type PlanetRow = Row & {
   moons: Row[]; stage?: number | null; blocked?: string | null; state?: PlanetState; actions?: PlanetAction[];
+  traffic_actions?: TrafficAction[];
   cargo_lore?: { outgoing: CargoLore | null; incoming: CargoLore[] };
 };
 export type VoyageView = Row & {
@@ -44,7 +48,8 @@ export type Snapshot = {
   cursor: number; repo: string; rung: string; ready_to_send: number;
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
   roles: { implement: string[]; review: string[] };
-  systems: (Row & { hq?: HqView; planets: PlanetRow[] })[];
+  systems: (Row & { hq?: HqView; planets: PlanetRow[]; stopped?: Stop | null; traffic_actions?: TrafficAction[] })[];
+  stops?: Stop[]; traffic_actions?: TrafficAction[];
   voyages: VoyageView[];
   weights: string[];
   fleet: ShipView[]; pools: PoolView[]; decisions: Row[]; specs: SpecEntry[]; failures: Failure[];
@@ -60,6 +65,6 @@ export type FeedEvent = {
 
 export type MoonDetail = {
   moon: Row; spec: string | null;
-  voyages: VoyageView[];
+  voyages: VoyageView[]; stopped: Stop | null; traffic_actions: TrafficAction[];
   verdicts: Row[]; events: FeedEvent[]; decisions: Row[]; actions: Action[];
 };
