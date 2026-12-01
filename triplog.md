@@ -4,6 +4,24 @@ Session-by-session project memory, newest first: what shipped, what
 was decided and why, what was left loose. Written by /lanes-rest-stop;
 the dated specs remain the deep record each entry links to.
 
+## 2026-12-01 — ground stop; planning piece designed
+
+**Shipped:** 4201f42..4862a1b — merged to `main`: the ground stop (PR #13, ten plan tasks through Lanes plus three fixes from the whole-branch review): `traffic.stop` / `traffic.resume` on a system, a planet, a moon or all traffic; launches, customs, docks, transfers and supply runs refused under a stop; ships in flight recalled by a one-second poll of the shared database (voyage status `recalled`); the scheduler plans nothing at a stopped place; migration 005; banner, markers and controls on the Bridge. Also on `main`: the approved design for slice 3 piece 2, planning (surveys), with no code yet. CI green on all five jobs.
+
+**Decisions:**
+- The ground stop was built before the planning piece, between slice 3's pieces 1 and 2: the owner wants to be able to stop any effort in progress, whatever its type. Spec `docs/superpowers/specs/2026-11-29-v1-ground-stop-design.md`.
+- A stop questions and undoes nothing: a recalled ship ends `recalled`, its cargo awaits pickup, and there is no park, no decision and nothing said to the limiter. Wording: a stop is issued and lifted, a ship is recalled.
+- A cargo-lore answer that arrives under a stop is discarded and paid for again after the lift. The owner's ruling: the cost is small and rarely met.
+- Finishing what had begun is not refused: an open carry voyage in the same direction, and a dock whose merge has started (`en_route`).
+- `traffic stop <id> --all` is refused instead of ignoring the id.
+- Changed after the whole-branch review, at the owner's word: the scheduler does one thing at a stopped place, recalling a ship whose process died there, so it does not keep a flight slot from the rest of the galaxy. The design had said housekeeping waits for the lift.
+- A pickup refused by a stop after its gate is put back to `awaiting_pickup` (new arrow `gated → awaiting_pickup`); the gate stays on record, so the next pickup is one round further on. Rejected: un-recording the gate, which risked a false "raided by pirates".
+- A moon stop can be lifted by the task id or moon id stored on the stop itself, so a cancel racing the stop cannot leave one that nobody can lift.
+- User docs went to `README.md`; `docs/USER-GUIDE.md` is the Lanes guide inherited from upstream.
+- Pipeline: Task 8's spec was corrected and re-emitted as 08B; Task 4 went to review although the Codex call had timed out, because the work was complete and checked.
+
+**Loose ends:** see `.lanes/seed.md` (2026-12-01).
+
 ## 2026-11-29 — fuel follow-ups, transfers and the waterfall, cargo lore
 
 **Shipped:** 42ec34f..4201f42 — merged to `main`: the ship catalogue (PR #7); fuel follow-ups 1–6, with crash-safe customs verdicts, `record_verdict` and the test guard `NEXUS_NO_REAL_ADAPTERS` (PR #8); two open items for v1.5 in the fork notes (PR #9); v1 slice 3 piece 1, transfers and the waterfall: `transfer.send`, `supplies.send`, planet dependencies, the scheduler running the waterfall at `verdicts` and `roundabout`, conflicts turned into reconciliation tasks, migration 004, planets by stage on the Bridge (PR #10, ten plan tasks through Lanes, nothing parked); opt-in cargo lore, Emily's contribution (PR #11). Full suite on the final tree: 898 tests, 0 fail; CI green on all five jobs.
