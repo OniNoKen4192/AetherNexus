@@ -4,6 +4,7 @@ import type { FeedEvent } from "../types";
 import { timeText } from "../gauge";
 import { asFuelWait, fuelWaitText, needsAttention, parkReasonHint, parkReasonText, refuelledText, statusText } from "../labels";
 import { asCargo, asVoyageShip, voyageSentence } from "../ships";
+import { asStop, stopMarker } from "../traffic";
 import { ActionBar } from "./ActionBar";
 
 type Tab = "Spec" | "Activity" | "Audit" | "Verdicts";
@@ -76,6 +77,8 @@ export function MoonDetail({ b }: { b: Bridge }) {
         const fuelWait = asFuelWait(moon["waiting_on_fuel"]);
         const parkReason = text(moon["park_reason"]);
         const attention = needsAttention(moon["park_reason"]);
+        // Read through asStop: an older server sends no `stopped` at all.
+        const stopped = asStop((b.detail as unknown as Record<string, unknown>)["stopped"]);
         return <>
           <div className="moon-detail-heading">
             <strong>{text(moon["name"])}</strong><code>{b.taskId}</code>
@@ -100,6 +103,7 @@ export function MoonDetail({ b }: { b: Bridge }) {
             <div className={`moon-park-reason${attention ? " attention-label" : ""}`}>{parkReasonText(parkReason)}</div>
             {attention && <div className="moon-park-reason attention-label">{parkReasonHint(parkReason)}</div>}
           </>}
+          {stopped !== null && <div className="badge stop-label">{stopMarker(stopped, "moon", text(moon["id"]))}</div>}
           <ActionBar b={b} />
           <div className="tabs">
             <button className={`tab${tab === "Spec" ? " active" : ""}`} type="button" onClick={() => setTab("Spec")}>Spec</button>

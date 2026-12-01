@@ -47,3 +47,8 @@ export function trafficCommand(action: TrafficAction, target: Stop["target_kind"
   }
   return { name: "traffic.resume", body, label: "Lift" };
 }
+
+/** The feed events that issue or lift a ground stop. One of them can change any place the stop covers, whatever scope the event itself carries. */
+export function isTrafficEvent(kind: string): boolean {
+  return kind === "traffic.stopped" || kind === "traffic.resumed";
+}

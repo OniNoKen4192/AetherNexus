@@ -96,6 +96,20 @@ textarea.field { font-family: inherit; resize: vertical; }
 .planet-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .planet-actions > .msg-error { flex-basis: 100%; }
 
+/* Ground stops: a warning, not a failure. The label marks a stopped place; the banner lists every standing stop. */
+.stop-label { max-width: 100%; white-space: normal; overflow-wrap: anywhere; border-radius: 10px; color: var(--warn); border: 1px solid var(--warn); }
+.planet-state.stop-label { flex: 0 1 auto; min-width: 0; padding: 2px 8px; }
+.moon-detail > .stop-label { display: block; width: fit-content; padding: 2px 8px; margin-bottom: 4px; }
+.system-moons .row:has(> .stop-label), .system-moons .row:has(> .ground-stop) { flex-wrap: wrap; }
+.ground-stop { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ground-stop > .msg-error { flex-basis: 100%; }
+.ground-stop-note { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ground-stop-note .field { width: 220px; max-width: 100%; }
+.system-moons .row > .ground-stop { margin-left: auto; }
+.system-traffic { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.system-traffic:empty { display: none; }
+.stop-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--warn); color: var(--warn); overflow-wrap: anywhere; }
+
 .moon-detail-bar, .moon-detail-heading, .moon-verdict-heading { display: flex; align-items: center; gap: 8px; }
 .moon-detail-bar { justify-content: space-between; }
 .moon-detail-bar h2 { margin-bottom: 0; }

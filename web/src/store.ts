@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, command, getMoon, getSnapshot, openFeed, type CommandResult } from "./api";
 import type { FeedEvent, MoonDetail, Snapshot } from "./types";
+import { isTrafficEvent } from "./traffic";
 
 export type { CommandResult };
 
@@ -108,7 +109,9 @@ export function useBridge(): Bridge {
 
     const refreshSoon = (e: FeedEvent | null) => {
       const open = openTask.current;
-      if (open !== null && (e === null || e.task_id === open)) {
+      // A ground stop issued or lifted anywhere may cover the open moon (a stop on its planet, its system or all traffic
+      // carries no task id), and it changes that moon's marker and actions: reload the detail for either.
+      if (open !== null && (e === null || e.task_id === open || isTrafficEvent(e.kind))) {
         // A voyage.event only moves its voyage launched -> working (reducers/voyages.ts); once the open detail shows that
         // voyage past 'launched', the event changes nothing the detail displays, and activity rows are appended below.
         const known = e && isVoyageEvent(e) ? detailRef.current?.voyages.find((v) => v["id"] === e.voyage_id) : undefined;

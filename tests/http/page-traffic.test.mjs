@@ -121,3 +121,10 @@ test("a moon stop without a task id is named by its moon id", () => {
   assert.equal(stopBanner({ ...planetStop, target_id: "Hyperion" }, time), "Ground stop: planet 'Hyperion' (since 14:02)");
   assert.equal(stopBanner(galaxyStop, time), "Ground stop: all traffic (since 14:02)");
 });
+
+test("a stop or a lift is a traffic event; nothing else is", () => {
+  // The store reloads the open moon on these two kinds: a stop on a system carries no task id, yet covers the moon.
+  assert.equal(trafficModule.isTrafficEvent("traffic.stopped"), true);
+  assert.equal(trafficModule.isTrafficEvent("traffic.resumed"), true);
+  for (const kind of ["voyage.recalled", "traffic", "moon.assigned", ""]) assert.equal(trafficModule.isTrafficEvent(kind), false);
+});
