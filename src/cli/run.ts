@@ -366,6 +366,7 @@ function stopTarget(g: Galaxy, stop: StopView): string {
 }
 
 function trafficTarget(g: Galaxy, id: string | undefined, all: boolean, action: "stop" | "lift a stop on"): { kind: StopKind; id?: string } {
+  if (all && id !== undefined) throw new Refusal(`give either an id or --all, not both (got '${id}' and --all)`);
   if (all) return { kind: "galaxy" };
   const value = need(id, "<id> or --all");
   if (g.db.get("systems.byId", { id: value })) return { kind: "system", id: value };

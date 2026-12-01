@@ -27,7 +27,8 @@ export function dockCargo(g: Galaxy, input: { taskId: string }): { mergeSha: str
   const finishing = moon.status === "merged";   // resuming a dock that crashed after moon.merged
   const voyage = g.db.get<VoyageRow>("voyages.latestByAssignmentRole", { assignment_id: moon.assignment_id, role: "implement" });
   const resuming = voyage?.status === "docked";   // docked already: only the remaining steps are left
-  if (!finishing && !resuming) refuseIfStopped(g, { moonId: moon.id });
+  const begun = voyage?.status === "en_route";   // departed: its merge may already be on the planet branch, so it is finished
+  if (!finishing && !resuming && !begun) refuseIfStopped(g, { moonId: moon.id });
   if (moon.status !== "reviewing" && !finishing) throw new Refusal(`moon ${taskId} is '${moon.status}' — only a 'reviewing' moon with an APPROVE verdict can dock`);
   const verdicts = g.db.all<VerdictRow>("verdicts.byAssignment", { assignment_id: moon.assignment_id });
   if (!finishing && verdicts[verdicts.length - 1]?.verdict !== "APPROVE") throw new Refusal(`moon ${taskId} has no APPROVE verdict to dock on`);

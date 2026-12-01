@@ -55,6 +55,31 @@ formations, cargo and name rules in `.nexus/catalogue.json`, and map
 models to weights with `providers.<id>.weights`
 (see [`templates/config.example.md`](templates/config.example.md)).
 
+**Stopping an effort (ground stop).** When something has gone off course
+and you want to talk it over before more is spent, stop the effort:
+
+```
+nexus traffic stop <system-id | planet-id | task-id> [--note <why>]
+nexus traffic stop --all [--note <why>]
+nexus traffic resume <system-id | planet-id | task-id>     # or --all
+```
+
+A ground stop covers a system, a planet, one moon, or all traffic. While
+it stands nothing is sent there, at any trust rung: no delivery, customs
+inspection, dock, transfer or supply run, and no cargo lore request. A
+ship already in flight there is recalled within about a second: its
+voyage ends `recalled`, its ship is free, and what it had written stays
+in its worktree as cargo awaiting pickup. Nothing is parked and nobody is
+asked a question. A merge that had already begun is finished. You can
+still reply to a moon, record a verdict, cancel a delivery (which also
+lifts that moon's own stop) and assign work. Lifting the stop is all it
+takes to carry on: at `verdicts` and `roundabout` the server picks the
+work up again by itself, at `manual` the next send is yours. In the
+Bridge, `Ground stop` sits in the header (all traffic), on the system, on
+each planet and on each moon; every standing stop is listed at the top
+with its note and a `Lift` button. `nexus status` and `nexus system show`
+print standing stops first.
+
 **Cargo lore.** The Bridge can show fictional products in the waterfall and on transfer ship manifests. See [Cargo lore](docs/CARGO-LORE.md) for optional model generation and example manifests.
 
 Known limitations of v0.5:

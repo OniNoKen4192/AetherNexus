@@ -117,6 +117,23 @@ test("a dock that crashed after its merge is finished under a stop", async () =>
   } finally { w.cleanup(); }
 });
 
+test("a dock that crashed after its merge and before it was recorded is finished under a stop", async () => {
+  // The voyage departed (en_route) and the merge is on the planet branch, but voyage.docked was never written: half a
+  // merge is worse than a finished one, so the stop does not refuse it. A dock that has not departed is refused (above).
+  const w = await approved();
+  try {
+    const planet = w.g.db.get("planets.byId", { id: w.planetId });
+    w.g.git.commitAll(moonTree(w), "T1", { name: "implement/fake", email: "nexus@local" });
+    const moon = w.g.db.get("moons.byTask", { task_id: "T1" });
+    const voyage = w.g.db.get("voyages.latestByAssignmentRole", { assignment_id: moon.assignment_id, role: "implement" });
+    append(w.g.db, { kind: "voyage.departed", moon_id: w.moonId, voyage_id: voyage.id, payload: {} });
+    w.g.git.mergeNoFF(path.join(w.dir, planet.worktree), "nexus/T1", "manual merge");
+    stopTraffic(w.g, { target: "moon", id: "T1" });
+    assert.equal(dockCargo(w.g, { taskId: "T1" }).moonStatus, "merged");
+    assert.equal(w.git("log", "--merges", "--oneline", planet.branch).trim().split(String.fromCharCode(10)).length, 1, "exactly one merge commit");
+  } finally { w.cleanup(); }
+});
+
 test("the record-only transfer is refused under a stop", async () => {
   const w = await worldWithStreams([{ id: "A", moons: [{ id: "A1" }] }]);
   try {

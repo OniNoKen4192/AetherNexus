@@ -93,3 +93,13 @@ test("a recalled delivery send says so and exits 2", async () => {
     assert.equal(code, 2, err); assert.match(out, /^recalled:.*cargo awaits pickup\r?\n$/s);
   } finally { g.close(); fs.rmSync(scriptsDir, { recursive: true, force: true }); w.cleanup(); }
 });
+
+test("an id together with --all is refused, and nothing is stopped", () => {
+  const w = setup();
+  try {
+    for (const verb of ["stop", "resume"]) {
+      const r = nexus(w.dir, "traffic", verb, "T1", "--all"); assert.equal(r.code, 2, r.out); assert.match(r.err, /either an id or --all, not both/);
+    }
+    assert.doesNotMatch(nexus(w.dir, "status").out, /ground stop/i);
+  } finally { w.cleanup(); }
+});
