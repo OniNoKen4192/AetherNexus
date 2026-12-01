@@ -19,7 +19,8 @@ export const MOON_TRANSITIONS: Record<string, Partial<Record<MoonStatus | "barre
   "verdict.issued:FIX": { reviewing: "audited" },
   "verdict.issued:REJECT": { reviewing: "quarantined" },
   "moon.merged": { reviewing: "merged" },
-  "moon.awaiting_pickup": { implementing: "awaiting_pickup", audited: "awaiting_pickup" },
+  // gated: a pickup was gated and a ground stop then refused its launch; the cargo is back to waiting.
+  "moon.awaiting_pickup": { implementing: "awaiting_pickup", audited: "awaiting_pickup", gated: "awaiting_pickup" },
   "moon.review_abandoned": { reviewing: "audited" },
   "moon.adrift": { implementing: "adrift", audited: "adrift", reviewing: "adrift", emitted: "adrift", gated: "adrift", adrift: "adrift", quarantined: "quarantined", awaiting_pickup: "adrift" },
   "moon.dropped": { adrift: "dropped", quarantined: "dropped", awaiting_pickup: "dropped" },

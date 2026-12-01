@@ -20,7 +20,7 @@ export function effectiveRung(level: string): Rung {
 }
 
 export type PlannedAction = {
-  action: "dock" | "park_stale" | "record_verdict" | "inspect" | "send" | "transfer" | "supply";
+  action: "dock" | "park_stale" | "recall_stale" | "record_verdict" | "inspect" | "send" | "transfer" | "supply";
   taskId: string;
   /** true when this would be the first delivery sent to the moon under its current assignment */
   first: boolean;
@@ -49,7 +49,7 @@ type Candidate = PlannedAction & { assignmentId: number; tier: string | null };
 
 const group = (candidate: Candidate): number => {
   if (candidate.action === "dock") return 0;
-  if (candidate.action === "park_stale") return 1;
+  if (candidate.action === "park_stale" || candidate.action === "recall_stale") return 1;
   if (candidate.action === "record_verdict" || candidate.action === "inspect") return 2;
   return candidate.first ? 4 : 3;
 };
@@ -80,7 +80,16 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
       }
       for (const row of g.db.all("moons.byPlanet", { planet_id: planet["id"] })) {
         if (typeof row["task_id"] !== "string" || ctx.busy?.has(row["task_id"])) continue;
-        if (stopCovering(g, { systemId, ...(planetId ? { planetId } : {}), ...(typeof row["id"] === "string" ? { moonId: row["id"] } : {}) })) continue;
+        if (stopCovering(g, { systemId, ...(planetId ? { planetId } : {}), ...(typeof row["id"] === "string" ? { moonId: row["id"] } : {}) })) {
+          // Nothing is planned at a stopped place, with one exception: a ship whose process died there is recalled like
+          // every other ship under the stop, so it does not keep a flight slot from the rest of the galaxy until the lift.
+          const stopped = loadMoon(g, row["task_id"]);
+          if ((stopped.status === "implementing" || stopped.status === "reviewing")
+            && availableActions(g, row["task_id"], { ownPid: ctx.ownPid, ...(ctx.tracks ? { tracks: ctx.tracks } : {}) }).includes("park_stale")) {
+            candidates.push({ action: "recall_stale", taskId: row["task_id"], first: false, assignmentId: stopped.assignment_id, tier: stopped.tier });
+          }
+          continue;
+        }
         const taskId = row["task_id"];
         const moon = loadMoon(g, taskId);
         const actions = availableActions(g, taskId, { ownPid: ctx.ownPid, ...(ctx.tracks ? { tracks: ctx.tracks } : {}) });

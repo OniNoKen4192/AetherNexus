@@ -220,3 +220,57 @@ test("the same commands work again after the lift", async () => {
     assert.equal(sendTransfer(transfer.g, { planetId: transfer.planetOf("A") }).outcome, "docked");
   } finally { transfer.cleanup(); }
 });
+
+// A pickup refused by a stop that another process issued while the pickup was getting ready. `when` says where the stop lands:
+// during the carry-over audit (nothing is gated) or during the gate (the moon is gated, then put back).
+for (const when of ["audit", "gate"]) {
+  test(`a stop that lands during a pickup's ${when} leaves the cargo awaiting pickup`, async () => {
+    const { audit } = await import("../../dist/validate/audit.js");
+    const { availableActions } = await import("../../dist/server/commands/query.js");
+    const { rebuild, dumpProjections } = await import("../../dist/db/rebuild.js");
+    const { rowToEvent } = await import("../../dist/db/events.js");
+    const w = await worldWithMoon("happy", pin);
+    const moon = () => w.g.db.get("moons.byTask", { task_id: "T1" });
+    const kinds = () => w.g.db.all("events.since", { id: 0 }).map(rowToEvent).map((e) => e.kind);
+    // First trip: recalled in flight, so the cargo awaits pickup.
+    const real = w.g.adapters.fake; let flights = 0;
+    const aborted = (signal) => new Promise((done) => (signal.aborted ? done() : signal.addEventListener("abort", done, { once: true })));
+    w.g.adapters.fake = { ...real, dispatch: (job, c) => (job.role === "implement" && ++flights === 1 ? (async function* () { await aborted(c.signal); })() : real.dispatch(job, c)) };
+    const first = sendDelivery(w.g, { taskId: "T1" });
+    await new Promise((r) => setTimeout(r, 100));
+    stopTraffic(w.g, { target: "system", id: w.systemId });
+    assert.equal((await first).moonStatus, "awaiting_pickup");
+    resumeTraffic(w.g, { target: "system", id: w.systemId });
+
+    let issued = false, armed = false;
+    const issue = () => { if (!issued) { issued = true; stopTraffic(w.g, { target: "system", id: w.systemId }); } };
+    const git = w.g.git;
+    if (when === "gate") {
+      // The gate's first git command is where the stop arrives: after the last check, before the launch.
+      w.g.git = new Proxy(git, { get: (target, name) => {
+        const value = target[name];
+        if (typeof value !== "function") return value;
+        return (...args) => { if (armed) issue(); const result = value.apply(target, args); if (name === "commitAll") armed = true; return result; };
+      } });
+    }
+    const gatedBefore = kinds().filter((k) => k === "moon.gated").length;
+    await assert.rejects(
+      sendDelivery(w.g, { taskId: "T1" }, { audit: (...a) => { if (when === "audit") issue(); return audit(...a); } }),
+      (error) => error instanceof Refusal && error.message.startsWith("ground stop on"));
+    w.g.git = git;
+    assert.equal(issued, true, "the stop was issued where the test meant it to be");
+    assert.equal(kinds().filter((k) => k === "moon.gated").length, gatedBefore + (when === "gate" ? 1 : 0));
+    assert.equal(moon().status, "awaiting_pickup");
+    assert.deepEqual(availableActions(w.g, "T1", { ownPid: process.pid }), ["cancel_delivery"]);
+    assert.equal(w.g.db.all("decisions.pending").length, 0);
+    assert.equal(w.g.db.all("voyages.inFlight").length, 0);
+
+    resumeTraffic(w.g, { target: "system", id: w.systemId });
+    assert.deepEqual(availableActions(w.g, "T1", { ownPid: process.pid }).includes("send"), true);
+    const again = await sendDelivery(w.g, { taskId: "T1" });
+    assert.equal(again.moonStatus, "audited"); assert.equal(again.audit.verdict, "clean");
+    const before = dumpProjections(w.g.db); rebuild(w.g.db);
+    assert.equal(dumpProjections(w.g.db), before, "rebuild leaves the projections byte-equal");
+    w.cleanup();
+  });
+}

@@ -195,3 +195,36 @@ test("a stop issued while the model is answering records no cargo lore", async (
     assert.equal(events(w.g).filter((e) => e.kind === "cargo.lore_recorded").length, 1);
   } finally { w.cleanup(); }
 });
+
+test("a ship whose process died is recalled under a stop and gives its flight slot back", async () => {
+  const { rebuild, dumpProjections } = await import("../../dist/db/rebuild.js");
+  const { recallStaleMoon } = await import("../../dist/server/commands/park.js");
+  const w = await worldWithMoon("happy", pin((c) => { c.automation.level = "verdicts"; }));
+  const runner = createVoyageRunner({ onFailure() {} });
+  let scheduler;
+  try {
+    const moon = loadMoon(w.g, "T1"), scope = moonScope(w.g, moon), ship = idleShip(w.g.db);
+    append(w.g.db, { kind: "moon.gated", ...scope, payload: { baseline_sha: "x" } });
+    append(w.g.db, { kind: "voyage.launched", ...scope, voyage_id: "stale", ship_id: ship.id, provider: "fake", payload: { role: "implement", round: 0, provider: "fake", ship_id: ship.id, worktree: "x", owner_pid: 2147483646 } });
+    // No stop: a dead ship is parked for a person, never recalled.
+    assert.throws(() => recallStaleMoon(w.g, { taskId: "T1" }), /no ground stop covers/);
+    stopTraffic(w.g, { target: "system", id: w.systemId });
+    assert.equal(w.g.db.all("voyages.inFlight").length, 1, "the dead ship holds a flight slot");
+    assert.deepEqual(plan(w.g, { ownPid: process.pid, rung: "verdicts", tracks: () => false }), [{ action: "recall_stale", taskId: "T1", first: false }]);
+
+    scheduler = createScheduler(w.g, { runner, pollMs: 20, tickMs: 60_000 });
+    scheduler.wake();
+    await until(() => w.g.db.get("voyages.byId", { id: "stale" }).status === "recalled");
+    await scheduler.settled();
+    assert.equal(w.g.db.all("voyages.inFlight").length, 0, "the slot is free again");
+    assert.equal(w.g.db.get("ships.byId", { id: ship.id }).status, "idle");
+    assert.equal(w.g.db.get("moons.byTask", { task_id: "T1" }).status, "awaiting_pickup");
+    assert.equal(w.g.db.all("decisions.pending").length, 0, "no park and no question");
+    const all = events(w.g), recalled = all.findIndex((e) => e.kind === "voyage.recalled");
+    assert.deepEqual(all.slice(recalled, recalled + 3).map((e) => e.kind), ["voyage.recalled", "ship.released", "moon.awaiting_pickup"]);
+    assert.equal(all.some((e) => e.kind === "moon.adrift"), false);
+    assert.deepEqual(plan(w.g, { ownPid: process.pid, rung: "verdicts", tracks: () => false }), [], "nothing more is planned under the stop");
+    const before = dumpProjections(w.g.db); rebuild(w.g.db);
+    assert.equal(dumpProjections(w.g.db), before, "rebuild leaves the projections byte-equal");
+  } finally { await scheduler?.stop(); await runner.abortAll(); w.cleanup(); }
+});

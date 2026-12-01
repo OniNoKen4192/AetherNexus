@@ -224,9 +224,12 @@ export async function sendDelivery(
       const details = { out_of_scope: carry.out_of_scope, forbidden: carry.forbidden, ...(carry.error ? { error: carry.error } : {}) };
       return { ...parkMoon("carryover_violations", details), audit: carry };
     }
+    // The audit above takes a while and another process may have issued a stop meanwhile: nothing is committed or gated under it.
+    refuseIfStopped(g, { moonId: moon.id });
     carriedSha = g.git.commitAll(worktree, `nexus: ${taskId} round ${moon.round} work`, NEXUS_AUTHOR) ?? g.git.headSha(worktree);
   }
 
+  refuseIfStopped(g, { moonId: moon.id });
   const gated = gate({ git: g.git, worktree, specPath: moon.spec_path, routing: g.config.routing, pipeline: g.config.pipeline, stateDir: g.paths.stateDir });
   if (!gated.ok) {
     if (status === "emitted") {
@@ -259,6 +262,16 @@ export async function sendDelivery(
       role: "implement", specPath: moon.spec_path, specText, prompt, round,
       ...(deltaSpec ? { deltaSpec } : {}), ...(resumeId ? { previousSessionId: resumeId } : {}),
     },
+  }).catch((err: unknown) => {
+    // A stop issued by another process between the gate and the launch refused the launch. The moon was gated a moment
+    // ago; a pickup goes back to what it was, cargo awaiting pickup, so it reads true under the stop and can be cancelled.
+    // The gate stays on record (its baseline is the one on disk), so the next pickup is one round further on.
+    if (err instanceof Refusal && err.details?.["stop"] && status === "awaiting_pickup") {
+      append(g.db, { kind: "moon.awaiting_pickup", ...scope, payload: { because: "ground_stop" } }, () => {
+        if (loadMoon(g, taskId).status !== "gated") throw err;
+      });
+    }
+    throw err;
   });
 
   let report: AuditReport | null = null;
