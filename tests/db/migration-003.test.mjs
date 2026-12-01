@@ -30,7 +30,7 @@ test("003 keeps every ship, voyage and verdict of a schema-2 database", async ()
   const expected = { ...before, ships: before.ships.map(asLegacy), voyages: before.voyages.map((v) => ({ ...v, cargo: null })) };
 
   const db = openDb(oldSchemaFile(2, (raw) => copyRowsDown(w.g.db.raw, raw)));
-  assert.equal(schemaVersion(db.raw), "5");   // 004 and 005 run after it and change none of these rows
+  assert.equal(schemaVersion(db.raw), "6");   // 004 and 005 run after it and change none of these rows
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1));
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
   assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
@@ -119,7 +119,7 @@ test("a failure in the middle of 003 leaves the database at schema 2 with every 
 test("a fresh database arrives at the newest schema and an already-migrated one is left alone", () => {
   const f = tmpDb(); const a = openDb(f); const sql = tableSql(a.raw, "ships"); a.close();
   const b = openDb(f);
-  assert.equal(schemaVersion(b.raw), "5");
+  assert.equal(schemaVersion(b.raw), "6");
   assert.equal(tableSql(b.raw, "ships"), sql);
   assert.match(migrationSql(3), /legacy-delivery/);
   b.close();

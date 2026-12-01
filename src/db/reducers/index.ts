@@ -26,5 +26,7 @@ const treeReducers: Record<string, Reducer> = {
   "config.changed": () => {},
   // Cargo lore is read from the event log by the Bridge and has no functional projection.
   "cargo.lore_recorded": () => {},
+  // survey.rejected records what a survey was turned away for; a planet's survey state is read from the log.
+  "survey.rejected": () => {},
 };
 export const REDUCERS: Record<string, Reducer> = { ...treeReducers, ...systemReducers, ...planetReducers, ...moonReducers, ...shipReducers, ...voyageReducers, ...verdictReducers, ...decisionReducers, ...trafficReducers };

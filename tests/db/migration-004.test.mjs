@@ -39,7 +39,7 @@ test("004 keeps every row of a schema-3 database and fills a planet's cargo from
   const events = w.g.db.raw.prepare("SELECT * FROM events ORDER BY id").all();
 
   const db = openDb(oldSchemaFile(3, (raw) => copyRowsDown(w.g.db.raw, raw, 3)));
-  assert.equal(schemaVersion(db.raw), "5");   // 005 runs after it and changes none of these rows
+  assert.equal(schemaVersion(db.raw), "6");   // 005 runs after it and changes none of these rows
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(before, null, 1), "the migration and the reducers agree byte for byte");
   rebuild(db);
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(before, null, 1), "and a rebuild of the migrated database changes nothing");
@@ -57,7 +57,7 @@ test("004 changes only what it says", () => {
   assert.deepEqual(db.raw.prepare("PRAGMA table_info(voyages)").all().map((c) => c.name),
     [...old.prepare("PRAGMA table_info(voyages)").all().map((c) => c.name), "direction"]);
   assert.deepEqual(db.raw.prepare("PRAGMA table_info(planets)").all().map((c) => c.name),
-    [...old.prepare("PRAGMA table_info(planets)").all().map((c) => c.name), "cargo_event_id", "cargo_sha", "delivered_event_id", "delivered_sha", "supplied_event_id", "supplied_hq_sha"]);
+    [...old.prepare("PRAGMA table_info(planets)").all().map((c) => c.name), "cargo_event_id", "cargo_sha", "delivered_event_id", "delivered_sha", "supplied_event_id", "supplied_hq_sha", "tasks_from", "surveyed_event_id"]);   // the last two are 006's
   assert.deepEqual(db.raw.prepare("PRAGMA table_info(moons)").all().map((c) => c.name),
     [...old.prepare("PRAGMA table_info(moons)").all().map((c) => c.name), "reconciles"]);
   for (const t of ["events", "systems", "ships", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);

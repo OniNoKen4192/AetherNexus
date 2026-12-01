@@ -12,11 +12,14 @@ const ADDED_IN = { ground_stops: 5 };
 const OLD_CLASS = { delivery: "freighter", customs: "customs", transfer: "carrier", survey: "surveyor" };
 
 /**
- * A row of today's schema as schema `version` stored it. Before 004: a voyage had no direction, a planet no cargo columns,
+ * A row of today's schema as schema `version` stored it. Before 006: a planet had no tasks_from or surveyed_event_id. Before 004: a voyage had no direction, a planet no cargo columns,
  * a moon no `reconciles`. Before 003: a ship had a class and nothing else, and a voyage had no cargo.
  */
 function oldRow(table, row, version) {
-  if (version >= 4) return row;   // 005 added a table and widened a CHECK: no column changed
+  if (version >= 6) return row;
+  // 006 added two planet columns; 005 added a table and widened a CHECK (no column changed)
+  if (table === "planets") { const { tasks_from, surveyed_event_id, ...p5 } = row; row = p5; }
+  if (version >= 4) return row;
   if (table === "planets") { const { cargo_event_id, cargo_sha, delivered_event_id, delivered_sha, supplied_event_id, supplied_hq_sha, ...rest } = row; return rest; }
   if (table === "moons") { const { reconciles, ...rest } = row; return rest; }
   if (table === "voyages") { const { direction, ...v3 } = row; if (version >= 3) return v3; const { cargo, ...rest } = v3; return rest; }
