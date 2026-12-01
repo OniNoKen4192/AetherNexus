@@ -135,8 +135,23 @@ export function stopTraffic(g: Galaxy, input: { target: StopKind; id?: string; n
   return { stop: { target_kind: target.kind, target_id: target.id, task_id: target.taskId, note, since: event.ts }, inFlight };
 }
 
+/**
+ * A moon stop whose moon no longer answers to its task id: the delivery was cancelled by another process between the stop's
+ * lookup and its write, so `moons.byTask` cannot find the place any more. The standing stop itself names it, by the task id
+ * it was issued with or by its moon id, so it can always be lifted.
+ */
+function orphanedMoonStop(g: Galaxy, input: { target: StopKind; id?: string }): Target | null {
+  if (input.target !== "moon" || !input.id) return null;
+  if (g.db.get<MoonRow>("moons.byTask", { task_id: input.id })) return null;
+  const stop = standingStops(g).find((s) => s.target_kind === "moon" && (s.task_id === input.id || s.target_id === input.id));
+  if (!stop) return null;
+  const planetId = g.db.get<MoonRow>("moons.byId", { id: stop.target_id })?.planet_id ?? null;
+  const systemId = planetId ? g.db.get<PlanetRow>("planets.byId", { id: planetId })?.system_id ?? null : null;
+  return { kind: "moon", id: stop.target_id, taskId: stop.task_id, systemId, planetId, moonId: stop.target_id };
+}
+
 export function resumeTraffic(g: Galaxy, input: { target: StopKind; id?: string }): { lifted: StopView } {
-  const target = resolveTarget(g, input.target, input.id, false);
+  const target = orphanedMoonStop(g, input) ?? resolveTarget(g, input.target, input.id, false);
   let lifted: StopView | null = null;
   append(g.db, {
     kind: "traffic.resumed", ...scope(target), payload: { target_kind: target.kind, target_id: target.id },

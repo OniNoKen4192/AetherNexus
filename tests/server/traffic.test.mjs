@@ -176,3 +176,26 @@ test("cancelling a delivery lifts that moon's own stop and leaves a planet stop 
   assert.deepEqual(liftMoonStop(without.g, without.moonId, "delivery_cancelled"), []);
   finish(without);
 });
+
+test("a moon stop written after its delivery was cancelled can still be lifted", async () => {
+  // The race: another process cancels the delivery between `traffic stop` finding the moon and writing the stop.
+  for (const liftBy of ["task", "moon"]) {
+    const w = await worldWithMoon("happy", pin);
+    await sendDelivery(w.g, { taskId: "T1" });
+    await sendCustoms(w.g, { taskId: "T1", reviewScript: "review-reject" });
+    cancelDelivery(w.g, { taskId: "T1" });
+    assert.equal(w.g.db.get("moons.byTask", { task_id: "T1" }), undefined, "the moon no longer answers to its task id");
+    append(w.g.db, {
+      kind: "traffic.stopped", system_id: w.systemId, planet_id: w.planetId, moon_id: w.moonId, task_id: "T1",
+      payload: { target_kind: "moon", target_id: w.moonId, task_id: "T1", note: "" },
+    });
+    assert.equal(standingStops(w.g).length, 1);
+    const { lifted } = resumeTraffic(w.g, { target: "moon", id: liftBy === "task" ? "T1" : w.moonId });
+    assert.equal(lifted.target_id, w.moonId);
+    assert.deepEqual(standingStops(w.g), []);
+    const resumed = w.g.db.all("events.all").map(rowToEvent).findLast((event) => event.kind === "traffic.resumed");
+    assert.equal(resumed.moon_id, w.moonId); assert.equal(resumed.planet_id, w.planetId); assert.equal(resumed.system_id, w.systemId);
+    assert.throws(() => resumeTraffic(w.g, { target: "moon", id: "T1" }), Refusal);
+    finish(w);
+  }
+});
