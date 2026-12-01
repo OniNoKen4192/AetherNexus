@@ -148,3 +148,22 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+All three: **Original sha256** 6b0fb6efa632af7b120e34be82e062799661039c272e161a75b8ae9f94144bf6; **Verdict ref** FIX (round 1) then APPROVE, V1-GROUND-STOP.08B, lanes-reviewer; 2026-11-30, accepted deviation. The fix round is `V1-GROUND-STOP.08B-FIX1.md`.
+
+### A1
+- **Deviation**: `asPlanetState` does not call `asStop` from `web/src/traffic.ts`; it carries its own copy of the same reader as a closure.
+- **Reason accepted**: `tests/http/page-planets.test.mjs` compiles `planets.ts` with `types.ts` only, and a value import of `./traffic` fails there with ERR_MODULE_NOT_FOUND (reviewer reproduced it). That harness is outside Touch. The two copies are statement-for-statement the same.
+- **Affected paths**: `web/src/planets.ts`, `web/src/traffic.ts`. **Acceptance criteria**: added — the named test "asPlanetState reads a stop exactly as asStop does" proves the two readers agree. Collapse to one reader if the planets harness ever compiles `traffic.ts`.
+
+### A2
+- **Deviation**: the type import on line 1 of `web/src/planets.ts` gains `Stop`, outside `asPlanetState`.
+- **Reason accepted**: type-only and erased on compile; needed to type the stop reader of A1.
+- **Affected paths**: `web/src/planets.ts`. **Acceptance criteria**: unchanged.
+
+### A3
+- **Deviation**: three choices the spec left open. (a) `stopMarker` returns `ground stop on the moon` for a moon stop seen from another place. (b) `stopBanner` names a moon stop with `task_id: null` by its `target_id`. (c) `stopBanner` omits the dash only for the empty note `""`.
+- **Reason accepted**: (a) keeps the function total, and the server never sends that pairing. (b) matches the server's `stopMessage` and never prints "null". (c) the server collapses whitespace and trims every note before storing it.
+- **Affected paths**: `web/src/traffic.ts`. **Acceptance criteria**: added — (a) and (b) are pinned by the tests "the marker reads the same from a planet and from a moon" and "a moon stop without a task id is named by its moon id". (c) unchanged.
