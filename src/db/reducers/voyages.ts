@@ -55,6 +55,7 @@ export const voyageReducers: Record<string, Reducer> = {
   },
   "voyage.out_of_fuel": set("voyage.out_of_fuel"),
   "voyage.turned_back": set("voyage.turned_back"),
+  "voyage.recalled": set("voyage.recalled"),
   "voyage.superseded": set("voyage.superseded"),
   "voyage.quarantined": set("voyage.quarantined"),
   "voyage.adrift": (db, ev) => {

@@ -3,6 +3,7 @@ import type { FuelWait, RefuelOffer } from "./types";
 export function statusText(status: string): string {
   if (status === "awaiting_pickup") return "cargo awaiting pickup";
   if (status === "out_of_fuel") return "out of fuel";
+  if (status === "recalled") return "recalled";
   return status;
 }
 

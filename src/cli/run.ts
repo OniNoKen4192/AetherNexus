@@ -17,6 +17,7 @@ import { replyMoon, cancelDelivery, retireShip, parkStaleMoon, recoverStrandedSh
 import { answerDecision } from "../server/commands/decision.js";
 import { setAutomationLevel } from "../server/commands/config.js";
 import { status, events, fleet } from "../server/commands/query.js";
+import { resumeTraffic, stopCovering, stopMessage, stopTraffic, type StopKind, type StopView } from "../server/commands/traffic.js";
 import { rebuild } from "../db/rebuild.js";
 import { STATEMENTS, type StatementName } from "../db/statements.js";
 import { parseSpec } from "../validate/spec.js";
@@ -48,6 +49,8 @@ const USAGE = `usage: nexus [--json] <command>
   cargo dock <task-id>
   transfer send <planet-id>                carry the planet's cargo to Fleet HQ
   supplies send <planet-id>                carry what the planet depends on from Fleet HQ to it
+  traffic stop <id> [--note <text>] | --all [--note <text>]
+  traffic resume <id> | --all
   status [<system-id>]
   events [--follow] [--since <id>] [--moon <id>]
   fleet [retire <ship-id> --reason <r>]
@@ -113,7 +116,7 @@ function parse(argv: string[]) {
     return parseArgs({
       args: argv, allowPositionals: true, strict: true,
       options: {
-        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" },
+        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, moon: { type: "string" }, planet: { type: "string" },
         provider: { type: "string" }, note: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
@@ -151,7 +154,7 @@ async function run(argv: string[]): Promise<void> {
     out(r, () => `initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`);
     return;
   }
-  if (!["system", "planet", "moon", "delivery", "customs", "verdict", "cargo", "transfer", "supplies", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
+  if (!["system", "planet", "moon", "delivery", "customs", "verdict", "cargo", "transfer", "supplies", "traffic", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
 
   const g = openGalaxy(process.cwd(), process.env["NEXUS_FAKE_SCRIPTS"] ? { scriptsDir: process.env["NEXUS_FAKE_SCRIPTS"] } : {});
   try {
@@ -164,6 +167,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
   const onEvent = o.quiet ? undefined : streamEvent;
   const deliveryIn = (taskId: string) => ({ taskId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(o.refuel ? { refuel: true } : {}), ...(onEvent ? { onEvent } : {}) });
   const customsIn = (taskId: string) => ({ taskId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) });
+  const stopLines = (stops: StopView[]) => stops.map((stop) => stopMessage(g, stop));
 
   if (c0 === "serve") {
     let port: number | undefined;
@@ -187,7 +191,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
   // Single-word commands take their argument from the second positional.
   if (c0 === "status") {
     const r = status(g, c1);
-    return out(r, () => [statusTable(r, (id) => String(g.db.get("ships.byId", { id })?.["name"] ?? id)), ...r.systems.flatMap((system) => {
+    return out(r, () => [...stopLines(r.stops), statusTable(r, (id) => String(g.db.get("ships.byId", { id })?.["name"] ?? id)), ...r.systems.flatMap((system) => {
       const shown = showSystem(g, String(system["id"]));
       return ["", String(system["id"]), ...waterfallLines(shown)];
     })].join("\n"));
@@ -239,7 +243,8 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     }
     case "system show": {
       const r = showSystem(g, need(rest[0], "<system-id>"));
-      return out(r, () => [`${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines(r)].join("\n"));
+      const stops = status(g, String(r.system["id"])).stops;
+      return out(r, () => [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines(r)].join("\n"));
     }
     case "planet assign": {
       const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: o.mission ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.planet ? { planetName: o.planet } : {}) });
@@ -253,12 +258,14 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       const taskId = need(rest[0], "<task-id>");
       const r = await interruptible((signal) => sendDelivery(g, { ...deliveryIn(taskId), signal }));
       if (r.interrupted && interruptedPark(g, taskId)) return interruptedExit();
+      if (g.db.get("voyages.byId", { id: r.value.voyageId })?.["status"] === "recalled") return recalledExit(g, taskId, "cargo awaits pickup", r.value, out);
       return out(r.value, () => `voyage ${r.value.voyageId}: moon ${r.value.moonStatus}`);
     }
     case "customs send": {
       const taskId = need(rest[0], "<task-id>");
       const r = await interruptible((signal) => sendCustoms(g, { ...customsIn(taskId), signal }));
       if (r.interrupted && interruptedPark(g, taskId)) return interruptedExit();
+      if (g.db.get("voyages.byId", { id: r.value.voyageId })?.["status"] === "recalled") return recalledExit(g, taskId, "the moon is audited again", r.value, out);
       return out(r.value, () => `voyage ${r.value.voyageId}: verdict ${r.value.verdict?.verdict ?? "none"}, moon ${r.value.moonStatus}`);
     }
     case "verdict record": {
@@ -284,6 +291,18 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       const planetId = rest[0];
       const r = sendSupplies(g, { planetId });
       return out(r, () => transferMessage(r, "supplies", String(g.db.get("planets.byId", { id: planetId })?.["name"] ?? planetId)));
+    }
+    case "traffic stop": {
+      const target = trafficTarget(g, rest[0], o.all === true, "stop");
+      const r = stopTraffic(g, { target: target.kind, ...(target.id !== undefined ? { id: target.id } : {}), ...(o.note !== undefined ? { note: o.note } : {}) });
+      return out(r, () => r.inFlight === 0 ? `ground stop issued on ${stopTarget(g, r.stop)} — no ship in flight`
+        : r.inFlight === 1 ? `ground stop issued on ${stopTarget(g, r.stop)} — 1 ship in flight is being recalled`
+        : `ground stop issued on ${stopTarget(g, r.stop)} — ${r.inFlight} ships in flight are being recalled`);
+    }
+    case "traffic resume": {
+      const target = trafficTarget(g, rest[0], o.all === true, "lift a stop on");
+      const r = resumeTraffic(g, { target: target.kind, ...(target.id !== undefined ? { id: target.id } : {}) });
+      return out(r, () => `ground stop on ${stopTarget(g, r.lifted)} lifted`);
     }
     case "moon reply": {
       const r = replyMoon(g, { taskId: need(rest[0], "<task-id>"), note: need(o.note, "--note") });
@@ -341,6 +360,27 @@ async function interruptible<T>(fn: (signal: AbortSignal) => Promise<T>): Promis
 }
 const interruptedPark = (g: Galaxy, taskId: string): boolean => g.db.get<{ park_reason: string | null }>("moons.byTask", { task_id: taskId })?.park_reason === "interrupted";
 function interruptedExit(): void { console.error("interrupted — voyage parked"); process.exitCode = 2; }
+
+function stopTarget(g: Galaxy, stop: StopView): string {
+  return stopMessage(g, stop).slice("ground stop on ".length).split(" since ", 1)[0]!;
+}
+
+function trafficTarget(g: Galaxy, id: string | undefined, all: boolean, action: "stop" | "lift a stop on"): { kind: StopKind; id?: string } {
+  if (all && id !== undefined) throw new Refusal(`give either an id or --all, not both (got '${id}' and --all)`);
+  if (all) return { kind: "galaxy" };
+  const value = need(id, "<id> or --all");
+  if (g.db.get("systems.byId", { id: value })) return { kind: "system", id: value };
+  if (g.db.get("planets.byId", { id: value })) return { kind: "planet", id: value };
+  if (g.db.get("moons.byTask", { task_id: value })) return { kind: "moon", id: value };
+  throw new Refusal(`nothing called '${value}' to ${action}`);
+}
+
+function recalledExit(g: Galaxy, taskId: string, suffix: string, result: unknown, out: (r: unknown, h: () => string) => void): void {
+  const moon = g.db.get<{ id: string }>("moons.byTask", { task_id: taskId });
+  const stop = moon ? stopCovering(g, { moonId: moon.id }) : null;
+  out(result, () => stop ? `recalled: ${stopMessage(g, stop)} — ${suffix}` : `recalled — ${suffix}`);
+  process.exitCode = 2;
+}
 
 export async function main(argv: string[]): Promise<void> {
   try {

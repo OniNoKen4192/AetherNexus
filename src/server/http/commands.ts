@@ -10,6 +10,7 @@ import { cancelDelivery, parkStaleMoon, replyMoon, retireShip } from "../command
 import { recordVerdict, sendCustoms } from "../commands/customs.js";
 import { createSystem } from "../commands/system.js";
 import { sendSupplies, sendTransfer } from "../commands/transfer.js";
+import { resumeTraffic, stopTraffic } from "../commands/traffic.js";
 import { loadMoon } from "../dispatch.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
@@ -40,6 +41,14 @@ const COMMANDS: Record<string, Definition> = {
   "cargo.dock": { fields: { taskId: s() }, run: (g, _r, i) => dockCargo(g, i as Parameters<typeof dockCargo>[1]) },
   "transfer.send": { fields: { planetId: s() }, run: (g, _r, i) => sendTransfer(g, i as Parameters<typeof sendTransfer>[1]) },
   "supplies.send": { fields: { planetId: s() }, run: (g, _r, i) => sendSupplies(g, i as Parameters<typeof sendSupplies>[1]) },
+  "traffic.stop": { fields: { target: s(false, ["galaxy", "system", "planet", "moon"]), id: s(true), note: s(true) }, run: (g, _r, i) => {
+    if (i["target"] !== "galaxy" && i["id"] === undefined) throw new BadRequest("missing field 'id'");
+    return stopTraffic(g, { target: i["target"] as Parameters<typeof stopTraffic>[1]["target"], ...(i["target"] !== "galaxy" && i["id"] !== undefined ? { id: i["id"] as string } : {}), ...(i["note"] !== undefined ? { note: i["note"] as string } : {}) });
+  } },
+  "traffic.resume": { fields: { target: s(false, ["galaxy", "system", "planet", "moon"]), id: s(true) }, run: (g, _r, i) => {
+    if (i["target"] !== "galaxy" && i["id"] === undefined) throw new BadRequest("missing field 'id'");
+    return resumeTraffic(g, { target: i["target"] as Parameters<typeof resumeTraffic>[1]["target"], ...(i["target"] !== "galaxy" && i["id"] !== undefined ? { id: i["id"] as string } : {}) });
+  } },
   "voyage.cancel": { fields: { voyageId: s() }, run: (_g, runner, i) => { runner.cancel(i["voyageId"] as string); return { cancelled: true }; } },
   "moon.reply": { fields: { taskId: s(), note: s() }, run: (g, _r, i) => replyMoon(g, i as Parameters<typeof replyMoon>[1]) },
   "delivery.cancel": { fields: { taskId: s() }, run: (g, _r, i) => cancelDelivery(g, i as Parameters<typeof cancelDelivery>[1]) },

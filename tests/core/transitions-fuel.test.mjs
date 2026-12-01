@@ -7,7 +7,7 @@ const voyageStates = ["launched", "working", "holding", "cleared", "en_route", "
 
 test("fuel arrows accept every listed moon and voyage transition", () => {
   const moonArrows = {
-    "moon.awaiting_pickup": { implementing: "awaiting_pickup", audited: "awaiting_pickup" },
+    "moon.awaiting_pickup": { implementing: "awaiting_pickup", audited: "awaiting_pickup", gated: "awaiting_pickup" },
     "moon.review_abandoned": { reviewing: "audited" },
     "moon.gated": { awaiting_pickup: "gated" },
     "moon.adrift": { awaiting_pickup: "adrift" },
@@ -23,7 +23,7 @@ test("fuel arrows accept every listed moon and voyage transition", () => {
 
 test("fuel-related moon event keys refuse every source absent from their tables", () => {
   const moonArrows = {
-    "moon.awaiting_pickup": { implementing: "awaiting_pickup", audited: "awaiting_pickup" },
+    "moon.awaiting_pickup": { implementing: "awaiting_pickup", audited: "awaiting_pickup", gated: "awaiting_pickup" },
     "moon.review_abandoned": { reviewing: "audited" },
     "moon.gated": { emitted: "gated", gated: "gated", adrift: "gated", quarantined: "gated", audited: "gated", awaiting_pickup: "gated" },
     "moon.adrift": { implementing: "adrift", audited: "adrift", reviewing: "adrift", emitted: "adrift", gated: "adrift", adrift: "adrift", quarantined: "quarantined", awaiting_pickup: "adrift" },

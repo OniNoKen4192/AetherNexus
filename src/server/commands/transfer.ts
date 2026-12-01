@@ -9,6 +9,7 @@ import { pidAlive } from "../lock.js";
 import { pendingTreeDecision } from "./decision.js";
 import { planetActions, planetState, type PlanetAction, type PlanetState } from "./planets.js";
 import { conflictsInARow, ensureReconciliation, finishReconciliation, RECONCILE_CAP } from "./reconcile.js";
+import { refuseIfStopped } from "./traffic.js";
 
 /** Fleet HQ's own fleet and faction: its ships carry between a planet and Fleet HQ, fly no model and burn no fuel. */
 export const HQ_FLEET = "hq";
@@ -69,6 +70,10 @@ function whyNot(g: Galaxy, planet: PlanetRow, state: PlanetState, action: Planet
 function carry(g: Galaxy, planetId: string, to: TransferDirection): TransferResult {
   const action: PlanetAction = to === "hq" ? "transfer" : "supply";
   planetState(g, planetId);   // refuses an unknown or a barren planet
+  // An open voyage may finish under a stop. Every other carry is refused before recovery can write anything.
+  const voyages = g.db.all<VoyageRow>("voyages.carryByPlanet", { planet_id: planetId });
+  const open = voyages.filter((v) => v.status === "launched" || v.status === "working").at(-1);
+  if (!open || open.direction !== to) refuseIfStopped(g, { planetId });
   // A conflict whose task was never written (the process died after the turn-back) gets its task first.
   finishReconciliation(g, planetId);
   const state = planetState(g, planetId);
@@ -82,15 +87,14 @@ function carry(g: Galaxy, planetId: string, to: TransferDirection): TransferResu
 
   // A voyage of this planet that is still open was left by a process that died between the launch and its last events
   // (the commands are synchronous, so a live one belongs to another process): it is finished here, not flown again.
-  const voyages = g.db.all<VoyageRow>("voyages.carryByPlanet", { planet_id: planetId });
-  const open = voyages.filter((v) => v.status === "launched" || v.status === "working").at(-1);
   if (open) {
     if (open.direction !== to) throw new Refusal(`a ${open.direction === "hq" ? "transfer" : "supply run"} for planet ${planet.name} is still out (${open.id})`);
     const launched = g.db.all("events.byVoyage", { voyage_id: open.id }).map(rowToEvent).find((e) => e.kind === "voyage.launched");
     const owner = Number(launched?.payload["owner_pid"]);
     if (owner !== process.pid && pidAlive(owner)) throw new Refusal(`a ${what} for planet ${planet.name} is under way in another process (${open.id})`);
-  } else if (!planetActions(g, planetId).includes(action)) {
-    throw new Refusal(whyNot(g, planet, state, action));
+  } else {
+    refuseIfStopped(g, { planetId });
+    if (!planetActions(g, planetId).includes(action)) throw new Refusal(whyNot(g, planet, state, action));
   }
 
   const targetDir = to === "hq" ? hqWorktree(g, system.id) : path.resolve(g.repoRoot, planet.worktree);
@@ -120,6 +124,7 @@ function carry(g: Galaxy, planetId: string, to: TransferDirection): TransferResu
     if (g.db.all<VoyageRow>("voyages.carryByPlanet", { planet_id: planetId }).some((v) => v.status === "launched" || v.status === "working")) {
       throw new Refusal(`a ${what} for planet ${planet.name} is already under way`);
     }
+    refuseIfStopped(g, { planetId });
     if (!planetActions(g, planetId).includes(action)) throw new Refusal(whyNot(g, planet, planetState(g, planetId), action));
   };
 

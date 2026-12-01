@@ -5,15 +5,17 @@ import { appendAmendment, hashSpec } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { requireTreeAnswered } from "./decision.js";
+import { liftMoonStop, stopCovering } from "./traffic.js";
 import { loadMoon, moonScope, parkVoyage, recordTreeWrite, type MoonRow } from "../dispatch.js";
 
 type VoyageRow = { id: string; ship_id: string; status: string };
 type DecisionRow = { id: number };
-const SUPERSEDABLE = new Set(["holding", "cleared", "en_route", "adrift", "quarantined", "out_of_fuel"]);
+const SUPERSEDABLE = new Set(["holding", "cleared", "en_route", "adrift", "quarantined", "out_of_fuel", "recalled"]);
 
 /**
- * Supersede every parked or out-of-fuel voyage of the moon and free the ships they still hold. A voyage that ended out of
- * fuel gave its ship back at the wall, and that ship may be flying for another moon by now: it is never released here.
+ * Supersede every parked, out-of-fuel or recalled voyage of the moon and free the ships they still hold. A voyage that ended
+ * out of fuel gave its ship back at the wall, and a recalled one at the recall; that ship may be flying for another moon by
+ * now: it is never released here.
  * A moon parked with no voyage (carry-over park) has nothing to do.
  */
 export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop"): void {
@@ -24,7 +26,7 @@ export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | 
     // one transaction: a superseded voyage never keeps its ship
     appendAll(g.db, () => {
       const ship = g.db.get<{ status: string }>("ships.byId", { id: v.ship_id });
-      const free = v.status !== "out_of_fuel" && ship && ship.status !== "idle" && ship.status !== "retired";
+      const free = v.status !== "out_of_fuel" && v.status !== "recalled" && ship && ship.status !== "idle" && ship.status !== "retired";
       return [{ kind: "voyage.superseded", ...vscope, payload: {} }, ...(free ? [{ kind: "ship.released", ...vscope, payload: { voyage_id: v.id, outcome } }] : [])];
     });
   }
@@ -90,7 +92,7 @@ export function cancelDelivery(g: Galaxy, input: { taskId: string }): { moonId: 
   releaseMoonVoyages(g, moon, "drop");
   resolveDecisions(g, moon, "drop", "");
   append(g.db, { kind: "moon.dropped", ...scope, payload: {} });
-  append(g.db, { kind: "moon.cleared", ...scope, payload: {} });
+  appendAll(g.db, () => [{ kind: "moon.cleared", ...scope, payload: {} }, ...liftMoonStop(g, moon.id, "delivery_cancelled")]);
   return { moonId: moon.id };
 }
 
@@ -110,6 +112,33 @@ export function parkStaleMoon(g: Galaxy, input: { taskId: string; reason: string
   const reason = `stale:${note}`;
   parkVoyage(g, { taskId: moon.task_id, voyageId: latest.id, shipId: latest.ship_id, reason, details: input.details ?? "parked by hand: the voyage's process is gone" });
   return { voyageId: latest.id, reason };
+}
+
+/**
+ * Under a ground stop, a voyage whose process died is ended the way the stop would have ended it had the process lived:
+ * recalled. Its ship is released and the moon knows what it waits for, in one transaction; no park, no decision. Without
+ * this the voyage would keep its flight slot until the lift, because nothing else is planned at a stopped place.
+ * The scheduler's; a person parks by hand instead (`parkStaleMoon`).
+ */
+export function recallStaleMoon(g: Galaxy, input: { taskId: string }): { voyageId: string } {
+  const scope = moonScope(g, loadMoon(g, input.taskId));
+  let voyageId = "";
+  appendAll(g.db, () => {
+    const moon = loadMoon(g, input.taskId);
+    const stop = stopCovering(g, { moonId: moon.id });
+    if (!stop) throw new Refusal(`no ground stop covers moon ${moon.task_id}`);
+    if (moon.status !== "implementing" && moon.status !== "reviewing") throw new Refusal(`moon ${moon.task_id} is '${moon.status}' — only an implementing or reviewing moon has a voyage to recall`);
+    const latest = g.db.all<VoyageRow>("voyages.byAssignment", { assignment_id: moon.assignment_id }).at(-1);
+    if (!latest || (latest.status !== "launched" && latest.status !== "working")) throw new Refusal(`moon ${moon.task_id} has no voyage in flight`);
+    voyageId = latest.id;
+    const vscope = { ...scope, voyage_id: latest.id, ship_id: latest.ship_id };
+    return [
+      { kind: "voyage.recalled", ...vscope, payload: { stop: { target_kind: stop.target_kind, target_id: stop.target_id }, stale: true } },
+      { kind: "ship.released", ...vscope, payload: { voyage_id: latest.id, outcome: "recalled" } },
+      { kind: moon.status === "implementing" ? "moon.awaiting_pickup" : "moon.review_abandoned", ...scope, payload: {} },
+    ];
+  });
+  return { voyageId };
 }
 
 export function retireShip(g: Galaxy, input: { shipId: string; reason: string }): void {

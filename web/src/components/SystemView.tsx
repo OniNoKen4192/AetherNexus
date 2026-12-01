@@ -4,10 +4,12 @@ import { timeText } from "../gauge";
 import { asFuelWait, fuelWaitText, needsAttention, parkReasonText, refuelledText, statusText } from "../labels";
 import { asPlanetState, groupByStage, hqText, unstaged, voyagesOfMoon } from "../planets";
 import { asCargo, asVoyageShip, voyageSentence } from "../ships";
+import { asStop, stopMarker, trafficActionsOf } from "../traffic";
 import { NewSystem } from "./NewSystem";
 import { AssignStream, AssignSpec } from "./Assign";
 import { PlanetActions } from "./PlanetActions";
 import { CargoName } from "./CargoName";
+import { GroundStop } from "./GroundStop";
 
 const text = (value: unknown): string => typeof value === "string" ? value : "";
 const strings = (value: unknown): string[] => Array.isArray(value)
@@ -30,6 +32,7 @@ function MoonRows({ b, planet, failures }: { b: Bridge; planet: PlanetRow; failu
       const waitingOnPlanets = strings(moon["waiting_on_planets"]);
       const fuelWait = asFuelWait(moon["waiting_on_fuel"]);
       const parkReason = text(moon["park_reason"]);
+      const stopped = asStop(moon["stopped"]);
       const inFlight = voyagesOfMoon((b.snapshot?.voyages ?? []) as Row[], moon)
         .filter((voyage) => voyage["status"] === "launched" || voyage["status"] === "working");
       const refuelled = inFlight.map(refuelledText).filter((label): label is string => label !== null);
@@ -47,6 +50,8 @@ function MoonRows({ b, planet, failures }: { b: Bridge; planet: PlanetRow; failu
         {voyageShips.map((sentence, index) => <span className="voyage-ship" key={`${sentence}-${index}`}>{sentence}</span>)}
         {needsAttention(moon["park_reason"]) && <span className="badge attention-label">{parkReasonText(parkReason)}</span>}
         {latestFailure !== undefined && <span className="badge failure-badge" title={latestFailure.message}>failed</span>}
+        {stopped !== null && <span className="badge stop-label">{stopMarker(stopped, "moon", moonId)}</span>}
+        <GroundStop b={b} target="moon" id={taskId} actions={trafficActionsOf(moon)} />
       </div>;
     })}
   </div>;
@@ -69,7 +74,8 @@ function Planet({ b, planet, systemId, failures, staged }: { b: Bridge; planet: 
   const planetName = text(planet["name"]);
   const state = staged ? asPlanetState(planet.state) : null;
   const blocked = planet.stage === null && typeof planet.blocked === "string" ? planet.blocked : null;
-  const stateClass = state?.adrift ? " attention-label" : state?.reconciling ? " waiting-label" : "";
+  const planetId = text(planet["id"]);
+  const stateClass = state?.stopped ? " stop-label" : state?.adrift ? " attention-label" : state?.reconciling ? " waiting-label" : "";
   const cargo = planet.cargo_lore;
   const transfers = (b.snapshot?.voyages ?? []).filter((voyage) => voyage["role"] === "carry" && voyage["planet_id"] === planet["id"] && voyage.cargo_lore?.length);
   return <div className="system-planet">
@@ -77,8 +83,10 @@ function Planet({ b, planet, systemId, failures, staged }: { b: Bridge; planet: 
       <h3>{planetName}{planet["body_status"] === "barren" && <span className="system-barren">barren</span>}</h3>
       {state !== null && <>
         <span className="planet-stream">{text(planet["stream_id"])}</span>
-        <span className={`planet-state${stateClass}`}>{blocked ?? state.line}</span>
+        {/* Under a stop the line says where the stop sits; the server's own line is the plain "ground stop". */}
+        <span className={`planet-state${stateClass}`}>{state.stopped ? stopMarker(state.stopped, "planet", planetId) : blocked ?? state.line}</span>
         <PlanetActions b={b} planet={planet} />
+        <GroundStop b={b} target="planet" id={planetId} actions={trafficActionsOf(planet)} />
       </>}
     </div>
     {cargo?.outgoing && <div className="voyage-ship">Produces <CargoName cargo={cargo.outgoing} /></div>}
@@ -108,7 +116,12 @@ export function SystemView({ b }: { b: Bridge }) {
       {selected && (() => {
         const systemId = text(selected["id"]);
         const headquarters = hqText(selected.hq);
+        const stopped = asStop(selected.stopped);
         return <div className="system-planets">
+          <div className="system-traffic">
+            {stopped !== null && <span className="badge stop-label">{stopMarker(stopped, "system", systemId)}</span>}
+            <GroundStop b={b} target="system" id={systemId} actions={trafficActionsOf(selected)} />
+          </div>
           {headquarters !== null && <div className="system-hq">{headquarters}</div>}
           {groupByStage(selected.planets).map((group) => <div className="system-stage" key={group.label}>
             <h3>{group.label}</h3>

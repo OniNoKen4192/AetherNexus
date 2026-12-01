@@ -1,6 +1,7 @@
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { pendingTreeDecision } from "./decision.js";
+import { stopCovering, type StopView } from "./traffic.js";
 
 export type PlanetAction = "transfer" | "supply";
 export type PlanetWait = { stream: string; reason: "unknown_stream" | "nothing_delivered" | "work_outstanding" | "cargo_waiting" };
@@ -11,6 +12,7 @@ export type PlanetState = {
   waitingOn: PlanetWait[]; supplyDue: boolean;
   reconciling: { taskId: string; files: number } | null;
   adrift: { voyageId: string; reason: string; to: "hq" | "planet" } | null;
+  stopped: StopView | null;
   line: string;
 };
 
@@ -77,8 +79,10 @@ export function planetState(g: Galaxy, planetId: string): PlanetState {
       ? (raw as { reason: string }).reason : "unknown";
     adrift = { voyageId: newest.id, reason, to: newest.direction };
   }
+  const stopped = stopCovering(g, { systemId: planet.system_id, planetId });
   let line: string;
-  if (adrift) line = `transfer adrift: ${adrift.reason}`;
+  if (stopped) line = "ground stop";
+  else if (adrift) line = `transfer adrift: ${adrift.reason}`;
   else if (reconciling) line = `reconciling with Fleet HQ (task ${reconciling.taskId}, ${reconciling.files} ${reconciling.files === 1 ? "file" : "files"})`;
   else if (dependency.waitingOn[0]) { const first = dependency.waitingOn[0]; line = `waiting on stream ${first.stream}${first.reason === "nothing_delivered" ? " (it has delivered nothing)" : ""}`; }
   else if (supplyDue) line = "waiting for supplies from Fleet HQ";
@@ -87,11 +91,12 @@ export function planetState(g: Galaxy, planetId: string): PlanetState {
   else if (planet.delivered_event_id !== null) line = "delivered to Fleet HQ";
   else line = "no moons assigned";
   return { planetId, streamId: planet.stream_id, moons: { assigned: moonRows.length, settled }, holdsCargo: cargoHeld, cargoUnits,
-    cargoReady, delivered: planet.delivered_event_id !== null, waitingOn: dependency.waitingOn, supplyDue, reconciling, adrift, line };
+    cargoReady, delivered: planet.delivered_event_id !== null, waitingOn: dependency.waitingOn, supplyDue, reconciling, adrift, stopped, line };
 }
 
 export function planetActions(g: Galaxy, planetId: string): PlanetAction[] {
   const state = planetState(g, planetId); const moons = assignedMoons(g, planetId);
+  if (state.stopped) return [];
   if (moons.some((moon) => pendingTreeDecision(g, moon.task_id!))) return [];
   if (state.adrift) return [state.adrift.to === "hq" ? "transfer" : "supply"];
   if (state.reconciling) return [];

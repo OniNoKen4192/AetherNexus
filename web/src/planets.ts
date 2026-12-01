@@ -1,4 +1,4 @@
-import type { PlanetAction, PlanetRow, PlanetState, Row } from "./types";
+import type { PlanetAction, PlanetRow, PlanetState, Row, Stop } from "./types";
 
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -6,6 +6,15 @@ const string = (value: unknown): string => typeof value === "string" ? value : "
 const number = (value: unknown): number => typeof value === "number" && Number.isFinite(value) ? value : 0;
 
 export function asPlanetState(value: unknown): PlanetState | null {
+  const asStop = (candidate: unknown): Stop | null => {
+    const stop = record(candidate);
+    if (stop === null) return null;
+    const kind = stop["target_kind"];
+    if (kind !== "galaxy" && kind !== "system" && kind !== "planet" && kind !== "moon") return null;
+    if (typeof stop["target_id"] !== "string" || typeof stop["note"] !== "string" || typeof stop["since"] !== "string") return null;
+    if (stop["task_id"] !== undefined && stop["task_id"] !== null && typeof stop["task_id"] !== "string") return null;
+    return { target_kind: kind, target_id: stop["target_id"], task_id: typeof stop["task_id"] === "string" ? stop["task_id"] : null, note: stop["note"], since: stop["since"] };
+  };
   const state = record(value);
   if (state === null || typeof state["line"] !== "string") return null;
   const moons = record(state["moons"]);
@@ -35,6 +44,7 @@ export function asPlanetState(value: unknown): PlanetState | null {
     adrift: adrift !== null && typeof adrift["voyageId"] === "string" && typeof adrift["reason"] === "string" && (adrift["to"] === "hq" || adrift["to"] === "planet")
       ? { voyageId: adrift["voyageId"], reason: adrift["reason"], to: adrift["to"] }
       : null,
+    stopped: asStop(state["stopped"]),
     line: state["line"],
   };
 }

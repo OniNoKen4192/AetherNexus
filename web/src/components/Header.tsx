@@ -1,12 +1,17 @@
 import { useState } from "preact/hooks";
 import type { Bridge } from "../store";
+import { timeText } from "../gauge";
+import { asStop, stopBanner, trafficActionsOf } from "../traffic";
+import type { Stop } from "../types";
 import { useCommand } from "./ActionBar";
+import { GroundStop } from "./GroundStop";
 
 export function Header({ b }: { b: Bridge }) {
   const snapshot = b.snapshot;
   const command = useCommand(b);
   const [pending, setPending] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const stops = (snapshot?.stops ?? []).map(asStop).filter((stop): stop is Stop => stop !== null);
   const readyToSend = snapshot !== null && typeof snapshot.ready_to_send === "number" ? snapshot.ready_to_send : 0;
 
   const changeRung = async (level: string) => {
@@ -61,6 +66,7 @@ export function Header({ b }: { b: Bridge }) {
             <span>
               in flight {snapshot.limits.in_flight}/{snapshot.limits.max_concurrent_ships}
             </span>
+            <GroundStop b={b} target="galaxy" id={null} actions={trafficActionsOf(snapshot as unknown as Record<string, unknown>).filter((action) => action === "stop_traffic")} />
             {confirming && (
               <span className="rung-confirmation">
                 <span>
@@ -76,6 +82,11 @@ export function Header({ b }: { b: Bridge }) {
             )}
           </div>
           {command.error !== null && <div className="msg-error">{command.error}</div>}
+          {/* One line per standing stop, each with its own Lift. A moon is lifted by its task id. */}
+          {stops.map((stop) => <div className="stop-banner" key={`${stop.target_kind}:${stop.target_id}`}>
+            <span>{stopBanner(stop, (iso) => timeText(iso, Date.now()))}</span>
+            <GroundStop b={b} target={stop.target_kind} id={stop.target_kind === "galaxy" ? null : stop.target_kind === "moon" ? stop.task_id : stop.target_id} actions={["resume_traffic"]} />
+          </div>)}
         </>
       )}
     </header>

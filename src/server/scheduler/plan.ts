@@ -4,6 +4,7 @@ import { dependencyState } from "../commands/deps.js";
 import { planetActions, planetState, type PlanetAction } from "../commands/planets.js";
 import { availableActions } from "../commands/query.js";
 import { parseReconciles } from "../commands/reconcile.js";
+import { stopCovering } from "../commands/traffic.js";
 import { loadMoon } from "../dispatch.js";
 import type { Galaxy } from "../galaxy.js";
 import { chooseProvider, type Capacity } from "../limiter/limiter.js";
@@ -19,7 +20,7 @@ export function effectiveRung(level: string): Rung {
 }
 
 export type PlannedAction = {
-  action: "dock" | "park_stale" | "record_verdict" | "inspect" | "send" | "transfer" | "supply";
+  action: "dock" | "park_stale" | "recall_stale" | "record_verdict" | "inspect" | "send" | "transfer" | "supply";
   taskId: string;
   /** true when this would be the first delivery sent to the moon under its current assignment */
   first: boolean;
@@ -48,7 +49,7 @@ type Candidate = PlannedAction & { assignmentId: number; tier: string | null };
 
 const group = (candidate: Candidate): number => {
   if (candidate.action === "dock") return 0;
-  if (candidate.action === "park_stale") return 1;
+  if (candidate.action === "park_stale" || candidate.action === "recall_stale") return 1;
   if (candidate.action === "record_verdict" || candidate.action === "inspect") return 2;
   return candidate.first ? 4 : 3;
 };
@@ -60,9 +61,10 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   const planetPlanned: PlannedAction[] = [];
   const candidates: Candidate[] = [];
   for (const system of g.db.all("systems.all")) {
-    for (const planet of g.db.all("planets.bySystem", { system_id: system["id"] })) {
+    const systemId = String(system["id"]);
+    for (const planet of g.db.all("planets.bySystem", { system_id: systemId })) {
       const planetId = typeof planet["id"] === "string" ? planet["id"] : undefined;
-      if (planetId && planet["body_status"] !== "barren" && typeof planet["stream_id"] === "string") {
+      if (planetId && !stopCovering(g, { systemId, planetId }) && planet["body_status"] !== "barren" && typeof planet["stream_id"] === "string") {
         const state = planetState(g, planetId);
         if (!state.adrift) {
           const voyages = g.db.all("voyages.carryByPlanet", { planet_id: planetId });
@@ -78,6 +80,16 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
       }
       for (const row of g.db.all("moons.byPlanet", { planet_id: planet["id"] })) {
         if (typeof row["task_id"] !== "string" || ctx.busy?.has(row["task_id"])) continue;
+        if (stopCovering(g, { systemId, ...(planetId ? { planetId } : {}), ...(typeof row["id"] === "string" ? { moonId: row["id"] } : {}) })) {
+          // Nothing is planned at a stopped place, with one exception: a ship whose process died there is recalled like
+          // every other ship under the stop, so it does not keep a flight slot from the rest of the galaxy until the lift.
+          const stopped = loadMoon(g, row["task_id"]);
+          if ((stopped.status === "implementing" || stopped.status === "reviewing")
+            && availableActions(g, row["task_id"], { ownPid: ctx.ownPid, ...(ctx.tracks ? { tracks: ctx.tracks } : {}) }).includes("park_stale")) {
+            candidates.push({ action: "recall_stale", taskId: row["task_id"], first: false, assignmentId: stopped.assignment_id, tier: stopped.tier });
+          }
+          continue;
+        }
         const taskId = row["task_id"];
         const moon = loadMoon(g, taskId);
         const actions = availableActions(g, taskId, { ownPid: ctx.ownPid, ...(ctx.tracks ? { tracks: ctx.tracks } : {}) });

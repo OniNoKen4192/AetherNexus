@@ -78,5 +78,8 @@ export const STATEMENTS = {
   "decisions.byId": "SELECT * FROM decisions WHERE id = @id",
   "decisions.pending": "SELECT * FROM decisions WHERE status = 'pending' ORDER BY opened_ts, id",
   "decisions.resolve": "UPDATE decisions SET status = 'resolved', outcome = @outcome, human_note = @human_note, resolved_ts = @resolved_ts, last_event_id = @last_event_id WHERE id = @id",
+  "stops.insert": "INSERT INTO ground_stops(target_kind, target_id, task_id, note, since_ts, stop_event_id) VALUES (@target_kind, @target_id, @task_id, @note, @since_ts, @stop_event_id)",
+  "stops.standing": "SELECT * FROM ground_stops WHERE lifted_event_id IS NULL ORDER BY id",
+  "stops.lift": "UPDATE ground_stops SET lifted_event_id = @lifted_event_id WHERE target_kind = @target_kind AND target_id = @target_id AND lifted_event_id IS NULL",
 } as const satisfies Record<string, string>;
 export type StatementName = keyof typeof STATEMENTS;
