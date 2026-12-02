@@ -8,6 +8,7 @@ import { createClaudeAdapter } from "../../dist/providers/claude-sdk/index.js";
 import { buildCodexArgs, createCodexAdapter } from "../../dist/providers/codex-mcp/index.js";
 import { createFakeAdapter } from "../../dist/providers/fake/index.js";
 import { buildAdapters } from "../../dist/providers/index.js";
+import { makeRepo } from "../helpers.mjs";
 
 const scripts = path.join(process.cwd(), "tests", "fixtures", "scripts");
 const planJob = (extra = {}) => ({ voyageId: "v", role: "plan", specPath: "", specText: "", prompt: "SURVEY OF STREAM: b\n", round: 1, ...extra });
@@ -98,4 +99,45 @@ test("all adapters built from config list the plan role", () => {
     fake: { adapter: "fake" }, claude: { adapter: "claude-sdk", auth: "login" }, codex: { adapter: "codex-mcp" }, placeholder: { adapter: "future" },
   } };
   for (const adapter of Object.values(buildAdapters(config, { scriptsDir: scripts }))) assert.ok(adapter.roles.includes("plan"), adapter.id);
+});
+
+test("parseSurveyReport reads the literal CRLF reply", () => {
+  const raw = "…\r\nSURVEY: CONCERNS\r\n…";
+  assert.deepEqual(parseSurveyReport(raw), { status: "CONCERNS", raw });
+});
+
+test("fake plan prefers the stream script over a default survey script in the same folder", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "survey-precedence-"));
+  try {
+    writeScript(dir, "survey", { name: "survey", role: "plan", steps: [{ done: { survey: "SURVEY: CHARTED\ndefault choice" } }] });
+    writeScript(dir, "survey-b", { name: "survey-b", role: "plan", steps: [{ done: { survey: "SURVEY: CONCERNS\nstream choice" } }] });
+    const stream = await collect(createFakeAdapter(dir).dispatch(planJob(), ctx()));
+    assert.equal(stream.at(-1).data.report.raw, "SURVEY: CONCERNS\nstream choice");
+    const fallback = await collect(createFakeAdapter(dir).dispatch(planJob({ prompt: "SURVEY OF STREAM: c\n" }), ctx()));
+    assert.equal(fallback.at(-1).data.report.raw, "SURVEY: CHARTED\ndefault choice");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("Codex plan emits no file_changed in a repository with uncommitted files", async () => {
+  const repo = makeRepo();
+  const sessionsRoot = fs.mkdtempSync(path.join(os.tmpdir(), "codex-sessions-"));
+  const replies = ["VERDICT: APPROVE\nok", "SURVEY: CONCERNS\ncheck this"];
+  const client = {
+    async connect() {},
+    async listTools() { return { tools: [{ name: "codex", inputSchema: { properties: { prompt: {}, cwd: {}, sandbox: {}, "approval-policy": {} } } }] }; },
+    async callTool() { return { content: [{ type: "text", text: replies.shift() }] }; },
+    async close() {},
+  };
+  try {
+    repo.write("uncommitted.txt", "dirty\n");
+    const adapter = createCodexAdapter("codex", { adapter: "codex-mcp" }, { makeClient: async () => client, sessionsRoot });
+    const reviewEvents = await collect(adapter.dispatch({ ...planJob(), role: "review" }, ctx(repo.dir)));
+    assert.ok(reviewEvents.some((event) => event.kind === "file_changed" && event.data.path === "uncommitted.txt"));
+    const planEvents = await collect(adapter.dispatch(planJob(), ctx(repo.dir)));
+    assert.equal(planEvents.some((event) => event.kind === "file_changed"), false);
+    assert.equal(planEvents.find((event) => event.kind === "done").data.report.status, "CONCERNS");
+  } finally {
+    repo.cleanup();
+    fs.rmSync(sessionsRoot, { recursive: true, force: true });
+  }
 });
