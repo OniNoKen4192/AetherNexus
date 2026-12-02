@@ -1,9 +1,10 @@
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { pendingTreeDecision } from "./decision.js";
+import { pendingPlanetTree, surveyView, type SurveyView } from "./survey-state.js";
 import { stopCovering, type StopView } from "./traffic.js";
 
-export type PlanetAction = "transfer" | "supply";
+export type PlanetAction = "transfer" | "supply" | "survey";
 export type PlanetWait = { stream: string; reason: "unknown_stream" | "nothing_delivered" | "work_outstanding" | "cargo_waiting" };
 export type PlanetState = {
   planetId: string; streamId: string;
@@ -14,11 +15,15 @@ export type PlanetState = {
   adrift: { voyageId: string; reason: string; to: "hq" | "planet" } | null;
   stopped: StopView | null;
   line: string;
+  survey: SurveyView;
+  tasksFrom: "survey" | "hand";
+  territory: string[];
 };
 
 type PlanetRow = {
   id: string; system_id: string; name: string; body_status: string; stream_id: string | null;
   depends_on: string | null; cargo_event_id: number | null; delivered_event_id: number | null; supplied_event_id: number | null;
+  tasks_from: "survey" | "hand" | null; territory: string | null;
 };
 type MoonRow = { task_id: string | null; status: string | null; reconciles: string | null };
 type VoyageRow = { id: string; status: string; direction: "hq" | "planet" | null; report: string | null };
@@ -80,27 +85,40 @@ export function planetState(g: Galaxy, planetId: string): PlanetState {
     adrift = { voyageId: newest.id, reason, to: newest.direction };
   }
   const stopped = stopCovering(g, { systemId: planet.system_id, planetId });
+  const survey = surveyView(g, planetId); const tasksFrom = planet.tasks_from ?? "hand"; const territory = stringArray(planet.territory);
+  const planetTree = pendingPlanetTree(g, planetId);
   let line: string;
   if (stopped) line = "ground stop";
   else if (adrift) line = `transfer adrift: ${adrift.reason}`;
   else if (reconciling) line = `reconciling with Fleet HQ (task ${reconciling.taskId}, ${reconciling.files} ${reconciling.files === 1 ? "file" : "files"})`;
   else if (dependency.waitingOn[0]) { const first = dependency.waitingOn[0]; line = `waiting on stream ${first.stream}${first.reason === "nothing_delivered" ? " (it has delivered nothing)" : ""}`; }
   else if (supplyDue) line = "waiting for supplies from Fleet HQ";
+  else if (survey.status === "adrift") line = `survey adrift: ${survey.reason ?? "unknown"}`;
+  else if (survey.status === "rejected" && survey.kind === "concerns") line = `survey raised concerns: ${survey.findings[0] ?? ""}`;
+  else if (survey.status === "rejected") line = survey.findings[0] ? `survey rejected: ${survey.findings[0]}` : "survey rejected";
+  else if (survey.status === "in_flight") line = `survey in flight (${survey.ship ?? "unknown"})`;
+  else if (survey.unrecorded && planetTree) line = "survey returned: answer the main-tree question first";
+  else if (tasksFrom === "survey" && moonRows.length === 0 && survey.status === "none" && territory.length > 0) line = "ready for survey";
   else if (cargoReady) line = "cargo ready for transfer";
   else if (moonRows.length > settled) line = `${settled} of ${moonRows.length} moons settled`;
   else if (planet.delivered_event_id !== null) line = "delivered to Fleet HQ";
   else line = "no moons assigned";
   return { planetId, streamId: planet.stream_id, moons: { assigned: moonRows.length, settled }, holdsCargo: cargoHeld, cargoUnits,
-    cargoReady, delivered: planet.delivered_event_id !== null, waitingOn: dependency.waitingOn, supplyDue, reconciling, adrift, stopped, line };
+    cargoReady, delivered: planet.delivered_event_id !== null, waitingOn: dependency.waitingOn, supplyDue, reconciling, adrift, stopped, line,
+    survey, tasksFrom, territory };
 }
 
 export function planetActions(g: Galaxy, planetId: string): PlanetAction[] {
   const state = planetState(g, planetId); const moons = assignedMoons(g, planetId);
   if (state.stopped) return [];
+  if (pendingPlanetTree(g, planetId)) return [];
   if (moons.some((moon) => pendingTreeDecision(g, moon.task_id!))) return [];
   if (state.adrift) return [state.adrift.to === "hq" ? "transfer" : "supply"];
   if (state.reconciling) return [];
-  return [...(state.cargoReady ? ["transfer" as const] : []), ...(state.supplyDue ? ["supply" as const] : [])];
+  const maySurvey = state.territory.length > 0 && state.moons.assigned === 0
+    && (state.survey.status === "none" || state.survey.status === "rejected" || state.survey.status === "adrift")
+    && state.waitingOn.length === 0 && !state.supplyDue;
+  return [...(state.cargoReady ? ["transfer" as const] : []), ...(state.supplyDue ? ["supply" as const] : []), ...(maySurvey ? ["survey" as const] : [])];
 }
 
 type StageResult = { stage: number | null; blocked: string | null };
