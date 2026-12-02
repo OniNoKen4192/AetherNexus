@@ -52,7 +52,7 @@ test("an audited moon with a pending question refuses all four, and drop refuses
   assert.throws(() => dockCargo(w.g, { taskId: "T1" }), re);
   await assert.rejects(sendDelivery(w.g, { taskId: "T1" }), re);
   assert.throws(() => replyMoon(w.g, { taskId: "T1", note: "n" }), re);
-  assert.throws(() => cancelDelivery(w.g, { taskId: "T1" }), /only an adrift or quarantined moon/);
+  assert.throws(() => cancelDelivery(w.g, { taskId: "T1" }), /a delivery can be cancelled before the first one is sent/);
   settle(w);
 });
 

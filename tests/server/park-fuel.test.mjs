@@ -128,7 +128,8 @@ test("25. actions under a main-tree question are answer and drop", async () => {
 test("26. refusal wording says cargo awaits pickup and adrift means a reply is needed", async () => {
   const emitted = await worldWithMoon("happy", (c) => config(c));
   try {
-    assert.throws(() => cancelDelivery(emitted.g, { taskId: "T1" }), /only an adrift or quarantined moon, or one whose cargo awaits pickup, can be dropped$/);
+    await sendDelivery(emitted.g, { taskId: "T1" });
+    assert.throws(() => cancelDelivery(emitted.g, { taskId: "T1" }), /a delivery can be cancelled before the first one is sent, or while the moon is adrift, quarantined or its cargo awaits pickup$/);
   } finally { emitted.cleanup(); }
   const awaiting = await worldWithMoon("wall", (c) => config(c));
   try {
