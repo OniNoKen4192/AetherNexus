@@ -26,10 +26,11 @@ test("003 keeps every ship, voyage and verdict of a schema-2 database", async ()
   const before = rawDump(w.g.db.raw);
   for (const t of ["moons", "voyages", "verdicts", "ships", "planets", "systems"]) assert.ok(before[t].length > 0, `${t} has rows`);
   assert.ok(before.ships.some((s) => s.voyage_count > 0), "a ship has flown");
-  const events = w.g.db.raw.prepare("SELECT * FROM events ORDER BY id").all();
-  const expected = { ...before, ships: before.ships.map(asLegacy), voyages: before.voyages.map((v) => ({ ...v, cargo: null })) };
+  const expected = { ...before, ships: before.ships.map(asLegacy), voyages: before.voyages.map((v) => ({ ...v, cargo: null })), planets: before.planets.map((p) => ({ ...p, tasks_from: null })) };
 
-  const db = openDb(oldSchemaFile(2, (raw) => copyRowsDown(w.g.db.raw, raw)));
+  const file = oldSchemaFile(2, (raw) => copyRowsDown(w.g.db.raw, raw));
+  const old = new DatabaseSync(file); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); old.close();
+  const db = openDb(file);
   assert.equal(schemaVersion(db.raw), "6");   // 004 and 005 run after it and change none of these rows
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1));
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
