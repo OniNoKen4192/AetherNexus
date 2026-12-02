@@ -8,12 +8,13 @@ import { normalizePath } from "../../validate/match.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { dependencyCycle } from "./planets.js";
+import { territoryOverlap, trackedAtHq } from "./territory.js";
 
 type SystemRow = { id: string; seed: number; theme: string; integration_branch: string };
-type PlanetRow = { id: string; system_id: string; name: string; orbit_index: number; body_status: string };
+type PlanetRow = { id: string; system_id: string; name: string; orbit_index: number; body_status: string; mission: string | null; territory: string | null; tasks_from: "survey" | "hand" | null };
 type MoonRow = { id: string; name: string; orbit_index: number; body_status: string };
 
-export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: string; mission: string; territory: string[]; dependsOn?: string[]; planetName?: string }): { planetId: string; branch: string; worktree: string; discovered: boolean } {
+export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: string; mission: string; territory: string[]; dependsOn?: string[]; planetName?: string; byHand?: boolean }): { planetId: string; branch: string; worktree: string; discovered: boolean } {
   const system = g.db.get<SystemRow>("systems.byId", { id: input.systemId });
   if (!system) throw new Refusal(`system '${input.systemId}' does not exist`);
   if (!SAFE_ID.test(input.streamId)) throw new Refusal(idError(input.streamId));
@@ -36,9 +37,11 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
   const planetId = planet.id; const planetName = planet.name;
   const branch = `system/${input.systemId}/${planetName}`;
   const worktree = `.nexus/worktrees/${input.systemId}/${planetName}`;
+  const files = trackedAtHq(g, input.systemId);
+  const tasksFrom = input.territory.length === 0 || input.byHand === true ? "hand" : "survey";
   append(g.db, {
     kind: "planet.assigned", system_id: input.systemId, planet_id: planetId,
-    payload: { stream_id: input.streamId, mission: input.mission, territory: input.territory, depends_on: input.dependsOn ?? [], branch, worktree },
+    payload: { stream_id: input.streamId, mission: input.mission, territory: input.territory, depends_on: input.dependsOn ?? [], branch, worktree, tasks_from: tasksFrom },
   }, () => {
     const dependsOn = input.dependsOn ?? [];
     // One stream, one planet: a dependency names a stream, and it must lead to exactly one place.
@@ -47,6 +50,8 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
     if (dependsOn.includes(input.streamId)) throw new Refusal(`stream '${input.streamId}' cannot depend on itself`);
     const cycle = dependencyCycle(g, input.systemId, input.streamId, dependsOn);
     if (cycle) throw new Refusal(`depends_on would close a cycle: ${cycle.join(" → ")}`);
+    const overlap = territoryOverlap(g, input.systemId, null, input.territory, files);
+    if (overlap) throw new Refusal(overlap);
     const cur = g.db.get<PlanetRow>("planets.byId", { id: planetId });
     if (!cur || cur.body_status !== "barren") throw new Refusal(`planet '${planetName}' is not barren`);
   });
@@ -55,6 +60,38 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
   if (!g.git.branchExists(branch)) g.git.createBranch(branch, integrationSha);
   g.git.worktreeAdd(path.join(g.repoRoot, worktree), branch, integrationSha);
   return { planetId, branch, worktree, discovered };
+}
+
+export function amendPlanet(g: Galaxy, input: { planetId: string; mission?: string; territory?: string[]; tasksFrom?: "survey" | "hand" }): { planetId: string; mission: string; territory: string[]; tasksFrom: "survey" | "hand" } {
+  const before = g.db.get<PlanetRow>("planets.byId", { id: input.planetId });
+  const files = before && input.territory !== undefined ? trackedAtHq(g, before.system_id) : [];
+  let result: { planetId: string; mission: string; territory: string[]; tasksFrom: "survey" | "hand" } | undefined;
+  const event = {
+    kind: "planet.amended", system_id: before?.system_id ?? null, planet_id: input.planetId,
+    payload: {} as Record<string, unknown>,
+  };
+  append(g.db, event, () => {
+    const planet = g.db.get<PlanetRow>("planets.byId", { id: input.planetId });
+    if (!planet) throw new Refusal(`planet '${input.planetId}' does not exist`);
+    if (planet.body_status === "barren") throw new Refusal(`planet '${planet.name}' has no stream assigned`);
+    if (input.mission === undefined && input.territory === undefined && input.tasksFrom === undefined)
+      throw new Refusal("give --mission, --territory, --by-survey or --by-hand");
+    const inFlight = g.db.all<{ status: string }>("voyages.planByPlanet", { planet_id: input.planetId })
+      .some((voyage) => voyage.status === "launched" || voyage.status === "working");
+    if (inFlight) throw new Refusal(`a survey of planet ${planet.name} is in flight — amend it once the ship is back`);
+    const territory = input.territory ?? JSON.parse(planet.territory ?? "[]") as string[];
+    if (input.territory !== undefined) {
+      const overlap = territoryOverlap(g, planet.system_id, planet.id, territory, files);
+      if (overlap) throw new Refusal(overlap);
+    }
+    if (input.tasksFrom === "survey" && territory.length === 0)
+      throw new Refusal("a planet with no territory gets its tasks by hand");
+    const tasksFrom = territory.length === 0 ? "hand" : input.tasksFrom ?? planet.tasks_from ?? "hand";
+    result = { planetId: planet.id, mission: input.mission ?? planet.mission ?? "", territory, tasksFrom };
+    event.system_id = planet.system_id;
+    event.payload = { mission: result.mission, territory: result.territory, tasks_from: result.tasksFrom };
+  });
+  return result!;
 }
 
 export function assignMoon(g: Galaxy, input: { planetId: string; specPath: string; moonName?: string; /** Set by the server for a reconciliation task: the turned-back voyage it answers. */ reconciles?: { voyage_id: string; hq_sha: string; files: { path: string; kind: string }[] } }): { moonId: string; taskId: string; discovered: boolean; attention: Record<string, string[]> } {

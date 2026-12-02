@@ -34,7 +34,7 @@ const shared = (id, content) => ({ id, writes: [{ path: "src/shared/x.js", conte
 async function collisionWorld() {
   const w = await worldWithStreams([
     { id: "A", territory: ["src/shared/**"], moons: [shared("A1", "export const x = 'a';\n")] },
-    { id: "B", territory: ["src/shared/**"], moons: [shared("B1", "export const x = 'b';\n")] },
+    { id: "B", territory: [], moons: [shared("B1", "export const x = 'b';\n")] },
   ]);
   await landMoon(w, "A1"); sendTransfer(w.g, { planetId: w.planetOf("A") }); await landMoon(w, "B1");
   return w;
@@ -122,7 +122,7 @@ test("a reconciliation moon gets its first delivery while its planet gets no act
 test("a reconciliation moon on a planet that is due supplies still gets its first delivery", async () => {
   const w = await worldWithStreams([
     { id: "A", territory: ["src/shared/**"], moons: [shared("A1", "export const x = 'a1';\n")] },
-    { id: "C", dependsOn: ["A"], territory: ["src/shared/**", "src/C/**"], moons: [] },
+    { id: "C", dependsOn: ["A"], territory: ["src/C/**"], moons: [] },
   ]);
   try {
     await landMoon(w, "A1");
@@ -264,7 +264,7 @@ test("new upstream cargo supplies a dependent planet while its delivery remains 
 test("a collision is reconciled and delivered unattended without a decision", async () => {
   const x = await startStreams([
     { id: "A", territory: ["src/shared/**"], moons: [shared("A1", "export const x = 'a';\n")] },
-    { id: "B", territory: ["src/shared/**"], moons: [shared("B1", "export const x = 'b';\n")] },
+    { id: "B", territory: [], moons: [shared("B1", "export const x = 'b';\n")] },
   ], (config) => { config.automation.level = "manual"; }, { server: { pollMs: 20, schedulerTickMs: 100 } });
   try {
     fs.writeFileSync(path.join(x.w.scriptsDir, "happy.json"), JSON.stringify({ name: "happy", role: "implement", steps: [

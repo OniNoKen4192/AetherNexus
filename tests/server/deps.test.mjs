@@ -23,7 +23,7 @@ async function world(planets) {
   const assigned = {};
   for (const p of planets) {
     const { planetId } = assignPlanet(w.g, {
-      systemId, streamId: p.streamId, mission: "m", territory: ["src/**"], dependsOn: p.dependsOn,
+      systemId, streamId: p.streamId, mission: "m", territory: [], dependsOn: p.dependsOn,
     });
     for (const m of p.moons) {
       const specPath = writeSpec(w.dir, m.taskId, spec(m.taskId, m.dependsOn, m.script));
