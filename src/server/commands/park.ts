@@ -5,6 +5,7 @@ import { appendAmendment, hashSpec } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { requireTreeAnswered } from "./decision.js";
+import { dependencyState } from "./deps.js";
 import { liftMoonStop, stopCovering } from "./traffic.js";
 import { loadMoon, moonScope, parkVoyage, recordTreeWrite, type MoonRow } from "../dispatch.js";
 
@@ -43,9 +44,10 @@ function requireParked(moon: MoonRow, verb: string): void {
   if (moon.status !== "adrift" && moon.status !== "quarantined") throw new Refusal(`moon ${moon.task_id} is '${moon.status}' — only an adrift or quarantined moon can be ${verb}`);
 }
 
-function requireDroppable(moon: MoonRow): void {
-  if (moon.status !== "adrift" && moon.status !== "quarantined" && moon.status !== "awaiting_pickup") {
-    throw new Refusal(`moon ${moon.task_id} is '${moon.status}' — only an adrift or quarantined moon, or one whose cargo awaits pickup, can be dropped`);
+function requireDroppable(g: Galaxy, moon: MoonRow): void {
+  const beforeFirstDelivery = moon.status === "emitted" || (moon.status === "gated" && !dependencyState(g, moon.task_id).visited);
+  if (!beforeFirstDelivery && moon.status !== "adrift" && moon.status !== "quarantined" && moon.status !== "awaiting_pickup") {
+    throw new Refusal(`moon ${moon.task_id} is '${moon.status}' — a delivery can be cancelled before the first one is sent, or while the moon is adrift, quarantined or its cargo awaits pickup`);
   }
 }
 
@@ -79,7 +81,7 @@ export function replyMoon(g: Galaxy, input: { taskId: string; note: string }): {
 
 export function cancelDelivery(g: Galaxy, input: { taskId: string }): { moonId: string } {
   const moon = loadMoon(g, input.taskId);
-  requireDroppable(moon);
+  requireDroppable(g, moon);
   const scope = moonScope(g, moon);
   // Remove first: if either removal fails, nothing is recorded and the drop can simply be retried.
   const branch = `nexus/${moon.task_id}`;

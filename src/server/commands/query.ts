@@ -212,8 +212,9 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
 
 function usualActions(g: Galaxy, taskId: string, ctx: OwnerCtx): Action[] {
   const moon = loadMoon(g, taskId);
-  if (pendingTreeDecision(g, taskId)) return ["answer", ...((moon.status === "adrift" || moon.status === "quarantined" || moon.status === "awaiting_pickup") ? ["cancel_delivery" as const] : [])];
-  if (moon.status === "emitted" || moon.status === "gated") return ["send"];
+  const beforeFirstDelivery = moon.status === "emitted" || (moon.status === "gated" && !dependencyState(g, taskId).visited);
+  if (pendingTreeDecision(g, taskId)) return ["answer", ...((beforeFirstDelivery || moon.status === "adrift" || moon.status === "quarantined" || moon.status === "awaiting_pickup") ? ["cancel_delivery" as const] : [])];
+  if (moon.status === "emitted" || moon.status === "gated") return ["send", ...(beforeFirstDelivery ? ["cancel_delivery" as const] : [])];
   const voyages = g.db.all("voyages.byAssignment", { assignment_id: moon.assignment_id });
   if (moon.status === "implementing" || moon.status === "reviewing") {
     const flying = voyages.filter((v) => v["status"] === "launched" || v["status"] === "working").pop();
