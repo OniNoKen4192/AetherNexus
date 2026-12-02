@@ -27,7 +27,8 @@ test("fuel-related moon event keys refuse every source absent from their tables"
     "moon.review_abandoned": { reviewing: "audited" },
     "moon.gated": { emitted: "gated", gated: "gated", adrift: "gated", quarantined: "gated", audited: "gated", awaiting_pickup: "gated" },
     "moon.adrift": { implementing: "adrift", audited: "adrift", reviewing: "adrift", emitted: "adrift", gated: "adrift", adrift: "adrift", quarantined: "quarantined", awaiting_pickup: "adrift" },
-    "moon.dropped": { adrift: "dropped", quarantined: "dropped", awaiting_pickup: "dropped" },
+    // emitted, gated: a task no delivery has visited can be cancelled (surveys, 006)
+    "moon.dropped": { adrift: "dropped", quarantined: "dropped", awaiting_pickup: "dropped", emitted: "dropped", gated: "dropped" },
   };
   for (const [event, arrows] of Object.entries(moonArrows)) for (const from of moonStates) {
     const to = arrows[from];

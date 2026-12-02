@@ -14,6 +14,7 @@ export const STATEMENTS = {
   "events.byAssignment": "SELECT * FROM events WHERE assignment_id = @assignment_id ORDER BY id",
   "events.latestByKindProvider": "SELECT * FROM events WHERE kind = @kind AND provider = @provider ORDER BY id DESC LIMIT @limit",
   "events.latestBySystemKind": "SELECT * FROM events WHERE kind = @kind AND system_id = @system_id ORDER BY id DESC LIMIT 1",
+  "events.kindByPlanet": "SELECT * FROM events WHERE kind = @kind AND planet_id = @planet_id ORDER BY id",
   "events.countKindByPlanetSince": "SELECT COUNT(*) AS n FROM events WHERE kind = @kind AND planet_id = @planet_id AND id > @id",
   "stats.upsert": "INSERT INTO query_stats(name, sql, calls, total_ms, max_ms, last_rows, last_ts) VALUES (@name, @sql, 1, @ms, @ms, @rows, @ts) ON CONFLICT(name) DO UPDATE SET calls = calls + 1, total_ms = total_ms + excluded.total_ms, max_ms = MAX(max_ms, excluded.max_ms), last_rows = excluded.last_rows, last_ts = excluded.last_ts",
   "stats.all": "SELECT * FROM query_stats ORDER BY total_ms DESC",
@@ -30,6 +31,8 @@ export const STATEMENTS = {
   "moons.insertBarren": "INSERT INTO moons(id, planet_id, name, orbit_index, body_status, round, last_event_id) VALUES (@id, @planet_id, @name, @orbit_index, 'barren', 0, @last_event_id)",
   "moons.byId": "SELECT * FROM moons WHERE id = @id",
   "moons.byTask": "SELECT * FROM moons WHERE task_id = @task_id",
+  // substr, not LIKE: a stream id may hold an underscore, which LIKE reads as a wildcard
+  "moons.taskIdsWithPrefix": "SELECT task_id FROM moons WHERE task_id IS NOT NULL AND substr(task_id, 1, length(@prefix)) = @prefix ORDER BY task_id",
   "moons.byPlanet": "SELECT * FROM moons WHERE planet_id = @planet_id ORDER BY orbit_index",
   "moons.firstBarren": "SELECT * FROM moons WHERE planet_id = @planet_id AND body_status = 'barren' ORDER BY orbit_index LIMIT 1",
   "ships.insert": "INSERT INTO ships(id, name, job, fleet, faction, weight, formation, status, voyage_count, last_event_id) VALUES (@id, @name, @job, @fleet, @faction, @weight, @formation, 'idle', 0, @last_event_id)",
@@ -41,7 +44,9 @@ export const STATEMENTS = {
   "voyages.latestByShip": "SELECT * FROM voyages WHERE ship_id = @ship_id ORDER BY rowid DESC LIMIT 1",
   "ships.setStatus": "UPDATE ships SET status = @status, last_event_id = @last_event_id WHERE id = @id",
   "ships.release": "UPDATE ships SET status = 'idle', voyage_count = voyage_count + @inc, last_event_id = @last_event_id WHERE id = @id",
-  "planets.assign": "UPDATE planets SET body_status = 'assigned', stream_id = @stream_id, mission = @mission, territory = @territory, depends_on = @depends_on, branch = @branch, worktree = @worktree, status = 'open', last_event_id = @last_event_id WHERE id = @id",
+  "planets.assign": "UPDATE planets SET body_status = 'assigned', stream_id = @stream_id, mission = @mission, territory = @territory, depends_on = @depends_on, branch = @branch, worktree = @worktree, tasks_from = @tasks_from, status = 'open', last_event_id = @last_event_id WHERE id = @id",
+  "planets.amend": "UPDATE planets SET mission = @mission, territory = @territory, tasks_from = @tasks_from, last_event_id = @last_event_id WHERE id = @id",
+  "planets.setSurveyed": "UPDATE planets SET surveyed_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
   "planets.byStream": "SELECT * FROM planets WHERE system_id = @system_id AND stream_id = @stream_id",
   "planets.setCargo": "UPDATE planets SET cargo_event_id = @event_id, cargo_sha = @sha, last_event_id = @event_id WHERE id = @id",
   "planets.setDelivered": "UPDATE planets SET delivered_event_id = @event_id, delivered_sha = @sha, last_event_id = @event_id WHERE id = @id",
@@ -57,6 +62,8 @@ export const STATEMENTS = {
   "voyages.insert": "INSERT INTO voyages(id, ship_id, moon_id, planet_id, task_id, assignment_id, role, round, provider, model, session_id, status, launched_ts, last_event_id, cargo, direction) VALUES (@id, @ship_id, @moon_id, @planet_id, @task_id, @assignment_id, @role, @round, @provider, @model, @session_id, 'launched', @launched_ts, @last_event_id, @cargo, @direction)",
   // every transfer and supply run of a planet, oldest first
   "voyages.carryByPlanet": "SELECT * FROM voyages WHERE planet_id = @planet_id AND role = 'carry' ORDER BY rowid",
+  // every survey flown for a planet, oldest first
+  "voyages.planByPlanet": "SELECT * FROM voyages WHERE planet_id = @planet_id AND role = 'plan' ORDER BY rowid",
   "voyages.byId": "SELECT * FROM voyages WHERE id = @id",
   "voyages.count": "SELECT COUNT(*) AS n FROM voyages",
   // A transfer or a supply run (role 'carry') is over in one step, flies no model and takes no flight slot: it is never "in flight".
