@@ -125,7 +125,7 @@ test("only a plan voyage docks straight from its return", () => {
 
 test("planet.assigned stores tasks_from; planet.amended replaces mission, territory and tasks_from; planet.surveyed marks the planet", async () => {
   const w = await worldWithMoon("happy", pin);
-  assert.equal(planetRow(w).tasks_from, null, "worldWithMoon assigns through today's command, which says nothing yet");
+  assert.equal(planetRow(w).tasks_from, "survey", "worldWithMoon's planet has a territory, so its tasks come from a survey");
   const sys = w.g.db.get("systems.byId", { id: w.systemId });
   const barren = w.g.db.all("planets.bySystem", { system_id: w.systemId }).find((p) => p.body_status === "barren");
   const assigned = append(w.g.db, { kind: "planet.assigned", system_id: sys.id, planet_id: barren.id,

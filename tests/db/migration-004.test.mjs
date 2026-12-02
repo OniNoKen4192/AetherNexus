@@ -33,16 +33,18 @@ test("004 keeps every row of a schema-3 database and fills a planet's cargo from
   const w = await worldWithMoon("happy", pin);
   const { mergeSha } = await land(w, "T1");
   const before = rawDump(w.g.db.raw);
+  const expected = { ...before, planets: before.planets.map((p) => ({ ...p, tasks_from: null })) };
   for (const t of ["moons", "voyages", "verdicts", "ships", "planets", "systems"]) assert.ok(before[t].length > 0, `${t} has rows`);
   const merged = w.g.db.raw.prepare("SELECT id FROM events WHERE kind = 'moon.merged'").get().id;
   assert.deepEqual([planet(w.g.db, w.planetId).cargo_event_id, planet(w.g.db, w.planetId).cargo_sha], [merged, mergeSha], "today's reducer records the cargo");
-  const events = w.g.db.raw.prepare("SELECT * FROM events ORDER BY id").all();
 
-  const db = openDb(oldSchemaFile(3, (raw) => copyRowsDown(w.g.db.raw, raw, 3)));
+  const file = oldSchemaFile(3, (raw) => copyRowsDown(w.g.db.raw, raw, 3));
+  const old = new DatabaseSync(file); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); old.close();
+  const db = openDb(file);
   assert.equal(schemaVersion(db.raw), "6");   // 005 runs after it and changes none of these rows
-  assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(before, null, 1), "the migration and the reducers agree byte for byte");
+  assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1), "the migration and the reducers agree byte for byte");
   rebuild(db);
-  assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(before, null, 1), "and a rebuild of the migrated database changes nothing");
+  assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1), "and a rebuild of the migrated database changes nothing");
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
   assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
   assert.deepEqual(holdingTables(db.raw), [], "no holding table is left behind");

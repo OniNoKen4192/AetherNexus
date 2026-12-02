@@ -12,11 +12,15 @@ const ADDED_IN = { ground_stops: 5 };
 const OLD_CLASS = { delivery: "freighter", customs: "customs", transfer: "carrier", survey: "surveyor" };
 
 /**
- * A row of today's schema as schema `version` stored it. Before 006: a planet had no tasks_from or surveyed_event_id. Before 004: a voyage had no direction, a planet no cargo columns,
+ * A row of today's schema as schema `version` stored it. Before 006 a `planet.assigned` event carried no `tasks_from`. Before 006: a planet had no tasks_from or surveyed_event_id. Before 004: a voyage had no direction, a planet no cargo columns,
  * a moon no `reconciles`. Before 003: a ship had a class and nothing else, and a voyage had no cargo.
  */
 function oldRow(table, row, version) {
   if (version >= 6) return row;
+  if (table === "events" && row.kind === "planet.assigned") {
+    const payload = JSON.parse(row.payload);
+    if (Object.hasOwn(payload, "tasks_from")) { delete payload.tasks_from; row = { ...row, payload: JSON.stringify(payload) }; }
+  }
   // 006 added two planet columns; 005 added a table and widened a CHECK (no column changed)
   if (table === "planets") { const { tasks_from, surveyed_event_id, ...p5 } = row; row = p5; }
   if (version >= 4) return row;

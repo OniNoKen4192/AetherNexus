@@ -25,7 +25,7 @@ async function world(t, seeded = true) {
   const { g } = fixture;
   if (seeded) fuel(g, 0.2);
   const { systemId } = createSystem(g, { slug: "cargo", title: "Private title", brief: "Private brief", seed: 242 });
-  const assign = (id, dependsOn = []) => assignPlanet(g, { systemId, streamId: id, mission: "Private mission", territory: ["private/**"], dependsOn }).planetId;
+  const assign = (id, dependsOn = []) => assignPlanet(g, { systemId, streamId: id, mission: "Private mission", territory: [], dependsOn }).planetId;
   return { ...fixture, systemId, assign };
 }
 

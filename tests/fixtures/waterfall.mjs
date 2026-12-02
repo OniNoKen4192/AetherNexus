@@ -46,7 +46,7 @@ export async function worldWithStreams(streams, patch) {
   const planets = new Map();
   for (const stream of streams) {
     const { planetId } = assignPlanet(w.g, { systemId, streamId: stream.id, mission: stream.id,
-      territory: stream.territory ?? [`src/${stream.id}/**`], dependsOn: stream.dependsOn ?? [] });
+      territory: stream.territory ?? [`src/${stream.id}/**`], dependsOn: stream.dependsOn ?? [], byHand: stream.survey !== true });
     planets.set(stream.id, planetId);
   }
   const specs = [];
