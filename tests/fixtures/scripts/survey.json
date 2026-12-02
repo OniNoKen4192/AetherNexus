@@ -1,0 +1,8 @@
+{
+  "name": "survey",
+  "role": "plan",
+  "steps": [
+    { "usage": { "input_tokens": 10, "output_tokens": 20 } },
+    { "done": { "survey": "SURVEY: CHARTED\n\n=== OVERVIEW ===\nThe stream has one small task. It creates a single charted file.\n\n=== SPEC {{stream}}.01 ===\n# TASK: charted-file\n\n## Meta\n- **Task ID**: {{stream}}.01\n- **Parent plan**: none\n- **Depends on**: none\n- **Estimated scope**: S\n\n## Objective\nCreate the charted file.\n\n## Files\n\n### Touch\n| Path | Action | Notes |\n|------|--------|-------|\n| `src/{{stream}}/charted.js` | create | the charted file |\n\n### Do NOT touch\n- everything else\n\n## Acceptance\n**Test command (must exit 0):**\n```bash\nnode -e \"process.exit(0)\"\n```\n\n## Report Format\nSTATUS: IMPLEMENTED | IMPLEMENTED_WITH_DEVIATIONS | BLOCKED\n=== END SPEC ===\n" } }
+  ]
+}
