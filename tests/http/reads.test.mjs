@@ -25,7 +25,7 @@ test("snapshot contains the complete fresh galaxy and only unassigned valid and 
     fs.writeFileSync(path.join(x.w.g.paths.specs, "empty.md"), good.replace("**Task ID**: T2", "**Task ID**: T3").replace(/^\|\s*`[^`]+`.*$/gm, ""));
     const before = maxId(x.w); const r = await x.api("/api/snapshot");
     assert.equal(r.status, 200); assert.equal(r.json.cursor, before); assert.equal(r.json.rung, "manual");
-    assert.equal(r.json.limits.in_flight, 0); assert.deepEqual(r.json.roles, x.w.g.config.roles);
+    assert.equal(r.json.limits.in_flight, 0); assert.deepEqual(r.json.roles, { implement: x.w.g.config.roles.implement, review: x.w.g.config.roles.review });
     assert.ok(r.json.systems[0].planets.length > 1); assert.ok(r.json.systems[0].planets.every((p) => Array.isArray(p.moons)));
     assert.ok(r.json.systems[0].planets.some((p) => p.body_status === "barren"));
     assert.ok(r.json.systems[0].planets.some((p) => p.moons.some((m) => m.body_status === "barren")));
