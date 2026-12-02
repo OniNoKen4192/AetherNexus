@@ -25,7 +25,7 @@ test("snapshot contains the complete fresh galaxy and only unassigned valid and 
     fs.writeFileSync(path.join(x.w.g.paths.specs, "empty.md"), good.replace("**Task ID**: T2", "**Task ID**: T3").replace(/^\|\s*`[^`]+`.*$/gm, ""));
     const before = maxId(x.w); const r = await x.api("/api/snapshot");
     assert.equal(r.status, 200); assert.equal(r.json.cursor, before); assert.equal(r.json.rung, "manual");
-    assert.equal(r.json.limits.in_flight, 0); assert.deepEqual(r.json.roles, x.w.g.config.roles);
+    assert.equal(r.json.limits.in_flight, 0); assert.deepEqual(r.json.roles, { implement: x.w.g.config.roles.implement, review: x.w.g.config.roles.review });
     assert.ok(r.json.systems[0].planets.length > 1); assert.ok(r.json.systems[0].planets.every((p) => Array.isArray(p.moons)));
     assert.ok(r.json.systems[0].planets.some((p) => p.body_status === "barren"));
     assert.ok(r.json.systems[0].planets.some((p) => p.moons.some((m) => m.body_status === "barren")));
@@ -60,7 +60,7 @@ test("available actions follow launch, approve, dock and command refusals", asyn
   const x = await startWorld();
   try {
     const actions = () => availableActions(x.w.g, "T1", { ownPid: process.pid });
-    assert.deepEqual(actions(), ["send"]); await assert.rejects(sendCustoms(x.w.g, { taskId: "T1" })); assert.throws(() => dockCargo(x.w.g, { taskId: "T1" }));
+    assert.deepEqual(actions(), ["send", "cancel_delivery"]); await assert.rejects(sendCustoms(x.w.g, { taskId: "T1" })); assert.throws(() => dockCargo(x.w.g, { taskId: "T1" }));
     await sendDelivery(x.w.g, { taskId: "T1" }); assert.deepEqual(actions(), ["inspect"]); await assert.rejects(sendDelivery(x.w.g, { taskId: "T1" })); assert.throws(() => dockCargo(x.w.g, { taskId: "T1" }));
     await sendCustoms(x.w.g, { taskId: "T1", reviewScript: "review-approve" }); assert.deepEqual(actions(), ["dock"]); await assert.rejects(sendCustoms(x.w.g, { taskId: "T1" })); await assert.rejects(sendDelivery(x.w.g, { taskId: "T1" }));
     dockCargo(x.w.g, { taskId: "T1" }); assert.deepEqual(actions(), []); await assert.rejects(sendDelivery(x.w.g, { taskId: "T1" })); await assert.rejects(sendCustoms(x.w.g, { taskId: "T1" })); assert.throws(() => dockCargo(x.w.g, { taskId: "T1" }));
