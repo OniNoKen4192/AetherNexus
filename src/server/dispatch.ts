@@ -23,9 +23,16 @@ export type DispatchOutcome = {
   /** Set when runVoyage itself ended the voyage without a result: the park reason recorded on the moon, "out_of_fuel" when the ship hit the wall and the cargo awaits pickup (no park), or "recalled" when a ground stop called the ship back (no park, no decision: the cargo awaits pickup, or the moon is audited again). */
   parkReason?: string;
 };
-export type VoyageInput = {
-  role: Role; taskId: string; provider: string; worktree: string; touch: string[];
+/** Whom a voyage flies for: a moon (by its task id) for a delivery or customs, a planet for a survey. Never both. */
+export type VoyageTargetInput = { taskId: string; planetId?: undefined } | { planetId: string; taskId?: undefined };
+export type VoyageInput = VoyageTargetInput & {
+  role: Role; provider: string; worktree: string; touch: string[];
   job: Omit<Job, "voyageId">; onEvent?: (e: AgentEvent) => void; timeoutMs?: number;
+  /**
+   * Called inside the launch transaction, after the ground-stop and limit checks. What it returns is appended ahead of the
+   * launch (a parked voyage superseded, a decision resolved by this send); a throw refuses the launch with nothing written.
+   */
+  beforeLaunch?: () => NexusEvent[];
   /** External abort (the CLI's SIGINT/SIGTERM handler): the voyage parks with reason 'interrupted'. */
   signal?: AbortSignal;
   /** Called once, synchronously, right after the voyage.launched append, with the new voyage id. */
@@ -115,6 +122,84 @@ export function parkEvents(g: Galaxy, p: { taskId: string; voyageId: string; shi
   ];
 }
 
+type PlanetTargetRow = { id: string; system_id: string; name: string; body_status: string; stream_id: string | null };
+type PlanVoyageRow = { id: string; status: string; provider: string; report: string | null };
+
+/**
+ * A survey ship in trouble: the voyage and the ship go adrift and a decision opens on the planet. The planet's own row is
+ * not touched: the place is not adrift, its survey ship is. Write the events in one transaction.
+ */
+export function planetParkEvents(g: Galaxy, p: { planetId: string; voyageId: string; shipId: string; reason: string; details?: string; decisionKind?: "adrift" | "rate_limited" }): NexusEvent[] {
+  const planet = g.db.get<PlanetTargetRow>("planets.byId", { id: p.planetId });
+  if (!planet) throw new Refusal(`planet '${p.planetId}' does not exist`);
+  const scope = { system_id: planet.system_id, planet_id: planet.id };
+  const vscope = { ...scope, voyage_id: p.voyageId, ship_id: p.shipId };
+  const kind = p.decisionKind ?? "adrift";
+  const provider = g.db.get<PlanVoyageRow>("voyages.byId", { id: p.voyageId })?.provider ?? "its provider";
+  const reasoning = kind === "rate_limited"
+    ? `the survey ship for planet ${planet.name} hit the ${provider} wall twice in a row (${p.voyageId}). Sending a survey again is the reply.`
+    : `the survey ship for planet ${planet.name} is adrift (${p.voyageId}): ${p.reason}${p.details ? ` — ${p.details}` : ""}. Sending a survey again is the reply.`;
+  return [
+    { kind: "voyage.adrift", ...vscope, payload: { reason: p.reason, ...(p.details !== undefined ? { details: p.details } : {}) } },
+    { kind: "ship.adrift", ...vscope, payload: { voyage_id: p.voyageId, outcome: "adrift" } },
+    { kind: "decision.opened", ...scope, payload: { kind, target_kind: "planet", target_id: planet.id, reasoning } },
+  ];
+}
+
+type VoyageScope = Pick<NexusEvent, "system_id" | "planet_id" | "moon_id" | "task_id" | "assignment_id">;
+type WallHit = { voyageId: string; shipId: string; role: Role; provider: string; model?: string; resetsAt?: string; modelFamily?: string; details: string };
+/** Everything that differs between a voyage for a moon and a voyage for a planet. */
+type VoyageTarget = {
+  scope: VoyageScope;
+  place: { systemId: string | null; planetId: string | null; moonId: string | null };
+  /** The middle of the readable voyage id: the task id, or the planet's stream id. */
+  label: string;
+  tier: string | null;
+  /** Whom a main-tree question is put to. */
+  decision: { target_kind: "moon" | "planet"; target_id: string };
+  /** What a recall writes after the voyage and its ship: the moon learns what it waits for; a planet has nothing to learn. */
+  recalled(role: Role): NexusEvent[];
+  /** The reason on record when someone else ended the voyage while it flew. */
+  endedBy(voyageId: string): string;
+  park(p: { voyageId: string; shipId: string; reason: string; details: string }): void;
+  outOfFuel(p: WallHit): { parked: boolean };
+};
+
+function moonTarget(g: Galaxy, taskId: string): VoyageTarget {
+  const moon = loadMoon(g, taskId); const scope = moonScope(g, moon);
+  return {
+    scope, label: taskId, tier: moon.tier,
+    place: { systemId: scope.system_id ?? null, planetId: scope.planet_id ?? null, moonId: scope.moon_id ?? null },
+    decision: { target_kind: "moon", target_id: taskId },
+    recalled: (role) => [{ kind: role === "implement" ? "moon.awaiting_pickup" : "moon.review_abandoned", ...scope, payload: {} }],
+    endedBy: () => loadMoon(g, taskId).park_reason ?? "parked",
+    park: (p) => parkVoyage(g, { taskId, ...p }),
+    outOfFuel: (p) => endOutOfFuel(g, { taskId, ...p }),
+  };
+}
+
+function planetTarget(g: Galaxy, planetId: string): VoyageTarget {
+  const planet = g.db.get<PlanetTargetRow>("planets.byId", { id: planetId });
+  if (!planet) throw new Refusal(`planet '${planetId}' does not exist`);
+  if (planet.body_status === "barren" || !planet.stream_id) throw new Refusal(`planet '${planet.name}' has no stream assigned`);
+  const scope: VoyageScope = { system_id: planet.system_id, planet_id: planet.id };
+  return {
+    scope, label: planet.stream_id, tier: null,
+    place: { systemId: planet.system_id, planetId: planet.id, moonId: null },
+    decision: { target_kind: "planet", target_id: planet.id },
+    recalled: () => [],
+    endedBy: (voyageId) => {
+      const v = g.db.get<PlanVoyageRow>("voyages.byId", { id: voyageId });
+      let reason: unknown;
+      try { reason = (JSON.parse(v?.report ?? "null") as { adrift?: { reason?: unknown } } | null)?.adrift?.reason; } catch { reason = undefined; }
+      return typeof reason === "string" ? reason : v?.status ?? "parked";
+    },
+    // One transaction: a survey voyage that ends adrift is written with its ship and the question to the owner.
+    park: (p) => { appendAll(g.db, () => planetParkEvents(g, { planetId, ...p })); },
+    outOfFuel: (p) => endOutOfFuel(g, { planetId, ...p }),
+  };
+}
+
 /** Record, before the write, that the system is about to write these repo-relative paths into the main tree, so no voyage mistakes them for a foreign change. */
 export function recordTreeWrite(g: Galaxy, paths: string[]): void {
   append(g.db, { kind: "tree.written", payload: { paths: paths.map((p) => p.replaceAll("\\", "/")) } });
@@ -126,14 +211,17 @@ function mainTreeSnapshot(g: Galaxy): { head: string; status: string[] } {
 }
 
 export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<DispatchOutcome> {
-  const moon = loadMoon(g, input.taskId); const scope = moonScope(g, moon);
+  // A survey flies for a planet and nothing else does: the role and the target must agree.
+  if ((input.role === "plan") !== (input.planetId !== undefined)) throw new Error(`a '${input.role}' voyage cannot fly for a ${input.planetId !== undefined ? "planet" : "moon"}`);
+  const target = input.planetId !== undefined ? planetTarget(g, input.planetId) : moonTarget(g, input.taskId);
+  const scope = target.scope;
   const adapter = g.adapters[input.provider];
   if (!adapter) throw new Refusal(`provider '${input.provider}' is not configured`);
   const job = jobFor(input.role);
   refuseIfAtCap(g, input.provider);
-  const model = input.model ?? (input.role === "implement" && moon.tier ? g.config.providers[input.provider]?.models?.[moon.tier] : undefined);
+  const model = input.model ?? (input.role === "implement" && target.tier ? g.config.providers[input.provider]?.models?.[target.tier] : undefined);
   // The weight of the trip is read from what the adapter is told to fly, never from what it reports back.
-  const weight = weightFor(g.config, input.provider, { role: input.role, ...(model ? { model } : {}), tier: moon.tier });
+  const weight = weightFor(g.config, input.provider, { role: input.role, ...(model ? { model } : {}), tier: target.tier });
   const seed = g.config.fleet.seed ?? 1;
 
   const before = mainTreeSnapshot(g); // before launch: if git fails here, nothing has been taken yet
@@ -142,7 +230,7 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
   // ship flies (an idle one of this fleet, job and weight, or a new one commissioned here), the voyage id and the cargo.
   // A refused launch appends nothing: no ship is commissioned for a voyage that does not fly.
   const ship = { id: "" }; let voyageId = "";
-  const place = { systemId: scope.system_id ?? null, planetId: scope.planet_id ?? null, moonId: scope.moon_id ?? null };
+  const place = target.place;
   const rows = appendAll(g.db, () => {
     // A ground stop first: nothing is sent to a stopped place, whoever asks. Inside the transaction, so a stop and a launch cannot cross.
     refuseIfStopped(g, place);
@@ -154,7 +242,9 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
     if (perProvider !== undefined && inFlight.filter((v) => v.provider === input.provider).length >= perProvider) {
       throw new Refusal(`provider '${input.provider}' is at its limit of ${perProvider} (scheduler.per_provider_max)`);
     }
-    const events: NexusEvent[] = [];
+    // What the sender wants written with the launch. A ship those events free is not idle until they are applied, so it is
+    // never the one picked below.
+    const events: NexusEvent[] = input.beforeLaunch ? [...input.beforeLaunch()] : [];
     // Ships are fungible within a fleet, job and weight; a ship of another weight is never taken (no nearest-weight fallback).
     const idle = pickIdleShip(g.db, job, input.provider, weight);
     if (idle) ship.id = idle.id;
@@ -164,7 +254,7 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
       ship.id = record.id;
     }
     // A dropped-and-reassigned task restarts its rounds, so the readable id can repeat: suffix #2, #3, ...
-    const baseId = `${ship.id}/${input.taskId}/${input.role}/${input.job.round}`;
+    const baseId = `${ship.id}/${target.label}/${input.role}/${input.job.round}`;
     voyageId = baseId;
     for (let n = 2; g.db.get("voyages.byId", { id: voyageId }); n++) voyageId = `${baseId}#${n}`;
     // Cargo is per trip and only a delivery carries any; a missing catalogue entry never stops the launch.
@@ -226,7 +316,7 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
   // Someone else already parked this voyage (nexus moon park, for a process presumed dead): leave it as it is.
   const cur = g.db.get<{ status: string }>("voyages.byId", { id: voyageId });
   if (cur?.status !== "launched" && cur?.status !== "working") {
-    delete out.done; out.parkReason = loadMoon(g, input.taskId).park_reason ?? "parked";
+    delete out.done; out.parkReason = target.endedBy(voyageId);
     return out;
   }
 
@@ -242,7 +332,7 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
   if (after.head !== before.head || appeared.length > 0 || vanished.length > 0) {
     append(g.db, {
       kind: "decision.opened", ...scope,
-      payload: { kind: "main_tree_changed", target_kind: "moon", target_id: input.taskId, reasoning: JSON.stringify({ voyage_id: voyageId, head_before: before.head, head_after: after.head, appeared, vanished }) },
+      payload: { kind: "main_tree_changed", ...target.decision, reasoning: JSON.stringify({ voyage_id: voyageId, head_before: before.head, head_after: after.head, appeared, vanished }) },
     });
   }
 
@@ -252,9 +342,10 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
       kind: "voyage.returned", ...scope, voyage_id: voyageId, ship_id: ship.id,
       payload: { role: input.role, report: d.report, ...(d.session_id ? { session_id: d.session_id } : {}), ...(cost !== undefined ? { cost } : {}) },
     };
-    // A customs ship has finished when it returns, whatever the verdict: its release is written with the return, so a
-    // crash cannot leave the ship assigned to a voyage that is over. A delivery ship holds its cargo until it docks.
-    appendAll(g.db, () => input.role === "review"
+    // A customs ship has finished when it returns, whatever the verdict, and so has a survey ship, whatever it charted: its
+    // release is written with the return, so a crash cannot leave the ship assigned to a voyage that is over. A delivery
+    // ship holds its cargo until it docks.
+    appendAll(g.db, () => input.role === "review" || input.role === "plan"
       ? [returned, { kind: "ship.released", ...scope, voyage_id: voyageId, ship_id: ship.id, payload: { voyage_id: voyageId, outcome: "docked" } }]
       : [returned]);
     delete out.parkReason;
@@ -267,7 +358,7 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
     appendAll(g.db, () => [
       { kind: "voyage.recalled", ...scope, voyage_id: voyageId, ship_id: ship.id, payload: { stop: { target_kind: recalledBy!.target_kind, target_id: recalledBy!.target_id } } },
       { kind: "ship.released", ...scope, voyage_id: voyageId, ship_id: ship.id, payload: { voyage_id: voyageId, outcome: "recalled" } },
-      { kind: input.role === "implement" ? "moon.awaiting_pickup" : "moon.review_abandoned", ...scope, payload: {} },
+      ...target.recalled(input.role),
     ]);
     out.parkReason = "recalled";
     return out;
@@ -278,14 +369,14 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
     : out.threw ?? out.error?.data.message ?? "the stream ended without a result";
   // The provider's allowance ran out: nobody needs to look, the cargo waits for the pool to refill. An abort is not a wall hit.
   if (!abortCause && reason === "rate_limited") {
-    const r = endOutOfFuel(g, {
-      taskId: input.taskId, voyageId, shipId: ship.id, role: input.role, provider: input.provider, ...(model ? { model } : {}),
+    const r = target.outOfFuel({
+      voyageId, shipId: ship.id, role: input.role, provider: input.provider, ...(model ? { model } : {}),
       ...(out.error?.data.resets_at ? { resetsAt: out.error.data.resets_at } : {}), ...(out.error?.data.model_family ? { modelFamily: out.error.data.model_family } : {}), details,
     });
     out.parkReason = r.parked ? "rate_limited" : "out_of_fuel";
     return out;
   }
   out.parkReason = reason;
-  parkVoyage(g, { taskId: input.taskId, voyageId, shipId: ship.id, reason, details });
+  target.park({ voyageId, shipId: ship.id, reason, details });
   return out;
 }
