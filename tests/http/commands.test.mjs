@@ -149,7 +149,7 @@ test("each synchronous command maps success to 200 and a refusal to 409", async 
       },
       {
         name: "planet.assign",
-        success: () => ({ systemId: x.w.systemId, streamId: "P2", mission: "m", territory: ["src/**"] }),
+        success: () => ({ systemId: x.w.systemId, streamId: "P2", mission: "m", territory: ["docs/**"] }),
         refusal: () => ({ systemId: "nope", streamId: "P2", mission: "m", territory: ["src/**"] }),
         check(result) {
           assert.equal(typeof result.planetId, "string");
