@@ -29,6 +29,10 @@ export const BUILTIN: Catalogue = {
     { id: "transport-with-escort", name: "Transport with escort", job: "transfer", weights: ["standard"], vessels: [{ hull: "transport", count: 1, role: "lead" }, { hull: "corvette", count: 1, role: "escort" }] },
     { id: "fleet-carrier", name: "Fleet carrier", job: "transfer", weights: ["heavy"], vessels: [{ hull: "carrier", count: 1, role: "lead" }, { hull: "frigate", count: 2, role: "escort" }] },
     { id: "supply-convoy", name: "Supply convoy", job: "transfer", weights: ["heavy"], vessels: [{ hull: "transport", count: 3, role: "lead" }, { hull: "corvette", count: 2, role: "escort" }] },
+    { id: "survey-probe", name: "Survey probe", job: "survey", weights: ["light"], vessels: [{ hull: "probe", count: 1, role: "lead" }] },
+    { id: "survey-cutter", name: "Survey cutter", job: "survey", weights: ["standard"], vessels: [{ hull: "survey-cutter", count: 1, role: "lead" }] },
+    { id: "deep-range-surveyor", name: "Deep-range surveyor", job: "survey", weights: ["heavy"], vessels: [{ hull: "surveyor", count: 1, role: "lead" }, { hull: "tender", count: 1, role: "escort" }] },
+    { id: "survey-flotilla", name: "Survey flotilla", job: "survey", weights: ["heavy"], vessels: [{ hull: "surveyor", count: 1, role: "lead" }, { hull: "probe", count: 3, role: "escort" }] },
   ],
   cargo: [
     { id: "ore-samples", label: "ore samples", weights: ["light"] },

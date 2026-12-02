@@ -59,7 +59,7 @@ test("empty and unmatched catalogues use null and plain fallbacks", () => {
   const empty = { ...BUILTIN, formations: [], cargo: [] };
   assert.deepEqual(pickFormation(empty, { job: "survey", weight: "light", faction: "none" }, mulberry32(1)), PLAIN_FORMATION);
   assert.equal(pickCargo(empty, "light", mulberry32(1)), null);
-  assert.deepEqual(pickFormation(BUILTIN, { job: "survey", weight: "light", faction: "none" }, mulberry32(1)), PLAIN_FORMATION);
+  assert.deepEqual(pickFormation(BUILTIN, { job: "survey", weight: "unknown", faction: "none" }, mulberry32(1)), PLAIN_FORMATION);
   assert.equal(pickCargo(BUILTIN, "unknown", mulberry32(1)), null);
 });
 
