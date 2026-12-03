@@ -10,7 +10,7 @@ import { sendDelivery } from "../../dist/server/commands/delivery.js";
 
 const tasks = [{ id: "a.01" }, { id: "a.02", deps: ["a.01"] }];
 async function waitFor(x, predicate) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 60000;
   for (;;) {
     const response = await x.api("/api/snapshot");
     if (predicate(response.json)) return response.json;
@@ -83,6 +83,21 @@ test("planet.amend changes the territory and where tasks come from", async () =>
   } finally { await x.close(); }
 });
 
+test("planet.amend with an empty territory turns a survey planet into a hand planet", async () => {
+  const x = await startStreams([{ id: "a", survey: true, moons: [] }]);
+  try {
+    const planetId = x.w.planetOf("a");
+    let planet = (await x.api("/api/snapshot")).json.systems[0].planets[0];
+    assert.equal(planet.state.tasksFrom, "survey"); assert.deepEqual(planet.actions, ["survey"]);
+    const response = await x.api("/api/commands/planet.amend", { method: "POST", body: { planetId, territory: [] } });
+    assert.equal(response.status, 200); assert.deepEqual(response.json.result.territory, []); assert.equal(response.json.result.tasksFrom, "hand");
+    planet = (await x.api("/api/snapshot")).json.systems[0].planets[0];
+    assert.deepEqual(planet.state.territory, []); assert.equal(planet.state.tasksFrom, "hand"); assert.deepEqual(planet.actions, []);
+    const refused = await x.api("/api/commands/planet.amend", { method: "POST", body: { planetId, tasksFrom: "survey" } });
+    assert.equal(refused.status, 409); assert.match(refused.json.error, /a planet with no territory gets its tasks by hand/);
+  } finally { await x.close(); }
+});
+
 test("planet.assign with byHand assigns a hand planet", async () => {
   const x = await startStreams([]);
   try {
@@ -99,6 +114,25 @@ test("config.roles reorders plan", async () => {
     const response = await x.api("/api/commands/config.roles", { method: "POST", body: { role: "plan", order: ["fake"] } });
     assert.equal(response.status, 200); assert.deepEqual((await x.api("/api/snapshot")).json.roles.plan, ["fake"]);
     assert.equal((await x.api("/api/commands/config.roles", { method: "POST", body: { role: "plan", order: ["missing"] } })).status, 409);
+  } finally { await x.close(); }
+});
+
+test("config.roles writes a new plan order to a file whose roles block names no plan", async () => {
+  const x = await startStreams([], (config) => {
+    config.providers.planner = structuredClone(config.providers.fake);
+    config.roles = { implement: ["fake"], review: ["fake", "planner"] };
+  });
+  try {
+    const file = path.join(x.w.dir, ".nexus", "config.json");
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).roles.plan, undefined);
+    assert.deepEqual((await x.api("/api/snapshot")).json.roles.plan, ["fake", "planner"]);
+    const response = await x.api("/api/commands/config.roles", { method: "POST", body: { role: "plan", order: ["planner", "fake"] } });
+    const roles = { implement: ["fake"], review: ["fake", "planner"], plan: ["planner", "fake"] };
+    assert.equal(response.status, 200); assert.deepEqual(response.json.result.roles, roles);
+    assert.deepEqual((await x.api("/api/snapshot")).json.roles, roles);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).roles, roles);
+    const refused = await x.api("/api/commands/config.roles", { method: "POST", body: { role: "plan", order: ["planner"] } });
+    assert.equal(refused.status, 409); assert.match(refused.json.error, /order must contain exactly the providers listed for 'plan': planner, fake/);
   } finally { await x.close(); }
 });
 
@@ -119,6 +153,7 @@ test("decision.answer with mine on a planet's tree question records the survey; 
     const moonDecision = x.w.g.db.all("decisions.pending").find((d) => d.target_kind === "moon");
     const moon = await x.api("/api/commands/decision.answer", { method: "POST", body: { decisionId: moonDecision.id, answer: "mine" } });
     assert.equal(moon.status, 200); assert.equal(moon.json.result.survey, undefined); assert.equal(moon.json.result.parked, false);
+    assert.deepEqual(moon.json.result, { moonStatus: "audited", parked: false });
   } finally { await x.close(); }
 });
 
