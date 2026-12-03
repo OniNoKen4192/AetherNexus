@@ -131,8 +131,9 @@ test("transfer and supply actions remain available", async () => { const w = awa
   await landMoon(w, "U1"); delivered(w, "up"); assert.deepEqual(planetActions(w.g, w.planetOf("down")), ["supply"]); stable(w);
 } finally { w.cleanup(); } });
 
-test("roundabout scheduler does not plan survey yet", async () => { const w = await worldWithStreams([{ id: "a", survey: true, moons: [] }]); try {
-  assert.deepEqual(planWithHolds(w.g, { ownPid: process.pid, rung: "roundabout" }).actions.filter((action) => action.planetId === w.planetOf("a")), []); stable(w);
+test("roundabout scheduler plans the survey for a ready planet", async () => { const w = await worldWithStreams([{ id: "a", survey: true, moons: [] }]); try {
+  assert.deepEqual(planWithHolds(w.g, { ownPid: process.pid, rung: "roundabout" }).actions.filter((action) => action.planetId === w.planetOf("a")),
+    [{ action: "survey", taskId: "", first: false, planetId: w.planetOf("a") }]); stable(w);
 } finally { w.cleanup(); } });
 
 test("out of fuel after a rejection leaves the survey rejected", async () => { const w = await worldWithStreams([{ id: "a", survey: true, moons: [] }]); try {

@@ -6,6 +6,7 @@ import { dockCargo } from "../commands/dock.js";
 import { sendDelivery } from "../commands/delivery.js";
 import { parkMoonOnly, parkStaleMoon, recallStaleMoon } from "../commands/park.js";
 import { recordVerdict, sendCustoms } from "../commands/customs.js";
+import { parkStaleSurvey, recallStaleSurvey, sendSurvey } from "../commands/survey.js";
 import { sendSupplies, sendTransfer } from "../commands/transfer.js";
 import { loadMoon, moonScope } from "../dispatch.js";
 import { Refusal } from "../errors.js";
@@ -63,8 +64,13 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     const highestDelivered = g.db.all("planets.bySystem", { system_id: planet["system_id"] })
       .reduce((highest, row) => Math.max(highest, Number(row["delivered_event_id"]) || 0), 0);
     const newest = g.db.all("voyages.carryByPlanet", { planet_id: planetId }).at(-1);
+    const newestSurvey = g.db.all("voyages.planByPlanet", { planet_id: planetId }).at(-1);
+    const rejected = g.db.all("events.kindByPlanet", { kind: "survey.rejected", planet_id: planetId }).length;
+    const pending = g.db.all("decisions.pendingByTarget", { target_id: planetId }).length;
     return [planet["cargo_event_id"], planet["delivered_event_id"], planet["supplied_event_id"], highestDelivered,
-      newest?.["id"] ?? null, newest?.["status"] ?? null].join("\n");
+      newest?.["id"] ?? null, newest?.["status"] ?? null,
+      newestSurvey?.["id"] ?? null, newestSurvey?.["status"] ?? null, rejected, planet["surveyed_event_id"], pending,
+      planet["mission"], planet["territory"], planet["tasks_from"]].join("\n");
   };
   /** A notice for the Bridge that is not about one moon's attempt. The same text is not repeated pass after pass. */
   const notice = (message: string): void => {
@@ -76,6 +82,22 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   async function execute(a: PlannedAction): Promise<void> {
     if (a.action === "transfer") { sendTransfer(g, { planetId: a.planetId! }); return; }
     if (a.action === "supply") { sendSupplies(g, { planetId: a.planetId! }); return; }
+    if (a.action === "park_stale_survey") { parkStaleSurvey(g, { planetId: a.planetId! }); return; }
+    if (a.action === "recall_stale_survey") { recallStaleSurvey(g, { planetId: a.planetId! }); return; }
+    if (a.action === "survey") {
+      const planetId = a.planetId!;
+      busy.add(planetId);
+      try {
+        await runner.start(planetId, ({ signal, onLaunched }) => sendSurvey(g, { planetId, signal, onLaunched }).finally(() => {
+          busy.delete(planetId);
+          wake();
+        }));
+      } catch (error) {
+        busy.delete(planetId);
+        throw error;
+      }
+      return;
+    }
     if (a.action === "dock") { dockCargo(g, { taskId: a.taskId }); return; }
     if (a.action === "park_stale") { parkStaleMoon(g, { taskId: a.taskId, reason: "the voyage's process is gone", details: "parked by the scheduler: the voyage's process is gone" }); return; }
     if (a.action === "recall_stale") { recallStaleMoon(g, { taskId: a.taskId }); return; }
@@ -104,6 +126,23 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
    * same role was launched for the moon since.
    */
   function recordHold(hold: Hold): void {
+    if (hold.planetId) {
+      const planet = g.db.get("planets.byId", { id: hold.planetId })!;
+      const events = g.db.all<EventRow>("events.since", { id: 0 }).map(rowToEvent).filter((e) => e.planet_id === hold.planetId);
+      for (let i = events.length - 1; i >= 0; i--) {
+        const e = events[i]!;
+        if (e.kind === "voyage.launched" && e.payload["role"] === "plan") break;
+        if (e.kind !== "limiter.held" || e.payload["planet_id"] !== hold.planetId) continue;
+        if (e.payload["provider"] === hold.provider && e.payload["reason"] === hold.reason && e.payload["until"] === hold.until) return;
+        break;
+      }
+      append(g.db, {
+        kind: "limiter.held", system_id: planet["system_id"] as string, planet_id: hold.planetId,
+        payload: { planet_id: hold.planetId, role: "plan", provider: hold.provider, reason: hold.reason,
+          ...(hold.until !== undefined ? { until: hold.until } : {}) },
+      });
+      return;
+    }
     const moon = loadMoon(g, hold.taskId);
     const events = g.db.all<EventRow>("events.byAssignment", { assignment_id: moon.assignment_id }).map(rowToEvent);
     for (let i = events.length - 1; i >= 0; i--) {
@@ -124,12 +163,13 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     for (const hold of holds) {
       if (stopped) return;
       try { recordHold(hold); }
-      catch (error) { notice(`the scheduler could not record that ${hold.taskId} is waiting on ${hold.provider} fuel: ${messageOf(error)}`); }
+      catch (error) { notice(`the scheduler could not record that ${hold.planetId ?? hold.taskId} is waiting on ${hold.provider} fuel: ${messageOf(error)}`); }
     }
     for (const [k, record] of failed) if (statusOf(record.taskId) !== record.status) failed.delete(k);
     for (const action of actions) {
       if (stopped) return;
-      if (action.action === "transfer" || action.action === "supply") {
+      if (action.action === "transfer" || action.action === "supply" || action.action === "survey"
+        || action.action === "park_stale_survey" || action.action === "recall_stale_survey") {
         const planetId = action.planetId!;
         const failureKey = planetKey(action), stateKey = planetStateKey(planetId);
         if (failedPlanets.get(failureKey) === stateKey) continue;
@@ -147,9 +187,13 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
           catch { stillPlanned = false; }
           if (!stillPlanned) continue;
           failedPlanets.set(failureKey, planetStateKey(planetId));
-          runner.report({ taskId: planetId, message: action.action === "transfer"
+          const message = action.action === "transfer"
             ? `the scheduler could not send the transfer for ${planetId}: ${messageOf(error)}`
-            : `the scheduler could not send supplies to ${planetId}: ${messageOf(error)}` });
+            : action.action === "supply" ? `the scheduler could not send supplies to ${planetId}: ${messageOf(error)}`
+            : action.action === "survey" ? `the scheduler could not send the survey for ${planetId}: ${messageOf(error)}`
+            : action.action === "park_stale_survey" ? `the scheduler could not set the survey ship of ${planetId} adrift: ${messageOf(error)}`
+            : `the scheduler could not recall the survey ship of ${planetId}: ${messageOf(error)}`;
+          runner.report({ taskId: planetId, message });
         }
         continue;
       }
