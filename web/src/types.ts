@@ -17,7 +17,21 @@ export type PoolView = {
 export type FuelWait = { provider: string; reason: string; until?: string };
 export type RefuelOffer = { provider: string; model: string };
 export type ShipView = Row & { formation: { id: string; name: string; vessels: { hull: string; count: number; role: string }[] } };
-export type PlanetAction = "transfer" | "supply";
+export type SurveyView = {
+  status: "none" | "in_flight" | "charted" | "rejected" | "adrift";
+  voyage_id: string | null;
+  tasks: string[];
+  overview_path: string | null;
+  findings: string[];
+  kind: "check" | "concerns" | null;
+  reason: string | null;
+  ship: string | null;
+  stale: boolean;
+  unrecorded: boolean;
+  rejectionsInARow: number;
+};
+export type PlanetSurvey = SurveyView & { overview: string | null };
+export type PlanetAction = "transfer" | "supply" | "survey";
 export type Stop = { target_kind: "galaxy" | "system" | "planet" | "moon"; target_id: string; task_id: string | null; note: string; since: string };
 export type TrafficAction = "stop_traffic" | "resume_traffic";
 export type PlanetState = {
@@ -27,12 +41,16 @@ export type PlanetState = {
   reconciling: { taskId: string; files: number } | null;
   adrift: { voyageId: string; reason: string; to: "hq" | "planet" } | null;
   stopped: Stop | null;
+  survey: SurveyView;
+  tasksFrom: "survey" | "hand";
+  territory: string[];
   line: string;
 };
 export type HqView = { delivered: number; streams: number };
 export type CargoLore = { stream_id: string; label: string; description: string; manufacturer?: string; designation?: string };
 export type PlanetRow = Row & {
   moons: Row[]; stage?: number | null; blocked?: string | null; state?: PlanetState; actions?: PlanetAction[];
+  survey?: PlanetSurvey;
   traffic_actions?: TrafficAction[];
   cargo_lore?: { outgoing: CargoLore | null; incoming: CargoLore[] };
 };
@@ -47,7 +65,7 @@ export type VoyageView = Row & {
 export type Snapshot = {
   cursor: number; repo: string; rung: string; ready_to_send: number;
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
-  roles: { implement: string[]; review: string[] };
+  roles: { implement: string[]; review: string[]; plan: string[] };
   systems: (Row & { hq?: HqView; planets: PlanetRow[]; stopped?: Stop | null; traffic_actions?: TrafficAction[] })[];
   stops?: Stop[]; traffic_actions?: TrafficAction[];
   voyages: VoyageView[];

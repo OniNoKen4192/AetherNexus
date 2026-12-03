@@ -160,3 +160,10 @@ textarea.field { font-family: inherit; resize: vertical; }
 
 /* An open retire form takes its own line: the left column is too narrow to hold it beside the ship's name. */
 .fleet-ship > .fleet-retire { flex-basis: 100%; }
+
+.planet-survey { margin: 4px 8px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); }
+.planet-survey.attention { border-color: var(--warn); }
+.planet-survey summary { cursor: pointer; }
+.planet-survey.attention summary { color: var(--warn); }
+.planet-survey pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
+.planet-survey ul { margin: 4px 0; padding-left: 24px; }

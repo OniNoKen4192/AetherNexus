@@ -59,7 +59,7 @@ test("planet commands use the transfer endpoints and labels", () => {
 });
 
 test("planet action reader keeps only actions on offer", () => {
-  assert.deepEqual(planetActionsOf({ actions: ["transfer", "unknown", 3, "supply"] }), ["transfer", "supply"]);
+  assert.deepEqual(planetActionsOf({ actions: ["transfer", "unknown", 3, "survey", "supply"] }), ["transfer", "survey", "supply"]);
   assert.deepEqual(planetActionsOf({}), []);
   assert.deepEqual(planetActionsOf({ actions: "transfer" }), []);
 });
@@ -71,13 +71,17 @@ test("planet state reader accepts full and minimal states", () => {
     waitingOn: [{ stream: "pricing", reason: "dependency" }], supplyDue: true,
     reconciling: { taskId: "T1", files: 4 },
     adrift: { voyageId: "V1", reason: "lost", to: "hq" }, stopped: null, line: "x",
+    survey: { status: "none", voyage_id: null, tasks: [], overview_path: null, findings: [], kind: null, reason: null, ship: null, stale: false, unrecorded: false, rejectionsInARow: 0 },
+    tasksFrom: "hand", territory: [],
   };
   assert.deepEqual(asPlanetState(full), full);
   const minimal = asPlanetState({ line: "x" });
   assert.deepEqual(minimal, {
     planetId: "", streamId: "", moons: { assigned: 0, settled: 0 },
     holdsCargo: false, cargoUnits: 0, cargoReady: false, delivered: false,
-    waitingOn: [], supplyDue: false, reconciling: null, adrift: null, stopped: null, line: "x",
+    waitingOn: [], supplyDue: false, reconciling: null, adrift: null, stopped: null,
+    survey: { status: "none", voyage_id: null, tasks: [], overview_path: null, findings: [], kind: null, reason: null, ship: null, stale: false, unrecorded: false, rejectionsInARow: 0 },
+    tasksFrom: "hand", territory: [], line: "x",
   });
   for (const value of [null, "x", {}, { line: 3 }]) assert.equal(asPlanetState(value), null);
 });

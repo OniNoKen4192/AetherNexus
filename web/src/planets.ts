@@ -1,9 +1,66 @@
-import type { PlanetAction, PlanetRow, PlanetState, Row, Stop } from "./types";
+import type { PlanetAction, PlanetRow, PlanetState, PlanetSurvey, Row, Stop, SurveyView } from "./types";
 
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const string = (value: unknown): string => typeof value === "string" ? value : "";
 const number = (value: unknown): number => typeof value === "number" && Number.isFinite(value) ? value : 0;
+
+export function asSurvey(value: unknown): PlanetSurvey | null {
+  const survey = record(value);
+  if (survey === null) return null;
+  const status = survey["status"];
+  if (status !== "none" && status !== "in_flight" && status !== "charted" && status !== "rejected" && status !== "adrift") return null;
+  const strings = (candidate: unknown): string[] => Array.isArray(candidate)
+    ? candidate.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const nullableString = (candidate: unknown): string | null => typeof candidate === "string" ? candidate : null;
+  return {
+    status,
+    voyage_id: nullableString(survey["voyage_id"]),
+    tasks: strings(survey["tasks"]),
+    overview_path: nullableString(survey["overview_path"]),
+    findings: strings(survey["findings"]),
+    kind: survey["kind"] === "check" || survey["kind"] === "concerns" ? survey["kind"] : null,
+    reason: nullableString(survey["reason"]),
+    ship: nullableString(survey["ship"]),
+    stale: typeof survey["stale"] === "boolean" ? survey["stale"] : false,
+    unrecorded: typeof survey["unrecorded"] === "boolean" ? survey["unrecorded"] : false,
+    rejectionsInARow: number(survey["rejectionsInARow"]),
+    overview: nullableString(survey["overview"]),
+  };
+}
+
+export function surveySummary(survey: PlanetSurvey | SurveyView): string | null {
+  return survey.status === "charted"
+    ? `Survey ▸ ${survey.tasks.join(" · ")} (${survey.tasks.length})`
+    : null;
+}
+
+export function surveySection(survey: PlanetSurvey):
+  | { kind: "charted"; summary: string; tasks: string[]; overview: string }
+  | { kind: "rejected"; heading: "Survey rejected" | "Survey raised concerns"; findings: string[] }
+  | null {
+  if (survey.status === "charted") {
+    return {
+      kind: "charted",
+      summary: surveySummary(survey) as string,
+      tasks: survey.tasks,
+      overview: survey.overview ?? "(the overview file is gone)",
+    };
+  }
+  if (survey.status === "rejected") {
+    return {
+      kind: "rejected",
+      heading: survey.kind === "concerns" ? "Survey raised concerns" : "Survey rejected",
+      findings: survey.findings,
+    };
+  }
+  return null;
+}
+
+export function surveyNeedsAttention(state: PlanetState): boolean {
+  return state.survey.status === "adrift" || state.survey.status === "rejected";
+}
 
 export function asPlanetState(value: unknown): PlanetState | null {
   const asStop = (candidate: unknown): Stop | null => {
@@ -28,6 +85,8 @@ export function asPlanetState(value: unknown): PlanetState | null {
     : [];
   const reconciling = record(state["reconciling"]);
   const adrift = record(state["adrift"]);
+  const readSurvey = asSurvey(state["survey"]) ?? asSurvey({ status: "none" }) as PlanetSurvey;
+  const { overview: _overview, ...survey } = readSurvey;
   return {
     planetId: string(state["planetId"]),
     streamId: string(state["streamId"]),
@@ -45,13 +104,18 @@ export function asPlanetState(value: unknown): PlanetState | null {
       ? { voyageId: adrift["voyageId"], reason: adrift["reason"], to: adrift["to"] }
       : null,
     stopped: asStop(state["stopped"]),
+    survey,
+    tasksFrom: state["tasksFrom"] === "survey" ? "survey" : "hand",
+    territory: Array.isArray(state["territory"])
+      ? state["territory"].filter((entry): entry is string => typeof entry === "string")
+      : [],
     line: state["line"],
   };
 }
 
 export function planetActionsOf(planet: PlanetRow): PlanetAction[] {
   return Array.isArray(planet.actions)
-    ? planet.actions.filter((action): action is PlanetAction => action === "transfer" || action === "supply")
+    ? planet.actions.filter((action): action is PlanetAction => action === "transfer" || action === "supply" || action === "survey")
     : [];
 }
 
@@ -82,10 +146,13 @@ export function unstaged(planets: PlanetRow[]): PlanetRow[] {
 
 export function planetCommand(action: PlanetAction, planetId: string):
   | { name: "transfer.send"; body: { planetId: string }; label: "Send transfer" }
-  | { name: "supplies.send"; body: { planetId: string }; label: "Send supplies" } {
+  | { name: "supplies.send"; body: { planetId: string }; label: "Send supplies" }
+  | { name: "survey.send"; body: { planetId: string }; label: "Send survey" } {
   return action === "transfer"
     ? { name: "transfer.send", body: { planetId }, label: "Send transfer" }
-    : { name: "supplies.send", body: { planetId }, label: "Send supplies" };
+    : action === "supply"
+      ? { name: "supplies.send", body: { planetId }, label: "Send supplies" }
+      : { name: "survey.send", body: { planetId }, label: "Send survey" };
 }
 
 export function hqText(hq: unknown): string | null {
