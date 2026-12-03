@@ -298,7 +298,16 @@ export function recordSurvey(g: Galaxy, planetId: string, voyageId: string): Sur
     taken: (id) => { const moon = g.db.get<MoonRow>("moons.byTask", { task_id: id }); return moon !== undefined && moon.planet_id !== planetId; },
     routing: g.config.routing, pipeline: g.config.pipeline,
   });
-  if (findings.length > 0) return reject("check", findings);
+  if (findings.length > 0) {
+    // The same reply passed when its record began (a moon holds one of its tasks, or one of its spec files is written), so
+    // what changed is the planet or the config since the cut. Rejecting now would leave those files and moons behind on a
+    // planet that reads "rejected" and can never be surveyed again: refuse instead, and write nothing.
+    const begun = parsed.specs.some((spec) => /^[\w.-]+$/.test(spec.taskId) && (
+      g.db.get<MoonRow>("moons.byTask", { task_id: spec.taskId })?.planet_id === planetId
+      || fs.existsSync(path.join(g.repoRoot, folder(g.config.pipeline.tasks_dir), `${spec.taskId}.md`))));
+    if (begun) throw new Refusal(`the record of the survey of planet ${planet.name} was begun and no longer passes the plan check: ${findings.join("; ")} — undo what changed since (nexus planet amend, or the config) and send the survey again`);
+    return reject("check", findings);
+  }
 
   // It passed. In this order: tree.written and the files, the moons, then planet.surveyed (design §4.4).
   const overviewRel = `${folder(g.config.pipeline.plans_dir)}/${planet.system_id}-${planet.stream_id}.md`;

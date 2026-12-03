@@ -40,6 +40,8 @@ export type PlanCheckInput = {
 const STATUS_LINE = /^SURVEY:[ \t]*(CHARTED|CONCERNS)[ \t]*$/m;
 const SPEC_HEADER = /^===[ \t]*SPEC[ \t]+(\S+)[ \t]*===$/;
 const FENCE = /^```/;
+/** The makings of a marker anywhere in a line: `===` right before SPEC, END SPEC, OVERVIEW or CONCERNS. */
+const NEAR_MARKER = /===[ \t]*(?:END[ \t]+SPEC|SPEC|OVERVIEW|CONCERNS)\b/;
 
 /** Drop one code fence wrapped round the whole text: a first line that opens a fence and a last line that closes one. */
 function unfence(lines: string[]): string[] {
@@ -66,6 +68,9 @@ export function parseSurvey(raw: string): ParsedSurvey {
   for (const line of lines) {
     const marker = line.startsWith("===") ? line.trim() : null;
     if (marker === null || !/^===\s/.test(marker)) {
+      // A line that is plainly meant as a marker but is not written as one (indented, wrapped in emphasis, run together)
+      // must not pass as prose: the block it opens would be dropped and the survey would chart fewer tasks than it holds.
+      if (NEAR_MARKER.test(line)) findings.push(`unknown marker line: ${line.trim()}`);
       if (section === "overview") overview.push(line);
       else if (section === "concerns") concerns.push(line);
       else if (section === "spec") open!.lines.push(line);
@@ -117,6 +122,8 @@ function hintOf(body: string): string | undefined {
 /** A Touch entry must name one file: no wildcard, no folder, nothing that leaves the repository. */
 function plainFile(entry: string, normalised: string): boolean {
   if (normalised === "" || /[*?[\]{}]/.test(entry) || /[/\\]$/.test(entry.trim())) return false;
+  // One file, one spelling: `a//b` and `a/./b` name the same file as `a/b` and would slip past every rule that compares paths.
+  if (normalised.split("/").some((segment) => segment === "" || segment === ".")) return false;
   return !isUnsafeRelPath(normalised);
 }
 

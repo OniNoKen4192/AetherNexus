@@ -173,3 +173,37 @@ test("a rejection cut short before its event is written once by the next send", 
   assert.equal(w.g.db.all("voyages.planByPlanet", { planet_id: w.planetOf("a") }).length, 2);
   finish(w);
 });
+
+// ---- found by the whole-branch review ----
+
+test("a record that had begun is never turned into a rejection by a later amendment: the finish is refused until it fits again", async () => {
+  const { amendPlanet } = await import("../../dist/server/commands/assign.js");
+  const w = await world(); chart(w, "a", two);
+  const restore = dieAt(w, "moon.assigned", 2);   // both specs and the overview are written, a.01 is assigned
+  await assert.rejects(sendSurvey(w.g, { planetId: w.planetOf("a") }), /the process died here/); restore();
+  amendPlanet(w.g, { planetId: w.planetOf("a"), territory: ["src/a/a.01.js"] });   // a.02 no longer fits
+
+  const before = w.g.db.get("events.maxId").id;
+  const refusal = (e) => e instanceof Refusal && /was begun and no longer passes the plan check/.test(e.message) && /a\.02/.test(e.message);
+  await assert.rejects(sendSurvey(w.g, { planetId: w.planetOf("a") }), refusal);
+  await assert.rejects(sendSurvey(w.g, { planetId: w.planetOf("a") }), refusal, "the same answer the second time");
+  assert.equal(w.g.db.get("events.maxId").id, before, "nothing was written");
+  assert.equal(count(w, "survey.rejected"), 0);
+  assert.equal(planetState(w.g, w.planetOf("a")).survey.unrecorded, true);
+  assert.ok(planetActions(w.g, w.planetOf("a")).includes("survey"), "the finish stays on offer");
+
+  amendPlanet(w.g, { planetId: w.planetOf("a"), territory: ["src/a/**"] });   // put back: the record can finish
+  const r = await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  assert.deepEqual([r.outcome, r.flew, r.tasks], ["charted", false, ["a.01", "a.02"]]);
+  assert.equal(count(w, "planet.surveyed"), 1);
+  finish(w);
+});
+
+test("a reply that fails the check with nothing written is still a plain rejection", async () => {
+  const w = await world();
+  scriptSurvey(w, "a", surveyReply({ specs: [{ taskId: "a.01", text: surveySpec("a.01", { touch: ["docs/outside.md"] }) }] }));
+  const r = await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  assert.deepEqual([r.outcome, r.kind], ["rejected", "check"]);
+  assert.equal(count(w, "survey.rejected"), 1);
+  finish(w);
+});

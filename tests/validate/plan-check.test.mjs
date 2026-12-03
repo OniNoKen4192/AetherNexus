@@ -224,3 +224,33 @@ test("the reply's own findings come first, and the rules still run on what was r
   const cut = whole.slice(0, whole.lastIndexOf("=== END SPEC ==="));
   assert.deepEqual(planCheck(parseSurvey(cut), input()), ["spec block a.02 has no end marker (the reply was cut short)", "a.01: 'docs/x.md' is outside the territory of stream a"]);
 });
+
+// ---- found by the whole-branch review ----
+
+test("a marker line that is decorated, indented or run together is a finding, never dropped as prose", () => {
+  const second = surveySpec("a.02", { deps: ["a.01"] });
+  const cases = [
+    ["**=== SPEC a.02 ===**", "**=== END SPEC ===**"],
+    ["  === SPEC a.02 ===", "  === END SPEC ==="],
+    ["===SPEC a.02===", "===END SPEC==="],
+  ];
+  for (const [open, close] of cases) {
+    const raw = `${surveyReply({ specs: [spec("a.01")] })}\n${open}\n${second}\n${close}\n`;
+    const parsed = parseSurvey(raw);
+    assert.ok(parsed.findings.includes(`unknown marker line: ${open.trim()}`), open);
+    assert.ok(planCheck(parsed, input()).length > 0, `${open}: the survey does not pass with a task missing`);
+  }
+  for (const line of ["  === OVERVIEW ===", "**=== CONCERNS ===**"]) {
+    assert.ok(parseSurvey(`SURVEY: CHARTED\n${line}\ntext\n`).findings.includes(`unknown marker line: ${line.trim()}`), line);
+  }
+  // prose that only mentions the words is still prose
+  assert.deepEqual(parseSurvey(surveyReply({ specs: good(), overview: "The overview covers two specs. Concerns: none." })).findings, []);
+});
+
+test("rule 4: a Touch path with an empty or a dot segment is not a plain file path", () => {
+  for (const bad of ["src/a//auth.ts", "src/a/./auth.ts", "src//a/x.js", "src/a/.//x.js"]) {
+    assert.deepEqual(check([spec("a.01", { touch: [bad] })]), [`a.01: Touch entry '${bad}' is not a plain file path`], bad);
+  }
+  // so two spellings of one file cannot dodge the excluded-path rule or the ordering rule
+  assert.ok(check([spec("a.01", { touch: ["src/a/x.js"] }), spec("a.02", { touch: ["src/a/./x.js"] })]).length > 0);
+});
