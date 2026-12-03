@@ -1,14 +1,15 @@
 import path from "node:path";
 import { GitRefusal } from "../../core/git.js";
 import { TransitionRefused } from "../../core/transitions.js";
-import { assignMoon, assignPlanet } from "../commands/assign.js";
+import { amendPlanet, assignMoon, assignPlanet } from "../commands/assign.js";
+import { answerQuestion } from "../commands/answer.js";
 import { setAutomationLevel, setRoleOrder } from "../commands/config.js";
-import { answerDecision } from "../commands/decision.js";
 import { dockCargo } from "../commands/dock.js";
 import { sendDelivery } from "../commands/delivery.js";
 import { cancelDelivery, parkStaleMoon, replyMoon, retireShip } from "../commands/park.js";
 import { recordVerdict, sendCustoms } from "../commands/customs.js";
 import { createSystem } from "../commands/system.js";
+import { sendSurvey } from "../commands/survey.js";
 import { sendSupplies, sendTransfer } from "../commands/transfer.js";
 import { resumeTraffic, stopTraffic } from "../commands/traffic.js";
 import { loadMoon } from "../dispatch.js";
@@ -28,7 +29,8 @@ const boolean = (optional = false): Field => ({ type: "boolean", ...(optional ? 
 
 const COMMANDS: Record<string, Definition> = {
   "system.create": { fields: { slug: s(), title: s(), brief: s(), kind: s(true, ["feature", "bug"]), seed: { type: "integer", optional: true } }, run: (g, _r, i) => createSystem(g, i as Parameters<typeof createSystem>[1]) },
-  "planet.assign": { fields: { systemId: s(), streamId: s(), mission: s(), territory: strings(), dependsOn: strings(true), planetName: s(true) }, run: (g, _r, i) => assignPlanet(g, i as Parameters<typeof assignPlanet>[1]) },
+  "planet.assign": { fields: { systemId: s(), streamId: s(), mission: s(), territory: strings(), dependsOn: strings(true), planetName: s(true), byHand: boolean(true) }, run: (g, _r, i) => assignPlanet(g, i as Parameters<typeof assignPlanet>[1]) },
+  "planet.amend": { fields: { planetId: s(), mission: s(true), territory: strings(true), tasksFrom: s(true, ["survey", "hand"]) }, run: (g, _r, i) => amendPlanet(g, i as Parameters<typeof amendPlanet>[1]) },
   "moon.assign": { fields: { planetId: s(), specPath: s(), moonName: s(true) }, run: (g, _r, i) => {
     const target = path.resolve(g.repoRoot, i["specPath"] as string);
     const rel = path.relative(path.resolve(g.repoRoot), target);
@@ -37,6 +39,7 @@ const COMMANDS: Record<string, Definition> = {
   } },
   "delivery.send": { fields: { taskId: s(), provider: s(true), override: boolean(true), refuel: boolean(true) }, run: (g, runner, i) => runner.start(i["taskId"] as string, ({ signal, onLaunched }) => sendDelivery(g, { ...(i as { taskId: string; provider?: string; override?: boolean; refuel?: boolean }), signal, onLaunched })) },
   "customs.send": { fields: { taskId: s(), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start(i["taskId"] as string, ({ signal, onLaunched }) => sendCustoms(g, { ...(i as { taskId: string; provider?: string; override?: boolean }), signal, onLaunched })) },
+  "survey.send": { fields: { planetId: s(), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start(i["planetId"] as string, ({ signal, onLaunched }) => sendSurvey(g, { ...(i as { planetId: string; provider?: string; override?: boolean }), signal, onLaunched })) },
   "verdict.record": { fields: { taskId: s() }, run: (g, _r, i) => recordVerdict(g, i as Parameters<typeof recordVerdict>[1]) },
   "cargo.dock": { fields: { taskId: s() }, run: (g, _r, i) => dockCargo(g, i as Parameters<typeof dockCargo>[1]) },
   "transfer.send": { fields: { planetId: s() }, run: (g, _r, i) => sendTransfer(g, i as Parameters<typeof sendTransfer>[1]) },
@@ -62,9 +65,9 @@ const COMMANDS: Record<string, Definition> = {
     return parkStaleMoon(g, i as Parameters<typeof parkStaleMoon>[1]);
   } },
   "fleet.retire": { fields: { shipId: s(), reason: s() }, run: (g, _r, i) => { retireShip(g, i as Parameters<typeof retireShip>[1]); return { retired: true }; } },
-  "config.roles": { fields: { role: s(false, ["implement", "review"]), order: strings() }, run: (g, _r, i) => setRoleOrder(g, i as Parameters<typeof setRoleOrder>[1]) },
+  "config.roles": { fields: { role: s(false, ["implement", "review", "plan"]), order: strings() }, run: (g, _r, i) => setRoleOrder(g, i as Parameters<typeof setRoleOrder>[1]) },
   "config.automation": { fields: { level: s() }, run: (g, _r, i) => setAutomationLevel(g, i as Parameters<typeof setAutomationLevel>[1]) },
-  "decision.answer": { fields: { decisionId: { type: "integer" }, answer: s(false, ["mine", "not_mine"]) }, run: (g, _r, i) => answerDecision(g, i as Parameters<typeof answerDecision>[1]) },
+  "decision.answer": { fields: { decisionId: { type: "integer" }, answer: s(false, ["mine", "not_mine"]) }, run: (g, _r, i) => answerQuestion(g, i as Parameters<typeof answerQuestion>[1]) },
 };
 
 function validate(body: unknown, fields: Record<string, Field>): Record<string, unknown> {
@@ -99,7 +102,7 @@ export async function runCommand(g: Galaxy, runner: VoyageRunner, name: string, 
   if (!Object.hasOwn(COMMANDS, name)) throw new UnknownCommand(`unknown command '${name}'`);
   const command = COMMANDS[name]!;
   const result = await command.run(g, runner, validate(body, command.fields));
-  if (name === "delivery.send" || name === "customs.send") {
+  if (name === "delivery.send" || name === "customs.send" || name === "survey.send") {
     const answer = result as { launched: boolean; voyageId?: string; result?: unknown };
     if (answer.launched) return { status: 202, body: { voyageId: answer.voyageId! } };
     return { status: 200, body: { result: answer.result } };
