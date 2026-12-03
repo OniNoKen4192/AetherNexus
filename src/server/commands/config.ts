@@ -8,7 +8,7 @@ import { recordTreeWrite } from "../dispatch.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 
-type Role = "implement" | "review";
+type Role = "implement" | "review" | "plan";
 type JsonObject = Record<string, unknown>;
 export type SelectableRung = "manual" | "verdicts" | "roundabout";
 
