@@ -87,13 +87,23 @@ test("planet assign --by-hand assigns a hand planet", () => {
 
 test("decision answer --mine on a planet's question prints resolved and the charted line", async () => {
   const w = setup(); try {
-    writeSurvey(w, charted, { steps: [{ delay_ms: 2000 }] });
+    writeSurvey(w, charted, { steps: [{ delay_ms: 10000 }] });
     const child = spawn(process.execPath, [CLI, "survey", "send", w.planet.planetId, "--provider", "fake", "--quiet"], { cwd: w.dir, env: w.env, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "", err = ""; child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8"); child.stdout.on("data", (chunk) => { out += chunk; }); child.stderr.on("data", (chunk) => { err += chunk; });
-    await new Promise((resolve) => setTimeout(resolve, 1000)); fs.writeFileSync(path.join(w.dir, "stray.txt"), "x\n");
-    const code = await new Promise((resolve) => child.on("close", resolve)); assert.equal(code, 2, err);
-    const id = Number(/nexus decision answer (\d+)/.exec(out)?.[1]); assert.ok(Number.isInteger(id));
-    const answered = nexus(w, "decision", "answer", String(id), "--mine");
-    assert.equal(answered.code, 0, answered.err); assert.match(answered.out, /^resolved; charted 2 tasks for .+: a\.01, a\.02 — overview /);
+    try {
+      let out = "", err = ""; child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8"); child.stdout.on("data", (chunk) => { out += chunk; }); child.stderr.on("data", (chunk) => { err += chunk; });
+      const deadline = Date.now() + 60000;
+      while (Date.now() < deadline) {
+        const events = JSON.parse(nexus(w, "events", "--json").out);
+        if (events.some((event) => event.kind === "voyage.launched" && event.payload?.role === "plan")) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const events = JSON.parse(nexus(w, "events", "--json").out);
+      assert.ok(events.some((event) => event.kind === "voyage.launched" && event.payload?.role === "plan"), "survey launch did not appear in the event log within 60 seconds");
+      fs.writeFileSync(path.join(w.dir, "stray.txt"), "x\n");
+      const code = await new Promise((resolve) => child.on("close", resolve)); assert.equal(code, 2, err);
+      const id = Number(/nexus decision answer (\d+)/.exec(out)?.[1]); assert.ok(Number.isInteger(id));
+      const answered = nexus(w, "decision", "answer", String(id), "--mine");
+      assert.equal(answered.code, 0, answered.err); assert.match(answered.out, /^resolved; charted 2 tasks for .+: a\.01, a\.02 — overview /);
+    } finally { child.kill(); }
   } finally { w.cleanup(); }
 });
