@@ -115,9 +115,11 @@ export function planetActions(g: Galaxy, planetId: string): PlanetAction[] {
   if (moons.some((moon) => pendingTreeDecision(g, moon.task_id!))) return [];
   if (state.adrift) return [state.adrift.to === "hq" ? "transfer" : "supply"];
   if (state.reconciling) return [];
-  const maySurvey = state.territory.length > 0 && state.moons.assigned === 0
+  // A survey that came back and was not recorded (the process died mid-record) is finished by sending again, with no
+  // second flight: that is on offer whatever was assigned before the cut.
+  const maySurvey = state.survey.unrecorded || (state.territory.length > 0 && state.moons.assigned === 0
     && (state.survey.status === "none" || state.survey.status === "rejected" || state.survey.status === "adrift")
-    && state.waitingOn.length === 0 && !state.supplyDue;
+    && state.waitingOn.length === 0 && !state.supplyDue);
   return [...(state.cargoReady ? ["transfer" as const] : []), ...(state.supplyDue ? ["supply" as const] : []), ...(maySurvey ? ["survey" as const] : [])];
 }
 
