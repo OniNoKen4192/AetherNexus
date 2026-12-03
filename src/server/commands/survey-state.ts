@@ -59,7 +59,7 @@ export function surveyView(g: Galaxy, planetId: string): SurveyView {
 
 /** A pending main_tree_changed decision whose target is the planet itself. */
 export function pendingPlanetTree(g: Galaxy, planetId: string): { id: number; reasoning: string } | undefined {
-  const rows = g.db.all<{ id: number; kind: string; target_kind: string; target_id: string; reasoning: string }>("decisions.pendingByTarget", { target_id: planetId });
+  const rows = g.db.all<{ id: number; kind: string; target_kind: string; target_id: string; reasoning: string | null }>("decisions.pendingByTarget", { target_id: planetId });
   const row = rows.find((item) => item.kind === "main_tree_changed" && item.target_kind === "planet" && item.target_id === planetId);
-  return row ? { id: row.id, reasoning: row.reasoning } : undefined;
+  return row ? { id: row.id, reasoning: row.reasoning ?? "" } : undefined;
 }

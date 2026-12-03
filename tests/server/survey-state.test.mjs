@@ -134,3 +134,42 @@ test("transfer and supply actions remain available", async () => { const w = awa
 test("roundabout scheduler does not plan survey yet", async () => { const w = await worldWithStreams([{ id: "a", survey: true, moons: [] }]); try {
   assert.deepEqual(planWithHolds(w.g, { ownPid: process.pid, rung: "roundabout" }).actions.filter((action) => action.planetId === w.planetOf("a")), []); stable(w);
 } finally { w.cleanup(); } });
+
+test("out of fuel after a rejection leaves the survey rejected", async () => { const w = await worldWithStreams([{ id: "a", survey: true, moons: [] }]); try {
+  const first = launch(w, "a"); reject(w, first, "check", ["still bad"]); const second = launch(w, "a");
+  append(w.g.db, { kind: "voyage.out_of_fuel", system_id: w.systemId, planet_id: second.planetId, voyage_id: second.voyageId, ship_id: second.shipId,
+    payload: { reason: "test", details: "test" } });
+  append(w.g.db, { kind: "ship.released", system_id: w.systemId, planet_id: second.planetId, voyage_id: second.voyageId, ship_id: second.shipId,
+    payload: { voyage_id: second.voyageId, outcome: "out_of_fuel" } });
+  const survey = surveyView(w.g, second.planetId); assert.equal(survey.status, "rejected"); assert.equal(survey.voyage_id, first.voyageId);
+  assert.equal(survey.kind, "check"); assert.deepEqual(survey.findings, ["still bad"]); assert.equal(survey.rejectionsInARow, 1);
+  assert.equal(planetState(w.g, second.planetId).line, "survey rejected: still bad"); assert.deepEqual(planetActions(w.g, second.planetId), ["survey"]); stable(w);
+} finally { w.cleanup(); } });
+
+test("ground stop overrides an adrift, a rejected, an in-flight and a charted survey", async () => { const w = await worldWithStreams([
+  { id: "a", survey: true, moons: [] }, { id: "b", survey: true, moons: [] }, { id: "c", survey: true, moons: [] }, { id: "d", survey: true, moons: [] },
+]); try {
+  const a = launch(w, "a"); append(w.g.db, { kind: "voyage.adrift", system_id: w.systemId, planet_id: a.planetId, voyage_id: a.voyageId, ship_id: a.shipId,
+    payload: { reason: "lost_signal", details: "far away" } }); append(w.g.db, { kind: "ship.adrift", system_id: w.systemId, planet_id: a.planetId,
+      voyage_id: a.voyageId, ship_id: a.shipId, payload: { voyage_id: a.voyageId, outcome: "adrift" } });
+  const b = launch(w, "b"); reject(w, b, "check", ["bad"]); const c = launch(w, "c"); const d = launch(w, "d"); returned(w, d);
+  append(w.g.db, { kind: "planet.surveyed", system_id: w.systemId, planet_id: d.planetId,
+    payload: { voyage_id: d.voyageId, tasks: [], overview_path: ".nexus/d.md" } });
+  const expected = [
+    [a, "adrift", "survey adrift: lost_signal", ["survey"]], [b, "rejected", "survey rejected: bad", ["survey"]],
+    [c, "in_flight", `survey in flight (${c.shipName})`, []], [d, "charted", "no moons assigned", []],
+  ];
+  for (const [run, status, line, actions] of expected) { assert.equal(surveyView(w.g, run.planetId).status, status);
+    assert.equal(planetState(w.g, run.planetId).line, line); assert.deepEqual(planetActions(w.g, run.planetId), actions); }
+  for (const [run, status] of expected) { stopTraffic(w.g, { target: "planet", id: run.planetId });
+    assert.equal(surveyView(w.g, run.planetId).status, status); assert.equal(planetState(w.g, run.planetId).line, "ground stop");
+    assert.deepEqual(planetActions(w.g, run.planetId), []); }
+  stable(w);
+} finally { w.cleanup(); } });
+
+test("pendingPlanetTree gives an empty reasoning when the decision stores none", async () => { const w = await worldWithStreams([{ id: "a", survey: true, moons: [] }]); try {
+  const planetId = w.planetOf("a"); append(w.g.db, { kind: "decision.opened", system_id: w.systemId, planet_id: planetId,
+    payload: { kind: "main_tree_changed", target_kind: "planet", target_id: planetId } });
+  const decision = w.g.db.all("decisions.pendingByTarget", { target_id: planetId })[0];
+  assert.deepEqual(pendingPlanetTree(w.g, planetId), { id: decision.id, reasoning: "" }); stable(w);
+} finally { w.cleanup(); } });
