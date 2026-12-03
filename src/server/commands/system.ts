@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { append } from "../../db/events.js";
 import type { Row } from "../../db/open.js";
 import { generateSystem } from "../../core/bodies.js";
@@ -6,10 +8,11 @@ import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { planetActions, planetState, systemStages, type PlanetAction, type PlanetState } from "./planets.js";
 import { stopCovering, trafficActions, type StopView, type TrafficAction } from "./traffic.js";
+import type { SurveyView } from "./survey-state.js";
 
 type MoonView = Row & { stopped?: StopView | null; traffic_actions?: TrafficAction[] };
 export type PlanetView = Row & { moons: MoonView[] } & (
-  | { stage: number | null; blocked: string | null; state: PlanetState; actions: PlanetAction[]; traffic_actions: TrafficAction[] }
+  | { stage: number | null; blocked: string | null; state: PlanetState; survey: SurveyView & { overview: string | null }; actions: PlanetAction[]; traffic_actions: TrafficAction[] }
   | { stage?: undefined }
 );
 export type HqView = { delivered: number; streams: number };
@@ -50,7 +53,12 @@ export function showSystem(g: Galaxy, systemId: string): { system: Row & { stopp
     });
     const base = { ...p, moons };
     const stage = stages.get(String(p["id"]));
-    return stage === undefined ? base : { ...base, stage: stage.stage, blocked: stage.blocked, state: planetState(g, stage.planetId), actions: planetActions(g, stage.planetId), traffic_actions: trafficActions(g, "planet", stage.planetId) };
+    if (stage === undefined) return base;
+    const state = planetState(g, stage.planetId); let overview: string | null = null;
+    if (state.survey.overview_path) {
+      try { overview = fs.readFileSync(path.join(g.repoRoot, state.survey.overview_path), "utf8"); } catch { overview = null; }
+    }
+    return { ...base, stage: stage.stage, blocked: stage.blocked, state, survey: { ...state.survey, overview }, actions: planetActions(g, stage.planetId), traffic_actions: trafficActions(g, "planet", stage.planetId) };
   });
   const assigned = planets.filter((planet) => planet.stage !== undefined);
   return {

@@ -75,7 +75,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
             const owner = Number(launched?.payload["owner_pid"]);
             actions = owner !== ctx.ownPid && pidAlive(owner) ? [] : newest["direction"] === "hq" ? ["transfer"] : newest["direction"] === "planet" ? ["supply"] : [];
           } else actions = planetActions(g, planetId);
-          for (const action of actions) planetPlanned.push({ action, taskId: "", first: false, planetId });
+          for (const action of actions) if (action === "transfer" || action === "supply") planetPlanned.push({ action, taskId: "", first: false, planetId });
         }
       }
       for (const row of g.db.all("moons.byPlanet", { planet_id: planet["id"] })) {

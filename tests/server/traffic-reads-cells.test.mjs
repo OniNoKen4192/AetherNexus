@@ -99,7 +99,7 @@ test("planetState on a planet whose transfer is adrift still reads ground stop f
   const w = await worldWithMoon("happy", pin());
   try {
     const before = planetState(w.g, w.planetId);
-    assert.deepEqual(Object.keys(before), ["planetId", "streamId", "moons", "holdsCargo", "cargoUnits", "cargoReady", "delivered", "waitingOn", "supplyDue", "reconciling", "adrift", "stopped", "line"]);
+    assert.deepEqual(Object.keys(before), ["planetId", "streamId", "moons", "holdsCargo", "cargoUnits", "cargoReady", "delivered", "waitingOn", "supplyDue", "reconciling", "adrift", "stopped", "line", "survey", "tasksFrom", "territory"]);
     assert.equal(before.stopped, null);
     stopTraffic(w.g, { target: "galaxy" });
     const during = planetState(w.g, w.planetId);
