@@ -31,7 +31,7 @@ test("drop: moon dropped then barren again, branch and worktree gone, ship idle"
 test("reply/drop refuse a moon that is not parked", async () => {
   const w = await worldWithMoon("happy");
   assert.throws(() => replyMoon(w.g, { taskId: "T1", note: "x" }), /only an adrift or quarantined/);
-  assert.throws(() => cancelDelivery(w.g, { taskId: "T1" }), /only an adrift or quarantined/); w.cleanup();
+  w.cleanup();
 });
 test("retire: idle only; retired ships are not picked", async () => {
   const w = await worldWithMoon("happy"); idleShip(w.g.db); const ships = fleet(w.g).filter((s) => s.job === "delivery" && s.fleet === "fake");

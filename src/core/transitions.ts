@@ -23,7 +23,8 @@ export const MOON_TRANSITIONS: Record<string, Partial<Record<MoonStatus | "barre
   "moon.awaiting_pickup": { implementing: "awaiting_pickup", audited: "awaiting_pickup", gated: "awaiting_pickup" },
   "moon.review_abandoned": { reviewing: "audited" },
   "moon.adrift": { implementing: "adrift", audited: "adrift", reviewing: "adrift", emitted: "adrift", gated: "adrift", adrift: "adrift", quarantined: "quarantined", awaiting_pickup: "adrift" },
-  "moon.dropped": { adrift: "dropped", quarantined: "dropped", awaiting_pickup: "dropped" },
+  // emitted, gated: a task no delivery has visited can be cancelled (the command checks that none has)
+  "moon.dropped": { adrift: "dropped", quarantined: "dropped", awaiting_pickup: "dropped", emitted: "dropped", gated: "dropped" },
 };
 
 export const VOYAGE_TRANSITIONS: Record<string, Partial<Record<VoyageStatus, VoyageStatus>>> = {
@@ -31,6 +32,8 @@ export const VOYAGE_TRANSITIONS: Record<string, Partial<Record<VoyageStatus, Voy
   "voyage.event": { launched: "working", working: "working", holding: "holding", cleared: "cleared", en_route: "en_route" },
   "voyage.returned:implement": { launched: "holding", working: "holding" },
   "voyage.returned:review": { launched: "docked", working: "docked" },
+  // a survey ship has finished when it returns, whatever it brought back: like customs, it docks with its return
+  "voyage.returned:plan": { launched: "docked", working: "docked" },
   "voyage.cleared": { holding: "cleared" },
   "voyage.departed": { cleared: "en_route" },
   "voyage.docked": { en_route: "docked" },

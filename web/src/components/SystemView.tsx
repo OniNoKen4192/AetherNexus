@@ -2,7 +2,7 @@ import type { Bridge } from "../store";
 import type { Failure, PlanetRow, Row, VoyageView } from "../types";
 import { timeText } from "../gauge";
 import { asFuelWait, fuelWaitText, needsAttention, parkReasonText, refuelledText, statusText } from "../labels";
-import { asPlanetState, groupByStage, hqText, unstaged, voyagesOfMoon } from "../planets";
+import { asPlanetState, asSurvey, groupByStage, hqText, surveyNeedsAttention, unstaged, voyagesOfMoon } from "../planets";
 import { asCargo, asVoyageShip, voyageSentence } from "../ships";
 import { asStop, stopMarker, trafficActionsOf } from "../traffic";
 import { NewSystem } from "./NewSystem";
@@ -10,6 +10,7 @@ import { AssignStream, AssignSpec } from "./Assign";
 import { PlanetActions } from "./PlanetActions";
 import { CargoName } from "./CargoName";
 import { GroundStop } from "./GroundStop";
+import { PlanetSurvey } from "./PlanetSurvey";
 
 const text = (value: unknown): string => typeof value === "string" ? value : "";
 const strings = (value: unknown): string[] => Array.isArray(value)
@@ -75,7 +76,7 @@ function Planet({ b, planet, systemId, failures, staged }: { b: Bridge; planet: 
   const state = staged ? asPlanetState(planet.state) : null;
   const blocked = planet.stage === null && typeof planet.blocked === "string" ? planet.blocked : null;
   const planetId = text(planet["id"]);
-  const stateClass = state?.stopped ? " stop-label" : state?.adrift ? " attention-label" : state?.reconciling ? " waiting-label" : "";
+  const stateClass = state?.stopped ? " stop-label" : state?.adrift ? " attention-label" : state !== null && surveyNeedsAttention(state) ? " attention-label" : state?.reconciling ? " waiting-label" : "";
   const cargo = planet.cargo_lore;
   const transfers = (b.snapshot?.voyages ?? []).filter((voyage) => voyage["role"] === "carry" && voyage["planet_id"] === planet["id"] && voyage.cargo_lore?.length);
   return <div className="system-planet">
@@ -89,6 +90,7 @@ function Planet({ b, planet, systemId, failures, staged }: { b: Bridge; planet: 
         <GroundStop b={b} target="planet" id={planetId} actions={trafficActionsOf(planet)} />
       </>}
     </div>
+    {staged && <PlanetSurvey survey={asSurvey(planet.survey)} />}
     {cargo?.outgoing && <div className="voyage-ship">Produces <CargoName cargo={cargo.outgoing} /></div>}
     {cargo && cargo.incoming.length > 0 && <div className="voyage-ship">Receives {cargo.incoming.map((item) =>
       <span key={item.stream_id}><CargoName cargo={item} /> <code>{item.stream_id}</code></span>)}</div>}

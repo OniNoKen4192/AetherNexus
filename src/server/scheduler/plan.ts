@@ -20,7 +20,8 @@ export function effectiveRung(level: string): Rung {
 }
 
 export type PlannedAction = {
-  action: "dock" | "park_stale" | "recall_stale" | "record_verdict" | "inspect" | "send" | "transfer" | "supply";
+  action: "dock" | "park_stale" | "recall_stale" | "record_verdict" | "inspect" | "send" | "transfer" | "supply"
+    | "survey" | "park_stale_survey" | "recall_stale_survey";
   taskId: string;
   /** true when this would be the first delivery sent to the moon under its current assignment */
   first: boolean;
@@ -30,11 +31,11 @@ export type PlannedAction = {
   model?: string;
   /** Present (true) only on a refuel. */
   refuel?: true;
-  /** Present only for a transfer or supply run: the planet the ship flies for. */
+  /** Present only for a planet action: the planet the ship flies for. */
   planetId?: string;
 };
 
-export type Hold = { taskId: string; role: Role; provider: string; reason: "dry" | "low"; until?: string };
+export type Hold = { taskId: string; role: Role; provider: string; reason: "dry" | "low"; until?: string; planetId?: string };
 
 export type PlanCtx = {
   ownPid: number;
@@ -59,14 +60,33 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   if (rung === "manual") return { actions: [], holds: [] };
 
   const planetPlanned: PlannedAction[] = [];
+  const staleSurveyPlanned: PlannedAction[] = [];
+  const surveyCandidates: { planetId: string; needsFlight: boolean }[] = [];
   const candidates: Candidate[] = [];
   for (const system of g.db.all("systems.all")) {
     const systemId = String(system["id"]);
     for (const planet of g.db.all("planets.bySystem", { system_id: systemId })) {
       const planetId = typeof planet["id"] === "string" ? planet["id"] : undefined;
-      if (planetId && !stopCovering(g, { systemId, planetId }) && planet["body_status"] !== "barren" && typeof planet["stream_id"] === "string") {
+      if (planetId && planet["body_status"] !== "barren" && typeof planet["stream_id"] === "string") {
         const state = planetState(g, planetId);
-        if (!state.adrift) {
+        const stopped = stopCovering(g, { systemId, planetId });
+        if (stopped) {
+          if (state.survey.status === "in_flight" && state.survey.stale) {
+            staleSurveyPlanned.push({ action: "recall_stale_survey", taskId: "", first: false, planetId });
+          }
+        } else {
+          if (state.survey.status === "in_flight" && state.survey.stale) {
+            staleSurveyPlanned.push({ action: "park_stale_survey", taskId: "", first: false, planetId });
+          }
+          if (rung === "roundabout" && !ctx.busy?.has(planetId)) {
+            const actions = planetActions(g, planetId);
+            if (actions.includes("survey") && g.db.all("decisions.pendingByTarget", { target_id: planetId }).length === 0) {
+              if (state.survey.unrecorded) surveyCandidates.push({ planetId, needsFlight: false });
+              else if (state.tasksFrom === "survey") surveyCandidates.push({ planetId, needsFlight: true });
+            }
+          }
+        }
+        if (!stopped && !state.adrift) {
           const voyages = g.db.all("voyages.carryByPlanet", { planet_id: planetId });
           const newest = voyages.at(-1);
           let actions: PlanetAction[];
@@ -75,7 +95,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
             const owner = Number(launched?.payload["owner_pid"]);
             actions = owner !== ctx.ownPid && pidAlive(owner) ? [] : newest["direction"] === "hq" ? ["transfer"] : newest["direction"] === "planet" ? ["supply"] : [];
           } else actions = planetActions(g, planetId);
-          for (const action of actions) planetPlanned.push({ action, taskId: "", first: false, planetId });
+          for (const action of actions) if (action === "transfer" || action === "supply") planetPlanned.push({ action, taskId: "", first: false, planetId });
         }
       }
       for (const row of g.db.all("moons.byPlanet", { planet_id: planet["id"] })) {
@@ -133,6 +153,21 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   };
   const actions: PlannedAction[] = [...planetPlanned];
   const holds: Hold[] = [];
+
+  actions.push(...staleSurveyPlanned);
+  for (const candidate of surveyCandidates) {
+    if (!candidate.needsFlight) {
+      actions.push({ action: "survey", taskId: "", first: false, planetId: candidate.planetId });
+      continue;
+    }
+    const choice = chooseProvider(g, { role: "plan", tier: null, mayRefuel: false, capacity });
+    if (choice.kind === "held") {
+      holds.push({ taskId: "", role: "plan", planetId: candidate.planetId, provider: choice.provider, reason: choice.reason,
+        ...(choice.until !== undefined ? { until: choice.until } : {}) });
+    } else if (choice.kind === "fly") {
+      actions.push({ action: "survey", taskId: "", first: false, planetId: candidate.planetId });
+    }
+  }
 
   for (const candidate of candidates) {
     if (candidate.action !== "send" && candidate.action !== "inspect") {

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProviderConfig } from "../../config/schema.js";
-import { parseImplementReport, parseReviewReport } from "../adapter.js";
+import { parseImplementReport, parseReviewReport, parseSurveyReport } from "../adapter.js";
 import type { AgentEvent, ErrorClass, Job, DispatchCtx, ProviderAdapter, Role } from "../adapter.js";
 import { makeBashGitGate, makeTouchGate, WRITE_TOOLS } from "./gate-hook.js";
 
@@ -17,6 +17,7 @@ export { makeBashGitGate, makeTouchGate };
 const TOOLS: Record<Role, string[]> = {
   implement: ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "MultiEdit"],
   review: ["Read", "Grep", "Glob", "Bash"],
+  plan: ["Read", "Grep", "Glob"],
 };
 
 const ts = (): string => new Date().toISOString();
@@ -95,7 +96,7 @@ export function mapMessage(m: SDKMessage, role: Role): AgentEvent[] {
       const u: AgentEvent = { kind: "usage", ts: ts(), data: { ...(usage?.input_tokens !== undefined ? { input_tokens: usage.input_tokens } : {}), ...(usage?.output_tokens !== undefined ? { output_tokens: usage.output_tokens } : {}), ...(typeof msg["total_cost_usd"] === "number" ? { cost_usd: msg["total_cost_usd"] } : {}) } };
       if (msg.subtype === "success") {
         const raw = String(msg["result"] ?? "");
-        const report = role === "review" ? parseReviewReport(raw) : parseImplementReport(raw);
+        const report = role === "review" ? parseReviewReport(raw) : role === "plan" ? parseSurveyReport(raw) : parseImplementReport(raw);
         return [u, { kind: "done", ts: ts(), data: { report, session_id: String(msg["session_id"]) } }];
       }
       const errors = Array.isArray(msg["errors"]) ? (msg["errors"] as unknown[]).map(String) : [];
@@ -135,7 +136,7 @@ type Q = AsyncIterable<SDKMessage> & { interrupt?: () => Promise<void> | void };
 export function createClaudeAdapter(id: string, cfg: ProviderConfig, deps: { query?: QueryFn } = {}): ProviderAdapter {
   const run = deps.query ?? sdkQuery;
   return {
-    id, roles: ["implement", "review"],
+    id, roles: ["implement", "review", "plan"],
     classify,
     async completeText(prompt, { model, signal }) {
       signal.throwIfAborted();

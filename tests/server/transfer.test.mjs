@@ -146,7 +146,7 @@ test("a planet that already holds Fleet HQ's work is recorded as supplied withou
   try {
     await landMoon(w, "A1"); sendTransfer(w.g, { planetId: w.planetOf("A") });
     // assigned after its dependency was delivered: its branch is cut from an integration branch that has the work
-    const { planetId } = assignPlanet(w.g, { systemId: w.systemId, streamId: "LATE", mission: "late", territory: ["src/LATE/**"], dependsOn: ["A"] });
+    const { planetId } = assignPlanet(w.g, { systemId: w.systemId, streamId: "LATE", mission: "late", territory: [], dependsOn: ["A"] });
     assert.deepEqual(planetActions(w.g, planetId), ["supply"]);
     const from = lastId(w.g); const ships = w.g.db.all("ships.all").length;
     assert.deepEqual(sendSupplies(w.g, { planetId }), { outcome: "already", voyageId: null });

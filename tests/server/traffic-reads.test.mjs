@@ -33,7 +33,7 @@ test("a stopped planet's line is 'ground stop' and it offers no transfer or supp
 test("a stopped moon keeps reply, cancel_delivery, answer, park_stale and record_verdict but not send, inspect or dock", async () => {
   const movement = await worldWithMoon("happy", pin());
   try {
-    stopTraffic(movement.g, { target: "moon", id: "T1" }); assert.deepEqual(availableActions(movement.g, "T1", ctx), []);
+    stopTraffic(movement.g, { target: "moon", id: "T1" }); assert.deepEqual(availableActions(movement.g, "T1", ctx), ["cancel_delivery"]);
     resumeTraffic(movement.g, { target: "moon", id: "T1" }); await sendDelivery(movement.g, { taskId: "T1" });
     stopTraffic(movement.g, { target: "moon", id: "T1" }); assert.deepEqual(availableActions(movement.g, "T1", ctx), []);
     resumeTraffic(movement.g, { target: "moon", id: "T1" }); await sendCustoms(movement.g, { taskId: "T1", reviewScript: "review-approve" });
@@ -49,7 +49,7 @@ test("a stopped moon keeps reply, cancel_delivery, answer, park_stale and record
   const decision = await worldWithMoon("happy", pin());
   try {
     const loaded = loadMoon(decision.g, "T1"); append(decision.g.db, { kind: "decision.opened", ...moonScope(decision.g, loaded), payload: { kind: "main_tree_changed", target_kind: "moon", target_id: "T1", reasoning: "changed" } });
-    stopTraffic(decision.g, { target: "moon", id: "T1" }); assert.deepEqual(availableActions(decision.g, "T1", ctx), ["answer"]);
+    stopTraffic(decision.g, { target: "moon", id: "T1" }); assert.deepEqual(availableActions(decision.g, "T1", ctx), ["answer", "cancel_delivery"]);
   } finally { decision.cleanup(); }
 
   const stale = await worldWithMoon("happy", pin());

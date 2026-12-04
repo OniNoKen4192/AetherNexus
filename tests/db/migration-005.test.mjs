@@ -29,10 +29,11 @@ test("005 keeps every voyages row and its order", async () => {
     assert.ok(before.voyages.length >= 3 && before.verdicts.length >= 1, "there are voyages and a verdict to carry over");
     assert.ok(before.voyages.some((v) => v.status === "docked") && before.voyages.some((v) => v.status === status));
     const db = openDb(file);
-    assert.equal(schemaVersion(db.raw), "5");
+    assert.equal(schemaVersion(db.raw), "6");
     const after = rawDump(db.raw);
     assert.deepEqual(after.ground_stops, []);
     delete after.ground_stops;
+    for (const p of after.planets) { delete p.tasks_from; delete p.surveyed_event_id; }   // 006's columns
     assert.equal(JSON.stringify(after, null, 1), JSON.stringify(before, null, 1), `every row as it was (${status})`);
     assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
     assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
@@ -45,7 +46,9 @@ test("005 keeps every voyages row and its order", async () => {
 test("005 changes only what it says", () => {
   const old = new DatabaseSync(oldSchemaFile(4)); const db = openDb(oldSchemaFile(4));
   assert.equal(tableSql(db.raw, "voyages"), tableSql(old, "voyages").replace("'out_of_fuel','turned_back')", "'out_of_fuel','turned_back','recalled')"));
-  for (const t of ["events", "systems", "planets", "moons", "ships", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  for (const t of ["events", "systems", "moons", "ships", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  // planets: 006 runs after 005 and adds two columns
+  assert.equal(tableSql(db.raw, "planets"), tableSql(old, "planets").replace("supplied_hq_sha TEXT,", "supplied_hq_sha TEXT, tasks_from TEXT CHECK (tasks_from IS NULL OR tasks_from IN ('survey','hand')), surveyed_event_id INTEGER,"));
   const named = (raw) => indexes(raw).filter((i) => i.sql !== null);   // automatic indexes are renumbered when a table is rebuilt
   assert.deepEqual(named(db.raw).filter((i) => i.tbl_name !== "ground_stops"), named(old));
   assert.deepEqual(named(db.raw).filter((i) => i.tbl_name === "ground_stops").map((i) => i.name), ["ground_stops_standing"]);

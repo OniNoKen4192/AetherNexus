@@ -198,7 +198,7 @@ test("a planet with dependencies starts once its dependency is at Fleet HQ", asy
       systemId: x.w.systemId,
       streamId: "P2",
       mission: "dependent planet",
-      territory: ["src/**"],
+      territory: [],
       dependsOn: ["P1"],
     });
     await assign(x, planet.json.result.planetId, dPath);

@@ -49,7 +49,7 @@ const shared = (id, content, file = SHARED) => ({ id, writes: [{ path: file, con
 async function collision(extra = []) {
   const w = await worldWithStreams([
     { id: "A", territory: ["src/shared/**"], moons: [shared("A1", "export const x = \"a\";\n")] },
-    { id: "B", territory: ["src/shared/**"], moons: [shared("B1", "export const x = \"b\";\n")] },
+    { id: "B", territory: [], moons: [shared("B1", "export const x = \"b\";\n")] },
     ...extra,
   ]);
   await landMoon(w, "A1"); sendTransfer(w.g, { planetId: w.planetOf("A") });
@@ -148,7 +148,7 @@ test("a conflict on a supply run is reconciled at the dependent planet, whose ow
   // C depends on A and has, by hand, already been given a file A also writes: its first moon landed before A delivered.
   const w = await worldWithStreams([
     { id: "A", territory: ["src/shared/**"], moons: [shared("A1", "export const x = \"a\";\n")] },
-    { id: "C", dependsOn: ["A"], territory: ["src/shared/**", "src/C/**"], moons: [] },
+    { id: "C", dependsOn: ["A"], territory: ["src/C/**"], moons: [] },
   ]);
   try {
     await landMoon(w, "A1"); sendTransfer(w.g, { planetId: w.planetOf("A") });
@@ -265,7 +265,7 @@ test("a delete against a change, and a name with a space, still become a task th
   const SPACED = "src/shared/two words.js";
   const w = await worldWithStreams([
     { id: "A", territory: ["src/**"], moons: [{ id: "A1", writes: [{ path: "src/lib/thing.js", content: "export const thing = 9;\n" }, { path: SPACED, content: "a\n" }] }] },
-    { id: "B", territory: ["src/**"], moons: [{ id: "B1", writes: [{ path: SPACED, content: "b\n" }] }] },
+    { id: "B", territory: [], moons: [{ id: "B1", writes: [{ path: SPACED, content: "b\n" }] }] },
   ]);
   try {
     await landMoon(w, "A1"); sendTransfer(w.g, { planetId: w.planetOf("A") });

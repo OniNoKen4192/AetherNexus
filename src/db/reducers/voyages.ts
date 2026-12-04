@@ -16,14 +16,14 @@ const json = (v: unknown): string | null => (v === undefined ? null : JSON.strin
 export const voyageReducers: Record<string, Reducer> = {
   "voyage.launched": (db, ev) => {
     const p = ev.payload as { role: string; round: number; provider: string; model?: string; ship_id: string; session_id?: string; cargo?: { id: string; label: string }; to?: string };
-    if (p.role === "carry") {
-      // A transfer or a supply run serves a planet: no moon moves, and the voyage has no task or assignment.
-      if (!ev.planet_id) throw new Error(`voyage '${ev.voyage_id}' carries for no planet`);
-      const carrier = p.ship_id ?? ev.ship_id;
-      const taken = db.get<{ status: string }>("ships.byId", { id: carrier });
-      if (taken?.status !== "idle") throw new Error(`ship '${carrier}' is ${taken ? `'${taken.status}'` : "unknown"}, not idle`);
-      db.run("ships.setStatus", { id: carrier, status: "assigned", last_event_id: ev.id });
-      db.run("voyages.insert", { id: ev.voyage_id!, ship_id: carrier, moon_id: null, planet_id: ev.planet_id, task_id: null, assignment_id: null, role: p.role, round: p.round, provider: p.provider ?? ev.provider, model: null, session_id: null, launched_ts: ev.ts, last_event_id: ev.id, cargo: json(p.cargo), direction: p.to ?? null });
+    if (p.role === "carry" || p.role === "plan") {
+      // A transfer, a supply run or a survey serves a planet: no moon moves, and the voyage has no task or assignment.
+      if (!ev.planet_id) throw new Error(`voyage '${ev.voyage_id}' ${p.role === "carry" ? "carries" : "surveys"} for no planet`);
+      const taken = p.ship_id ?? ev.ship_id;
+      const ship = db.get<{ status: string }>("ships.byId", { id: taken });
+      if (ship?.status !== "idle") throw new Error(`ship '${taken}' is ${ship ? `'${ship.status}'` : "unknown"}, not idle`);
+      db.run("ships.setStatus", { id: taken, status: "assigned", last_event_id: ev.id });
+      db.run("voyages.insert", { id: ev.voyage_id!, ship_id: taken, moon_id: null, planet_id: ev.planet_id, task_id: null, assignment_id: null, role: p.role, round: p.round, provider: p.provider ?? ev.provider, model: p.role === "plan" ? p.model ?? null : null, session_id: null, launched_ts: ev.ts, last_event_id: ev.id, cargo: json(p.cargo), direction: p.role === "carry" ? p.to ?? null : null });
       return;
     }
     transitionMoon(db, ev.moon_id, `voyage.launched:${p.role}`, ev.id);

@@ -48,7 +48,7 @@ export type Snapshot = {
   ready_to_send: number;
   stops: StopView[]; traffic_actions: TrafficAction[];
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
-  roles: { implement: string[]; review: string[] };
+  roles: { implement: string[]; review: string[]; plan: string[] };
   systems: (Row & { hq: HqView; planets: (PlanetView & { cargo_lore?: PlanetCargo })[] })[];
   pools: PoolView[];
   /** The catalogue's weights, lightest first: the order the page lists ships in. */
@@ -127,7 +127,7 @@ function fuelFields(g: Galaxy, taskId: string, ctx: OwnerCtx): FuelFields {
 }
 
 function pools(g: Galaxy): PoolView[] {
-  const providers = [...new Set([...g.config.roles.implement, ...g.config.roles.review])];
+  const providers = [...new Set([...g.config.roles.implement, ...g.config.roles.review, ...g.config.roles.plan])];
   return providers.map((provider) => {
     const config = g.config.providers[provider]?.pool;
     const state = poolState(g, provider);
@@ -197,6 +197,9 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
       const carry = g.db.all("voyages.carryByPlanet", { planet_id: planet["id"] });
       const carryEvents = carry.flatMap((voyage) => g.db.all("events.byVoyage", { voyage_id: voyage["id"] }).map(rowToEvent));
       voyages.push(...voyageRows(carry, carryEvents, ctx, ships, planet.cargo_lore).map((voyage) => ({ ...voyage, owner: null, refuel_for: null })));
+      const plan = g.db.all("voyages.planByPlanet", { planet_id: planet["id"] });
+      const planEvents = plan.flatMap((voyage) => g.db.all("events.byVoyage", { voyage_id: voyage["id"] }).map(rowToEvent));
+      voyages.push(...voyageRows(plan, planEvents, ctx, ships).map((voyage) => ({ ...voyage, cargo: null, direction: null, refuel_for: null })));
     }
   }
   const inFlight = g.db.all("voyages.inFlight");
@@ -204,7 +207,7 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
     cursor, repo: path.basename(g.repoRoot), rung: g.config.automation.level, ready_to_send: ctx.readyToSend ?? 0,
     stops: standingStops(g), traffic_actions: trafficActions(g, "galaxy", ""),
     limits: { max_concurrent_ships: g.config.scheduler.max_concurrent_ships, per_provider_max: g.config.scheduler.per_provider_max, in_flight: inFlight.length },
-    roles: { implement: g.config.roles.implement, review: g.config.roles.review }, systems, pools: pools(g), weights: [...g.catalogue.weights],
+    roles: { implement: g.config.roles.implement, review: g.config.roles.review, plan: g.config.roles.plan }, systems, pools: pools(g), weights: [...g.catalogue.weights],
     voyages, fleet, decisions: g.db.all("decisions.pending"),
     specs: specEntries(g, assigned), failures: ctx.failures,
   };
@@ -212,8 +215,9 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
 
 function usualActions(g: Galaxy, taskId: string, ctx: OwnerCtx): Action[] {
   const moon = loadMoon(g, taskId);
-  if (pendingTreeDecision(g, taskId)) return ["answer", ...((moon.status === "adrift" || moon.status === "quarantined" || moon.status === "awaiting_pickup") ? ["cancel_delivery" as const] : [])];
-  if (moon.status === "emitted" || moon.status === "gated") return ["send"];
+  const beforeFirstDelivery = moon.status === "emitted" || (moon.status === "gated" && !dependencyState(g, taskId).visited);
+  if (pendingTreeDecision(g, taskId)) return ["answer", ...((beforeFirstDelivery || moon.status === "adrift" || moon.status === "quarantined" || moon.status === "awaiting_pickup") ? ["cancel_delivery" as const] : [])];
+  if (moon.status === "emitted" || moon.status === "gated") return ["send", ...(beforeFirstDelivery ? ["cancel_delivery" as const] : [])];
   const voyages = g.db.all("voyages.byAssignment", { assignment_id: moon.assignment_id });
   if (moon.status === "implementing" || moon.status === "reviewing") {
     const flying = voyages.filter((v) => v["status"] === "launched" || v["status"] === "working").pop();

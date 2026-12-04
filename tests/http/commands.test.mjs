@@ -149,7 +149,7 @@ test("each synchronous command maps success to 200 and a refusal to 409", async 
       },
       {
         name: "planet.assign",
-        success: () => ({ systemId: x.w.systemId, streamId: "P2", mission: "m", territory: ["src/**"] }),
+        success: () => ({ systemId: x.w.systemId, streamId: "P2", mission: "m", territory: ["docs/**"] }),
         refusal: () => ({ systemId: "nope", streamId: "P2", mission: "m", territory: ["src/**"] }),
         check(result) {
           assert.equal(typeof result.planetId, "string");
@@ -194,7 +194,7 @@ test("each synchronous command maps success to 200 and a refusal to 409", async 
       },
       {
         name: "config.roles", success: () => ({ role: "review", order: ["fake"] }), refusal: () => ({ role: "review", order: ["nope"] }),
-        check(result) { assert.deepEqual(result, { roles: { implement: ["fake"], review: ["fake"] } }); },
+        check(result) { assert.deepEqual(result, { roles: { implement: ["fake"], review: ["fake"], plan: ["fake"] } }); },
       },
     ];
     for (const row of rows) {

@@ -1,4 +1,5 @@
 import fs from "node:fs"; import path from "node:path"; import { setTimeout as sleep } from "node:timers/promises";
+import { parseSurveyReport } from "../adapter.js";
 import type { ProviderAdapter, Job, DispatchCtx, AgentEvent, ErrorClass, ImplementReport, ReviewReport, Role } from "../adapter.js";
 
 export type FakeScript = { name: string; role: Role; steps: FakeStep[]; rounds?: Record<string, string>; providers?: Record<string, string> };
@@ -7,14 +8,20 @@ export type FakeStep = { delay_ms?: number } & (
   | { usage: { input_tokens: number; output_tokens: number } }
   | { fuel: { window: string; used: number; resets_in_ms?: number; model_family?: string } }
   | { error: { classification: ErrorClass; message: string; resets_in_ms?: number; model_family?: string } }
-  | { done: { status?: ImplementReport["status"]; verdict?: ReviewReport["verdict"]; reasoning?: string; delta_spec?: string } }
+  | { done: { status?: ImplementReport["status"]; verdict?: ReviewReport["verdict"]; reasoning?: string; delta_spec?: string; survey?: string } }
   | { crash: string }
 );
 
 export function createFakeAdapter(scriptsDir: string, opts: { id?: string; pick?: (job: Job) => string } = {}): ProviderAdapter {
+  const streamOf = (job: Job): string => job.prompt.match(/^SURVEY OF STREAM:[ \t]*(\S+)/m)?.[1] ?? "stream";
   const pick = opts.pick ?? ((job: Job) => {
     // A review prompt embeds the spec, whose comment names the IMPLEMENT script; only review-* names count there.
     const names = [...job.prompt.matchAll(/FAKE-SCRIPT:\s*(\S+)/g)].map((m) => m[1]!);
+    if (job.role === "plan") {
+      if (names[0]) return names[0];
+      const streamName = `survey-${streamOf(job)}`;
+      return fs.existsSync(path.join(scriptsDir, `${streamName}.json`)) ? streamName : "survey";
+    }
     const name = (job.role === "review" ? names.find((n) => n.startsWith("review-")) : names[0]) ?? (job.role === "review" ? "review-approve" : "happy");
     // Scripted "first attempt goes wrong" scripts behave on the fix round.
     return (name === "fix-round" || name === "scope-violation") && job.round > 1 ? "happy" : name;
@@ -25,7 +32,7 @@ export function createFakeAdapter(scriptsDir: string, opts: { id?: string; pick?
     ...(model_family === undefined ? {} : { model_family }),
   });
   return {
-    id: opts.id ?? "fake", roles: ["implement", "review"],
+    id: opts.id ?? "fake", roles: ["implement", "review", "plan"],
     async *dispatch(job: Job, ctx: DispatchCtx): AsyncIterable<AgentEvent> {
       const picked = JSON.parse(fs.readFileSync(path.join(scriptsDir, `${pick(job)}.json`), "utf8")) as FakeScript;
       const redirect = picked.providers?.[opts.id ?? "fake"] ?? picked.rounds?.[String(job.round)];
@@ -45,9 +52,11 @@ export function createFakeAdapter(scriptsDir: string, opts: { id?: string; pick?
         else if ("crash" in step) throw new Error(step.crash);
         else if ("done" in step) {
           const d = step.done;
-          const report: ImplementReport | ReviewReport = job.role === "review"
+          const report = job.role === "review"
             ? { verdict: d.verdict ?? "APPROVE", reasoning: d.reasoning ?? "", ...(d.delta_spec ? { delta_spec: d.delta_spec } : {}), raw: `VERDICT: ${d.verdict ?? "APPROVE"}\n${d.reasoning ?? ""}` }
-            : { status: d.status ?? "IMPLEMENTED", raw: `STATUS: ${d.status ?? "IMPLEMENTED"}` };
+            : job.role === "plan"
+              ? parseSurveyReport((d.survey ?? "").replaceAll("{{stream}}", streamOf(job)))
+              : { status: d.status ?? "IMPLEMENTED", raw: `STATUS: ${d.status ?? "IMPLEMENTED"}` };
           yield { kind: "done", ts: now(), data: { report, session_id: `fake-${job.voyageId}` } }; return;
         }
       }

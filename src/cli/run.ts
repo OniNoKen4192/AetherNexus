@@ -8,13 +8,14 @@ import { TransitionRefused } from "../core/transitions.js";
 import { GitRefusal } from "../core/git.js";
 import { initGalaxy } from "../server/commands/init.js";
 import { createSystem, showSystem } from "../server/commands/system.js";
-import { assignPlanet, assignMoon } from "../server/commands/assign.js";
+import { amendPlanet, assignPlanet, assignMoon } from "../server/commands/assign.js";
+import { answerQuestion } from "../server/commands/answer.js";
 import { sendDelivery } from "../server/commands/delivery.js";
 import { recordVerdict, sendCustoms } from "../server/commands/customs.js";
 import { dockCargo } from "../server/commands/dock.js";
 import { sendSupplies, sendTransfer, type TransferResult } from "../server/commands/transfer.js";
 import { replyMoon, cancelDelivery, retireShip, parkStaleMoon, recoverStrandedShips } from "../server/commands/park.js";
-import { answerDecision } from "../server/commands/decision.js";
+import { sendSurvey, type SurveyResult } from "../server/commands/survey.js";
 import { setAutomationLevel } from "../server/commands/config.js";
 import { status, events, fleet } from "../server/commands/query.js";
 import { resumeTraffic, stopCovering, stopMessage, stopTraffic, type StopKind, type StopView } from "../server/commands/traffic.js";
@@ -34,10 +35,12 @@ const USAGE = `usage: nexus [--json] <command>
   init [--force]
   system create <slug> --title <t> (--brief <file> | --brief-text <text>) [--kind feature|bug] [--seed <n>]
   system show <system-id>
-  planet assign <system-id> --stream <id> [--mission <m>] [--territory <glob>]... [--depends-on <stream>]... [--planet <name>]
+  planet assign <system-id> --stream <id> [--mission <m>] [--territory <glob>]... [--depends-on <stream>]... [--planet <name>] [--by-hand]
+  planet amend <planet-id> [--mission <m>] [--territory <glob>]... [--by-survey | --by-hand]
   moon assign <planet-id> <spec-path> [--moon <name>]
   delivery send <task-id> [--provider <p>] [--override] [--refuel] [--quiet]
   customs send <task-id> [--provider <p>] [--override] [--quiet]
+  survey send <planet-id> [--provider <p>] [--override] [--quiet]
   verdict record <task-id>                 record a verdict customs brought back before a crash; nothing flies
   moon reply <task-id> --note <text>
   delivery cancel <task-id>
@@ -116,7 +119,7 @@ function parse(argv: string[]) {
     return parseArgs({
       args: argv, allowPositionals: true, strict: true,
       options: {
-        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" },
+        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, moon: { type: "string" }, planet: { type: "string" },
         provider: { type: "string" }, note: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
@@ -154,7 +157,7 @@ async function run(argv: string[]): Promise<void> {
     out(r, () => `initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`);
     return;
   }
-  if (!["system", "planet", "moon", "delivery", "customs", "verdict", "cargo", "transfer", "supplies", "traffic", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
+  if (!["system", "planet", "moon", "delivery", "customs", "survey", "verdict", "cargo", "transfer", "supplies", "traffic", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
 
   const g = openGalaxy(process.cwd(), process.env["NEXUS_FAKE_SCRIPTS"] ? { scriptsDir: process.env["NEXUS_FAKE_SCRIPTS"] } : {});
   try {
@@ -247,8 +250,13 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       return out(r, () => [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines(r)].join("\n"));
     }
     case "planet assign": {
-      const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: o.mission ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.planet ? { planetName: o.planet } : {}) });
+      const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: o.mission ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.planet ? { planetName: o.planet } : {}), ...(o["by-hand"] ? { byHand: true } : {}) });
       return out(r, () => `assigned planet ${r.planetId} on ${r.branch}${r.discovered ? " (discovered)" : ""}`);
+    }
+    case "planet amend": {
+      if (o["by-hand"] && o["by-survey"]) throw new Refusal("give at most one of --by-survey or --by-hand");
+      const r = amendPlanet(g, { planetId: need(rest[0], "<planet-id>"), ...(o.mission !== undefined ? { mission: o.mission } : {}), ...(o.territory !== undefined ? { territory: o.territory } : {}), ...(o["by-hand"] ? { tasksFrom: "hand" as const } : o["by-survey"] ? { tasksFrom: "survey" as const } : {}) });
+      return out(r, () => `amended planet ${r.planetId}: tasks by ${r.tasksFrom}, territory ${r.territory.length ? r.territory.join(", ") : "(none)"}`);
     }
     case "moon assign": {
       const r = assignMoon(g, { planetId: need(rest[0], "<planet-id>"), specPath: need(rest[1], "<spec-path>"), ...(o.moon ? { moonName: o.moon } : {}) });
@@ -267,6 +275,14 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       if (r.interrupted && interruptedPark(g, taskId)) return interruptedExit();
       if (g.db.get("voyages.byId", { id: r.value.voyageId })?.["status"] === "recalled") return recalledExit(g, taskId, "the moon is audited again", r.value, out);
       return out(r.value, () => `voyage ${r.value.voyageId}: verdict ${r.value.verdict?.verdict ?? "none"}, moon ${r.value.moonStatus}`);
+    }
+    case "survey send": {
+      if (o.refuel) throw new Refusal("a survey never refuels");
+      const planetId = need(rest[0], "<planet-id>");
+      const r = await interruptible((signal) => sendSurvey(g, { planetId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}), signal }));
+      out(r.value, () => surveyLines(g, planetId, r.value).join("\n"));
+      if (r.value.outcome !== "charted") process.exitCode = 2;
+      return;
     }
     case "verdict record": {
       const r = recordVerdict(g, { taskId: need(rest[0], "<task-id>") });
@@ -316,7 +332,11 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       if (o.mine === o["not-mine"]) throw new Refusal("give exactly one of --mine or --not-mine");
       const id = Number(need(rest[0], "<decision-id>"));
       if (!Number.isInteger(id)) throw new Refusal("<decision-id> must be a number");
-      const r = answerDecision(g, { decisionId: id, answer: o.mine ? "mine" : "not_mine" });
+      const r = answerQuestion(g, { decisionId: id, answer: o.mine ? "mine" : "not_mine" });
+      if (r.survey) {
+        const decision = g.db.get<{ target_id: string }>("decisions.byId", { id });
+        return out(r, () => `resolved; ${surveyLines(g, decision?.target_id ?? "", r.survey!, false)[0]}`);
+      }
       return out(r, () => r.parked ? `resolved; moon parked (${r.moonStatus})` : `resolved; moon ${r.moonStatus}`);
     }
     case "config set": {
@@ -380,6 +400,19 @@ function recalledExit(g: Galaxy, taskId: string, suffix: string, result: unknown
   const stop = moon ? stopCovering(g, { moonId: moon.id }) : null;
   out(result, () => stop ? `recalled: ${stopMessage(g, stop)} — ${suffix}` : `recalled — ${suffix}`);
   process.exitCode = 2;
+}
+
+function surveyLines(g: Galaxy, planetId: string, result: SurveyResult, recordPrefix = true): string[] {
+  const name = String(g.db.get("planets.byId", { id: planetId })?.["name"] ?? planetId);
+  switch (result.outcome) {
+    case "charted": return [`${recordPrefix && !result.flew ? "record finished, no ship flew: " : ""}charted ${result.tasks.length} tasks for ${name}: ${result.tasks.join(", ")} — overview ${result.overviewPath}`,
+      ...(result.notes?.length ? ["the survey also noted:", ...result.notes.map((note) => `  - ${note}`)] : [])];
+    case "rejected": return [result.kind === "check" ? "survey rejected:" : "survey raised concerns:", ...result.findings.map((finding) => `  - ${finding}`), ...(result.decision ? ["a decision is open on the planet"] : [])];
+    case "tree_question": return [`the survey is back; answer the main-tree question first: nexus decision answer ${result.decisionId} --mine | --not-mine`];
+    case "out_of_fuel": return ["survey ship out of fuel — it is sent again after the reset"];
+    case "recalled": return [`recalled: ${result.reason}`];
+    case "adrift": return [`survey ship adrift: ${result.reason}`];
+  }
 }
 
 export async function main(argv: string[]): Promise<void> {
