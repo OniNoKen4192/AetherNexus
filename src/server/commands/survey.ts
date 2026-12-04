@@ -14,7 +14,7 @@ import { chooseProvider } from "../limiter/limiter.js";
 import { pidAlive } from "../lock.js";
 import { assignMoon } from "./assign.js";
 import { planetState } from "./planets.js";
-import { pendingPlanetTree, surveyView } from "./survey-state.js";
+import { pendingPlanetTree, setSurveyAside, surveyView } from "./survey-state.js";
 import { otherTerritories } from "./territory.js";
 import { stopCovering, stopMessage } from "./traffic.js";
 
@@ -26,7 +26,8 @@ import { stopCovering, stopMessage } from "./traffic.js";
  */
 
 export type SurveyResult =
-  | { outcome: "charted"; voyageId: string; tasks: string[]; overviewPath: string; /** false when a record cut short was finished and no ship flew */ flew: boolean }
+  | { outcome: "charted"; voyageId: string; tasks: string[]; overviewPath: string; /** false when a record cut short was finished and no ship flew */ flew: boolean;
+      /** what a charted survey also said under CONCERNS: kept for the owner, it stops nothing */ notes?: string[] }
   | { outcome: "rejected"; voyageId: string; kind: "check" | "concerns"; findings: string[]; /** a decision was opened on the planet */ decision: boolean }
   /** The survey is back, but the main tree changed while it flew: nothing is recorded until the owner has answered. */
   | { outcome: "tree_question"; voyageId: string; decisionId: number }
@@ -42,8 +43,6 @@ type DecisionRow = { id: number; kind: string; target_kind: string; target_id: s
 type Scope = { system_id: string; planet_id: string };
 
 const TEMPLATE_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "templates", "TEMPLATE.md");
-/** Decisions a new survey answers: sending again is the reply. */
-const ANSWERED_BY_SENDING = new Set(["survey_rejected", "territory_concern", "rate_limited"]);
 const TREE_FINDING = "main tree changed during the survey";
 
 function list(value: string | null): string[] {
@@ -83,13 +82,18 @@ export function surveyRefusal(g: Galaxy, planetId: string): string | null {
   const tree = pendingPlanetTree(g, planetId);
   if (tree) return treeQuestion(planet, tree.id);
   // Task ids are unique across the galaxy and a spec file is named after its task: a clash is refused before any fuel is spent.
+  // A survey of stream a charts a.<nn>, so only a name with a digit right after the prefix can clash: a.b.01 is stream a.b's.
   const prefix = `${planet.stream_id}.`;
-  const clash = g.db.all<{ task_id: string }>("moons.taskIdsWithPrefix", { prefix })[0];
+  const numbered = (name: string): boolean => name.toLowerCase().startsWith(prefix.toLowerCase()) && /^\d/.test(name.slice(prefix.length));
+  const clash = g.db.all<{ task_id: string }>("moons.taskIdsWithPrefix", { prefix }).find((row) => numbered(row.task_id));
   if (clash) return `task '${clash.task_id}' already exists — a survey of stream ${planet.stream_id} would chart ids that start with '${prefix}'`;
   let names: string[] = [];
   try { names = fs.readdirSync(g.paths.specs); } catch { /* no tasks folder yet: nothing can clash */ }
-  const file = names.sort().find((name) => name.toLowerCase().startsWith(prefix.toLowerCase()));
+  const file = names.sort().find(numbered);
   if (file) return `'${folder(g.config.pipeline.tasks_dir)}/${file}' already exists in the tasks folder — a survey of stream ${planet.stream_id} would write specs whose names start with '${prefix}'`;
+  // The same for the overview: found only after the flight, it would cost a survey whose record is then refused.
+  const overview = `${folder(g.config.pipeline.plans_dir)}/${planet.system_id}-${planet.stream_id}.md`;
+  if (fs.existsSync(path.join(g.repoRoot, overview))) return `'${overview}' already exists — a survey of stream ${planet.stream_id} would write its overview there: move or delete that file first`;
   return null;
 }
 
@@ -194,18 +198,7 @@ export async function sendSurvey(g: Galaxy, input: {
     beforeLaunch: () => {
       const again = surveyRefusal(g, planetId);
       if (again) throw new Refusal(again);
-      const cur = surveyView(g, planetId); const events: NexusEvent[] = [];
-      if (cur.status === "adrift" && cur.voyage_id) {
-        const parked = g.db.get<VoyageRow>("voyages.byId", { id: cur.voyage_id })!;
-        const pscope = { ...scope, voyage_id: parked.id, ship_id: parked.ship_id };
-        events.push({ kind: "voyage.superseded", ...pscope, payload: {} }, { kind: "ship.released", ...pscope, payload: { voyage_id: parked.id, outcome: "superseded" } });
-      }
-      for (const d of g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: planetId })) {
-        if (ANSWERED_BY_SENDING.has(d.kind) || (d.kind === "adrift" && cur.status === "adrift")) {
-          events.push({ kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome: "resent" } });
-        }
-      }
-      return events;
+      return setSurveyAside(g, planetId, scope, "resent");
     },
   });
 
@@ -274,7 +267,8 @@ export function recordSurvey(g: Galaxy, planetId: string, voyageId: string): Sur
   const surveyed = g.db.all("events.kindByPlanet", { kind: "planet.surveyed", planet_id: planetId }).map(rowToEvent).at(-1);
   if (surveyed) {
     if (surveyed.payload["voyage_id"] !== voyageId) throw new Refusal(`planet ${planet.name} has been surveyed by another voyage (${String(surveyed.payload["voyage_id"])})`);
-    return { outcome: "charted", voyageId, tasks: surveyed.payload["tasks"] as string[], overviewPath: String(surveyed.payload["overview_path"]), flew: false };
+    const noted = Array.isArray(surveyed.payload["notes"]) ? (surveyed.payload["notes"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+    return { outcome: "charted", voyageId, tasks: surveyed.payload["tasks"] as string[], overviewPath: String(surveyed.payload["overview_path"]), flew: false, ...(noted.length ? { notes: noted } : {}) };
   }
   const before = rejectedFor(g, planetId, voyageId);
   if (before) return before;
@@ -340,10 +334,13 @@ export function recordSurvey(g: Galaxy, planetId: string, voyageId: string): Sur
     if (!g.db.get<MoonRow>("moons.byTask", { task_id: taskId })) assignMoon(g, { planetId, specPath: file.rel });
   }
   const tasks = specs.map((s) => s.taskId);
-  append(g.db, { kind: "planet.surveyed", ...scope, voyage_id: voyageId, payload: { voyage_id: voyageId, tasks, overview_path: overviewRel } }, () => {
+  // A reply that charts and still says something under CONCERNS is charted (what a concern could break, a file outside the
+  // territory, the plan check has already refused); what it said is kept with the survey so the owner reads it.
+  const notes = parsed.concerns.split("\n").map((line) => line.trim()).filter(Boolean);
+  append(g.db, { kind: "planet.surveyed", ...scope, voyage_id: voyageId, payload: { voyage_id: voyageId, tasks, overview_path: overviewRel, ...(notes.length ? { notes } : {}) } }, () => {
     if (g.db.get<PlanetRow>("planets.byId", { id: planetId })?.surveyed_event_id != null) throw new Refusal(`planet ${planet.name} has been surveyed`);
   });
-  return { outcome: "charted", voyageId, tasks, overviewPath: overviewRel, flew: false };
+  return { outcome: "charted", voyageId, tasks, overviewPath: overviewRel, flew: false, ...(notes.length ? { notes } : {}) };
 }
 
 type FlyingSurvey = { planet: PlanetRow & { stream_id: string }; voyage: VoyageRow };

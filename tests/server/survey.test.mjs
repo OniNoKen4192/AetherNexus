@@ -168,6 +168,33 @@ test("refused: a task id or a spec file that already starts with the stream's pr
   finish(v);
 });
 
+test("a stream nested under another by a dot does not block the survey of the outer one; a numbered leftover still does", async () => {
+  const w = await world([A, { id: "a.b", moons: [{ id: "a.b.01", writes: [{ path: "src/ab/x.js", content: "x\n" }] }] }]); chart(w, "a", two);
+  assert.equal(surveyRefusal(w.g, w.planetOf("a")), null);
+  assert.equal((await sendSurvey(w.g, { planetId: w.planetOf("a") })).outcome, "charted");
+  finish(w);
+  const v = await world(); chart(v, "a", two);
+  fs.mkdirSync(path.join(v.dir, ".nexus", "specs"), { recursive: true });
+  fs.writeFileSync(path.join(v.dir, ".nexus", "specs", "a.b.01.md"), "another stream's\n");
+  assert.equal(surveyRefusal(v.g, v.planetOf("a")), null);
+  fs.writeFileSync(path.join(v.dir, ".nexus", "specs", "a.01-FIX1.md"), "left over\n");
+  assert.match(surveyRefusal(v.g, v.planetOf("a")), /'\.nexus\/specs\/a\.01-FIX1\.md' already exists in the tasks folder/);
+  finish(v);
+});
+
+test("refused before the flight: the overview file is already there; with the file gone the survey charts", async () => {
+  const w = await world(); chart(w, "a", two);
+  const abs = path.join(w.dir, overviewRel(w));
+  fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, "someone else's notes\n");
+  const start = maxId(w);
+  await assert.rejects(sendSurvey(w.g, { planetId: w.planetOf("a") }), refused(/'\.nexus\/plans\/[^']+-a\.md' already exists — a survey of stream a would write its overview there: move or delete that file first/));
+  assert.equal(maxId(w), start, "no ship flew");
+  assert.equal(fs.readFileSync(abs, "utf8"), "someone else's notes\n");
+  fs.rmSync(abs);
+  assert.equal((await sendSurvey(w.g, { planetId: w.planetOf("a") })).outcome, "charted");
+  finish(w);
+});
+
 test("refused under a ground stop, even with override", async () => {
   const w = await world(); chart(w, "a", two);
   stopTraffic(w.g, { target: "planet", id: w.planetOf("a") });
@@ -288,6 +315,75 @@ test("concerns open territory_concern at once and write nothing, whatever else t
   assert.equal(again.outcome, "charted"); assert.deepEqual(pending(w), []);
   assert.ok(seen[0].job.prompt.includes("- src/shared/**"));
   assert.ok(!seen[0].job.prompt.includes("Your last survey was rejected"), "concerns are not check findings");
+  finish(w);
+});
+
+// ---- a charted reply that also says something under CONCERNS (review finding 5) ----
+
+test("a reply that charts and also raises concerns is charted, and what it said is kept with the survey", async () => {
+  const w = await world();
+  scriptSurvey(w, "a", surveyReply({ specs: [{ taskId: "a.01", text: surveySpec("a.01") }], concerns: "src/a/old.js looks unused.\n\n  The mission says nothing about it.  " }));
+  const notes = ["src/a/old.js looks unused.", "The mission says nothing about it."];
+  const r = await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  assert.deepEqual([r.outcome, r.tasks, r.notes], ["charted", ["a.01"], notes]);
+  assert.deepEqual(pending(w), []);
+  const surveyed = since(w, 0).find((e) => e.kind === "planet.surveyed");
+  assert.deepEqual(surveyed.payload.notes, notes);
+  const state = planetState(w.g, w.planetOf("a"));
+  assert.deepEqual([state.survey.status, state.survey.findings], ["charted", notes]);
+  // asked again, the recorded survey answers with the same notes
+  assert.deepEqual((await sendSurvey(w.g, { planetId: w.planetOf("a") }).catch((e) => e)) instanceof Refusal, true);
+  const before = dumpProjections(w.g.db); rebuild(w.g.db); assert.equal(dumpProjections(w.g.db), before);
+  finish(w);
+});
+
+// ---- taking the tasks in hand (review finding 4) ----
+
+test("amending a planet to by-hand resolves its survey decision and the planet stops reading as rejected", async () => {
+  const w = await world();
+  scriptSurvey(w, "a", surveyReply({ status: "CONCERNS", specs: [], concerns: "The mission needs src/shared/api.js." }));
+  await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  const [decision] = pending(w);
+  assert.equal(decision.kind, "territory_concern");
+  const from = maxId(w);
+  amendPlanet(w.g, { planetId: w.planetOf("a"), tasksFrom: "hand" });
+  assert.deepEqual(kinds(w, from), ["planet.amended", "decision.resolved"]);
+  assert.deepEqual(pending(w), []);
+  const row = w.g.db.get("decisions.byId", { id: decision.id });
+  assert.deepEqual([row.status, row.outcome], ["resolved", "by_hand"]);
+  const state = planetState(w.g, w.planetOf("a"));
+  assert.deepEqual([state.line, state.survey.status, state.tasksFrom], ["no moons assigned", "none", "hand"]);
+  // back to a survey: the planet is ready for one, not still "rejected"
+  amendPlanet(w.g, { planetId: w.planetOf("a"), tasksFrom: "survey" });
+  assert.equal(planetState(w.g, w.planetOf("a")).line, "ready for survey");
+  const before = dumpProjections(w.g.db); rebuild(w.g.db); assert.equal(dumpProjections(w.g.db), before);
+  finish(w);
+});
+
+test("an amend that keeps the planet on surveys leaves its decision standing", async () => {
+  const w = await world();
+  scriptSurvey(w, "a", surveyReply({ status: "CONCERNS", specs: [], concerns: "The mission needs src/shared/api.js." }));
+  await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  amendPlanet(w.g, { planetId: w.planetOf("a"), mission: "A smaller mission." });
+  assert.equal(pending(w).length, 1);
+  assert.match(planetState(w.g, w.planetOf("a")).line, /^survey raised concerns: /);
+  finish(w);
+});
+
+test("amending to by-hand supersedes an adrift survey ship, releases it and resolves its decision", async () => {
+  const w = await world();
+  fs.writeFileSync(path.join(w.scriptsDir, "survey-a.json"), JSON.stringify({ name: "survey-a", role: "plan", steps: [{ crash: "socket hang up" }] }));
+  const r = await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  assert.equal(r.outcome, "adrift");
+  const from = maxId(w);
+  amendPlanet(w.g, { planetId: w.planetOf("a"), tasksFrom: "hand" });
+  assert.deepEqual(kinds(w, from), ["planet.amended", "voyage.superseded", "ship.released", "decision.resolved"]);
+  assert.deepEqual(pending(w), []);
+  const [voyage] = planVoyages(w);
+  assert.equal(voyage.status, "superseded");
+  assert.equal(w.g.db.get("ships.byId", { id: voyage.ship_id }).status, "idle");
+  assert.equal(planetState(w.g, w.planetOf("a")).line, "no moons assigned");
+  const before = dumpProjections(w.g.db); rebuild(w.g.db); assert.equal(dumpProjections(w.g.db), before);
   finish(w);
 });
 

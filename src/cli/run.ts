@@ -405,7 +405,8 @@ function recalledExit(g: Galaxy, taskId: string, suffix: string, result: unknown
 function surveyLines(g: Galaxy, planetId: string, result: SurveyResult, recordPrefix = true): string[] {
   const name = String(g.db.get("planets.byId", { id: planetId })?.["name"] ?? planetId);
   switch (result.outcome) {
-    case "charted": return [`${recordPrefix && !result.flew ? "record finished, no ship flew: " : ""}charted ${result.tasks.length} tasks for ${name}: ${result.tasks.join(", ")} — overview ${result.overviewPath}`];
+    case "charted": return [`${recordPrefix && !result.flew ? "record finished, no ship flew: " : ""}charted ${result.tasks.length} tasks for ${name}: ${result.tasks.join(", ")} — overview ${result.overviewPath}`,
+      ...(result.notes?.length ? ["the survey also noted:", ...result.notes.map((note) => `  - ${note}`)] : [])];
     case "rejected": return [result.kind === "check" ? "survey rejected:" : "survey raised concerns:", ...result.findings.map((finding) => `  - ${finding}`), ...(result.decision ? ["a decision is open on the planet"] : [])];
     case "tree_question": return [`the survey is back; answer the main-tree question first: nexus decision answer ${result.decisionId} --mine | --not-mine`];
     case "out_of_fuel": return ["survey ship out of fuel — it is sent again after the reset"];

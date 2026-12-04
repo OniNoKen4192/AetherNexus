@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { append } from "../../db/events.js";
+import { append, appendAll } from "../../db/events.js";
 import { discoverMoon, discoverPlanet } from "../../core/bodies.js";
 import { SAFE_ID, idError, parseSpec, hashSpec } from "../../validate/spec.js";
 import { attentionMatches } from "../../validate/attention.js";
@@ -8,6 +8,7 @@ import { normalizePath } from "../../validate/match.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { dependencyCycle } from "./planets.js";
+import { setSurveyAside } from "./survey-state.js";
 import { territoryOverlap, trackedAtHq } from "./territory.js";
 
 type SystemRow = { id: string; seed: number; theme: string; integration_branch: string };
@@ -66,11 +67,7 @@ export function amendPlanet(g: Galaxy, input: { planetId: string; mission?: stri
   const before = g.db.get<PlanetRow>("planets.byId", { id: input.planetId });
   const files = before && input.territory !== undefined ? trackedAtHq(g, before.system_id) : [];
   let result: { planetId: string; mission: string; territory: string[]; tasksFrom: "survey" | "hand" } | undefined;
-  const event = {
-    kind: "planet.amended", system_id: before?.system_id ?? null, planet_id: input.planetId,
-    payload: {} as Record<string, unknown>,
-  };
-  append(g.db, event, () => {
+  appendAll(g.db, () => {
     const planet = g.db.get<PlanetRow>("planets.byId", { id: input.planetId });
     if (!planet) throw new Refusal(`planet '${input.planetId}' does not exist`);
     if (planet.body_status === "barren") throw new Refusal(`planet '${planet.name}' has no stream assigned`);
@@ -88,8 +85,13 @@ export function amendPlanet(g: Galaxy, input: { planetId: string; mission?: stri
       throw new Refusal("a planet with no territory gets its tasks by hand");
     const tasksFrom = territory.length === 0 ? "hand" : input.tasksFrom ?? planet.tasks_from ?? "hand";
     result = { planetId: planet.id, mission: input.mission ?? planet.mission ?? "", territory, tasksFrom };
-    event.system_id = planet.system_id;
-    event.payload = { mission: result.mission, territory: result.territory, tasks_from: result.tasksFrom };
+    const scope = { system_id: planet.system_id, planet_id: planet.id };
+    // Taking the tasks in hand is the owner's reply to whatever the last survey left open: that is settled here, in the
+    // same transaction, because no survey may be sent once the planet has a moon.
+    return [
+      { kind: "planet.amended", ...scope, payload: { mission: result.mission, territory: result.territory, tasks_from: result.tasksFrom } },
+      ...(result.tasksFrom === "hand" ? setSurveyAside(g, planet.id, scope, "by_hand") : []),
+    ];
   });
   return result!;
 }

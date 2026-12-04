@@ -37,7 +37,7 @@ export type PlanCheckInput = {
   pipeline: NexusConfig["pipeline"];
 };
 
-const STATUS_LINE = /^SURVEY:[ \t]*(CHARTED|CONCERNS)[ \t]*$/m;
+const STATUS_LINE = /^SURVEY:[ \t]*(CHARTED|CONCERNS)[ \t]*$/;
 const SPEC_HEADER = /^===[ \t]*SPEC[ \t]+(\S+)[ \t]*===$/;
 const FENCE = /^```/;
 /** The makings of a marker anywhere in a line: `===` right before SPEC, END SPEC, OVERVIEW or CONCERNS. */
@@ -55,8 +55,7 @@ function unfence(lines: string[]): string[] {
 export function parseSurvey(raw: string): ParsedSurvey {
   const lines = unfence(raw.replace(/\r\n?/g, "\n").split("\n"));
   const findings: string[] = [];
-  const status = (STATUS_LINE.exec(lines.join("\n"))?.[1] ?? null) as ParsedSurvey["status"];
-  if (status === null) findings.push("no status line");
+  let status: ParsedSurvey["status"] = null; let disagree = false;
 
   const overview: string[] = [], concerns: string[] = []; const specs: SurveySpec[] = [];
   let section: "none" | "overview" | "concerns" | "spec" = "none";
@@ -71,6 +70,10 @@ export function parseSurvey(raw: string): ParsedSurvey {
       // A line that is plainly meant as a marker but is not written as one (indented, wrapped in emphasis, run together)
       // must not pass as prose: the block it opens would be dropped and the survey would chart fewer tasks than it holds.
       if (NEAR_MARKER.test(line)) findings.push(`unknown marker line: ${line.trim()}`);
+      // The status line is the reply's own: the same words inside a spec are that spec's text and decide nothing. The
+      // first one stands, and it is not part of the overview or the concerns it may sit among.
+      const said = section === "spec" ? undefined : STATUS_LINE.exec(line)?.[1] as "CHARTED" | "CONCERNS" | undefined;
+      if (said) { if (status === null) status = said; else if (status !== said) disagree = true; continue; }
       if (section === "overview") overview.push(line);
       else if (section === "concerns") concerns.push(line);
       else if (section === "spec") open!.lines.push(line);
@@ -89,6 +92,8 @@ export function parseSurvey(raw: string): ParsedSurvey {
     else findings.push(`unknown marker line: ${marker}`);
   }
   cutShort();
+  if (disagree) findings.unshift("the reply has two status lines that disagree");
+  if (status === null) findings.unshift("no status line");
   return { status, overview: overview.join("\n").trim(), specs, concerns: concerns.join("\n").trim(), findings };
 }
 
@@ -159,6 +164,9 @@ export function planCheck(parsed: ParsedSurvey, input: PlanCheckInput): string[]
     if (!hasHeading(body, "## Files") || !hasHeading(body, "### Touch")) perSpec[1]!.push(`${id}: no Files/Touch section`);
     if (!hasTestCommand(body)) perSpec[1]!.push(`${id}: no Acceptance test command`);
     if (!hasHeading(body, "## Report Format")) perSpec[1]!.push(`${id}: no Report Format`);
+    // Amendments are the record of what changed after a spec was written; a new spec that brings its own would start
+    // life with a history nobody recorded.
+    if (/^##[ \t]+Amendments\b/mi.test(block.text)) perSpec[1]!.push(`${id}: a new spec must not have an Amendments section`);
 
     for (const entry of spec.touch) {
       const p = normalizePath(entry);

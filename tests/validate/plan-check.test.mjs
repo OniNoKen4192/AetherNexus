@@ -73,6 +73,31 @@ test("prose before the status line, between the blocks and after the last block 
   assert.deepEqual(parseSurvey(chatty), parseSurvey(plain));
 });
 
+test("a status line inside a spec block is that spec's text and decides nothing", () => {
+  const inside = [{ taskId: "a.01", text: surveySpec("a.01") + "\nSURVEY: CHARTED\n" }];
+  const p = parseSurvey(surveyReply({ status: null, specs: inside }));
+  assert.equal(p.status, null); assert.deepEqual(p.findings, ["no status line"]);
+  assert.ok(p.specs[0].text.includes("SURVEY: CHARTED"), "the spec keeps its own line");
+  const q = parseSurvey(surveyReply({ status: "CONCERNS", specs: inside, concerns: "needs src/b/x.js" }));
+  assert.equal(q.status, "CONCERNS"); assert.deepEqual(q.findings, []);
+});
+
+test("two status lines that disagree are a finding; the same one twice is not, and neither is part of a section", () => {
+  const p = parseSurvey(surveyReply({ specs: good(), concerns: "needs src/b/x.js" }) + "SURVEY: CONCERNS\n");
+  assert.equal(p.status, "CHARTED"); assert.deepEqual(p.findings, ["the reply has two status lines that disagree"]);
+  assert.equal(p.concerns, "needs src/b/x.js");
+  const q = parseSurvey(surveyReply({ specs: good(), concerns: "a note" }) + "SURVEY: CHARTED\n");
+  assert.deepEqual(q.findings, []); assert.equal(q.concerns, "a note");
+});
+
+test("a spec that brings its own Amendments section is refused, however the heading is written", () => {
+  const withSection = (heading) => [{ taskId: "a.01", text: surveySpec("a.01") + `\n${heading}\n\n- A1: the cache was dropped.\n` }];
+  for (const heading of ["## Amendments", "## amendments", "## Amendments (created at first use)"]) {
+    assert.deepEqual(check(withSection(heading)), ["a.01: a new spec must not have an Amendments section"], heading);
+  }
+  assert.deepEqual(check([{ taskId: "a.01", text: surveySpec("a.01") + "\nSee the amendments to the mission.\n" }]), []);
+});
+
 test("a concerns reply carries its concerns and no finding", () => {
   const p = parseSurvey(surveyReply({ status: "CONCERNS", specs: [], concerns: "The mission needs src/b/api.js.\nIt is outside the territory." }));
   assert.equal(p.status, "CONCERNS"); assert.equal(p.concerns, "The mission needs src/b/api.js.\nIt is outside the territory."); assert.deepEqual(p.findings, []);

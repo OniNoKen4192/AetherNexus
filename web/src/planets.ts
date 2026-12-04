@@ -32,12 +32,12 @@ export function asSurvey(value: unknown): PlanetSurvey | null {
 
 export function surveySummary(survey: PlanetSurvey | SurveyView): string | null {
   return survey.status === "charted"
-    ? `Survey ▸ ${survey.tasks.join(" · ")} (${survey.tasks.length})`
+    ? `Survey ▸ ${survey.tasks.join(" · ")} (${survey.tasks.length})${survey.findings.length ? ` — ${survey.findings.length} ${survey.findings.length === 1 ? "note" : "notes"}` : ""}`
     : null;
 }
 
 export function surveySection(survey: PlanetSurvey):
-  | { kind: "charted"; summary: string; tasks: string[]; overview: string }
+  | { kind: "charted"; summary: string; tasks: string[]; overview: string; /** what the survey also noted; it stopped nothing */ notes: string[] }
   | { kind: "rejected"; heading: "Survey rejected" | "Survey raised concerns"; findings: string[] }
   | null {
   if (survey.status === "charted") {
@@ -46,6 +46,7 @@ export function surveySection(survey: PlanetSurvey):
       summary: surveySummary(survey) as string,
       tasks: survey.tasks,
       overview: survey.overview ?? "(the overview file is gone)",
+      notes: survey.findings,
     };
   }
   if (survey.status === "rejected") {

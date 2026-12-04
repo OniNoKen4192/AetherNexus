@@ -52,8 +52,16 @@ test("a charted planet shows the Survey summary with its task ids and count, and
   const summary = "Survey ▸ a.01 · a.02 · a.03 (3)";
   assert.equal(surveySummary(charted), summary);
   assert.deepEqual(surveySection(charted), {
-    kind: "charted", summary, tasks: ["a.01", "a.02", "a.03"], overview: "Mapped three moons.",
+    kind: "charted", summary, tasks: ["a.01", "a.02", "a.03"], overview: "Mapped three moons.", notes: [],
   });
+});
+
+test("what a charted survey also noted is counted in the summary and listed in the section", () => {
+  const one = survey("charted", { tasks: ["a.01"], overview: "One moon.", findings: ["src/a/old.js looks unused."] });
+  assert.equal(surveySummary(one), "Survey ▸ a.01 (1) — 1 note");
+  assert.deepEqual(surveySection(one).notes, ["src/a/old.js looks unused."]);
+  const two = survey("charted", { tasks: ["a.01"], overview: "One moon.", findings: ["First.", "Second."] });
+  assert.equal(surveySummary(two), "Survey ▸ a.01 (1) — 2 notes");
 });
 
 test("a missing overview file is said so", () => {
