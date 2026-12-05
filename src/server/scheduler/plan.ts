@@ -1,6 +1,7 @@
 import { rowToEvent } from "../../db/events.js";
 import type { Role } from "../../providers/adapter.js";
 import { dependencyState } from "../commands/deps.js";
+import { mapView } from "../commands/map-state.js";
 import { planetActions, planetState, type PlanetAction } from "../commands/planets.js";
 import { availableActions } from "../commands/query.js";
 import { parseReconciles } from "../commands/reconcile.js";
@@ -10,18 +11,25 @@ import type { Galaxy } from "../galaxy.js";
 import { chooseProvider, type Capacity } from "../limiter/limiter.js";
 import { pidAlive } from "../lock.js";
 
-export type Rung = "manual" | "verdicts" | "roundabout";
+export type Rung = "manual" | "verdicts" | "roundabout" | "highways";
 
-/** highways and autopilot behave as roundabout until their slices land. Anything unrecognised is manual. */
+/** highways is itself; autopilot behaves as highways until its slice lands. Anything unrecognised is manual. */
 export function effectiveRung(level: string): Rung {
   if (level === "verdicts") return "verdicts";
-  if (level === "roundabout" || level === "highways" || level === "autopilot") return "roundabout";
+  if (level === "roundabout") return "roundabout";
+  if (level === "highways" || level === "autopilot") return "highways";
   return "manual";
+}
+
+export function atLeast(rung: Rung, floor: Rung): boolean {
+  const order: Rung[] = ["manual", "verdicts", "roundabout", "highways"];
+  return order.indexOf(rung) >= order.indexOf(floor);
 }
 
 export type PlannedAction = {
   action: "dock" | "park_stale" | "recall_stale" | "record_verdict" | "inspect" | "send" | "transfer" | "supply"
-    | "survey" | "park_stale_survey" | "recall_stale_survey";
+    | "survey" | "park_stale_survey" | "recall_stale_survey"
+    | "draw_map" | "finish_map" | "fail_stale_map" | "recall_stale_map";
   taskId: string;
   /** true when this would be the first delivery sent to the moon under its current assignment */
   first: boolean;
@@ -33,9 +41,10 @@ export type PlannedAction = {
   refuel?: true;
   /** Present only for a planet action: the planet the ship flies for. */
   planetId?: string;
+  systemId?: string;
 };
 
-export type Hold = { taskId: string; role: Role; provider: string; reason: "dry" | "low"; until?: string; planetId?: string };
+export type Hold = { taskId: string; role: Role | "map"; provider: string; reason: "dry" | "low"; until?: string; planetId?: string; systemId?: string };
 
 export type PlanCtx = {
   ownPid: number;
@@ -60,12 +69,30 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   if (rung === "manual") return { actions: [], holds: [] };
 
   const planetPlanned: PlannedAction[] = [];
+  const staleMapPlanned: PlannedAction[] = [];
+  const finishMapPlanned: PlannedAction[] = [];
+  const mapCandidates: { systemId: string; needsFlight: boolean }[] = [];
   const staleSurveyPlanned: PlannedAction[] = [];
   const surveyCandidates: { planetId: string; needsFlight: boolean }[] = [];
   const candidates: Candidate[] = [];
   for (const system of g.db.all("systems.all")) {
     const systemId = String(system["id"]);
-    for (const planet of g.db.all("planets.bySystem", { system_id: systemId })) {
+    const systemPlanets = g.db.all("planets.bySystem", { system_id: systemId });
+    const view = mapView(g, systemId);
+    const systemStop = stopCovering(g, { systemId });
+    if (atLeast(rung, "verdicts") && view.status === "drawing" && view.stale) {
+      staleMapPlanned.push({ action: systemStop ? "recall_stale_map" : "fail_stale_map", taskId: "", first: false, systemId });
+    } else if (atLeast(rung, "verdicts") && view.status === "approved" && view.assigned < view.streams.length) {
+      finishMapPlanned.push({ action: "finish_map", taskId: "", first: false, systemId });
+    } else if (atLeast(rung, "highways") && !ctx.busy?.has(systemId) && view.map_from === "orchestrator"
+      && !systemPlanets.some((planet) => planet["body_status"] === "assigned")
+      && String(system["brief"] ?? "").trim().length > 0
+      && g.db.all("decisions.pendingByTarget", { target_id: systemId }).length === 0
+      && !view.discarded && !systemStop) {
+      if (view.unrecorded && view.status !== "drawing") mapCandidates.push({ systemId, needsFlight: false });
+      else if (view.status === "none" || (view.status === "rejected" && view.rejectionsInARow === 1)) mapCandidates.push({ systemId, needsFlight: true });
+    }
+    for (const planet of systemPlanets) {
       const planetId = typeof planet["id"] === "string" ? planet["id"] : undefined;
       if (planetId && planet["body_status"] !== "barren" && typeof planet["stream_id"] === "string") {
         const state = planetState(g, planetId);
@@ -78,7 +105,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
           if (state.survey.status === "in_flight" && state.survey.stale) {
             staleSurveyPlanned.push({ action: "park_stale_survey", taskId: "", first: false, planetId });
           }
-          if (rung === "roundabout" && !ctx.busy?.has(planetId)) {
+          if (atLeast(rung, "roundabout") && !ctx.busy?.has(planetId)) {
             const actions = planetActions(g, planetId);
             if (actions.includes("survey") && g.db.all("decisions.pendingByTarget", { target_id: planetId }).length === 0) {
               if (state.survey.unrecorded) surveyCandidates.push({ planetId, needsFlight: false });
@@ -129,10 +156,10 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
             first = !dependencies.visited;
             if (moon.status === "audited") action = "send";
             else if (moon.status === "adrift" || moon.status === "quarantined") {
-              if (dependencies.visited || (rung === "roundabout" && dependencies.waitingOn.length === 0 && (reconciliation || (dependencies.waitingOnPlanets.length === 0 && !dependencies.suppliesDue)))) action = "send";
+              if (dependencies.visited || (atLeast(rung, "roundabout") && dependencies.waitingOn.length === 0 && (reconciliation || (dependencies.waitingOnPlanets.length === 0 && !dependencies.suppliesDue)))) action = "send";
             } else if (moon.status === "emitted" || moon.status === "gated") {
               // A visited moon left gated (the launch after its gate never happened) is a later visit, like a replied park.
-              if (dependencies.visited || (rung === "roundabout" && dependencies.waitingOn.length === 0 && (reconciliation || (dependencies.waitingOnPlanets.length === 0 && !dependencies.suppliesDue)))) action = "send";
+              if (dependencies.visited || (atLeast(rung, "roundabout") && dependencies.waitingOn.length === 0 && (reconciliation || (dependencies.waitingOnPlanets.length === 0 && !dependencies.suppliesDue)))) action = "send";
             }
           }
         }
@@ -153,6 +180,19 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   };
   const actions: PlannedAction[] = [...planetPlanned];
   const holds: Hold[] = [];
+
+  actions.push(...staleMapPlanned, ...finishMapPlanned);
+  for (const candidate of mapCandidates) {
+    if (!candidate.needsFlight) {
+      actions.push({ action: "draw_map", taskId: "", first: false, systemId: candidate.systemId });
+      continue;
+    }
+    const choice = chooseProvider(g, { role: "map", tier: null, mayRefuel: false, capacity });
+    if (choice.kind === "held") {
+      holds.push({ taskId: "", role: "map", systemId: candidate.systemId, provider: choice.provider, reason: choice.reason,
+        ...(choice.until !== undefined ? { until: choice.until } : {}) });
+    } else if (choice.kind === "fly") actions.push({ action: "draw_map", taskId: "", first: false, systemId: candidate.systemId });
+  }
 
   actions.push(...staleSurveyPlanned);
   for (const candidate of surveyCandidates) {
