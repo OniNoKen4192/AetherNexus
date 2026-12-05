@@ -23,7 +23,7 @@ function fnv1a(s: string): number {
   return h >>> 0;
 }
 
-export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" | "bug"; title: string; brief: string; seed?: number }): { systemId: string; baseSha: string; planets: number; moons: number } {
+export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" | "bug"; title: string; brief: string; seed?: number; byHand?: boolean }): { systemId: string; baseSha: string; planets: number; moons: number } {
   if (!SAFE_ID.test(input.slug)) throw new Refusal(idError(input.slug));
   const systemId = `S-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${input.slug}`;
   const baseSha = g.git.headSha();
@@ -33,7 +33,7 @@ export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" 
   const gen = generateSystem(seed, theme);
   append(g.db, {
     kind: "system.created", system_id: systemId,
-    payload: { kind: input.kind ?? "feature", title: input.title, brief: input.brief, base_sha: baseSha, integration_branch: integration, seed, theme, planets: gen.planets },
+    payload: { kind: input.kind ?? "feature", title: input.title, brief: input.brief, base_sha: baseSha, integration_branch: integration, seed, theme, planets: gen.planets, map_from: input.byHand === true ? "hand" : "orchestrator" },
   }, () => { if (g.db.get("systems.byId", { id: systemId })) throw new Refusal(`system '${systemId}' already exists`); });
   // Side effect after commit; tolerate a branch left by a crashed earlier run.
   if (!g.git.branchExists(integration)) g.git.createBranch(integration, baseSha);

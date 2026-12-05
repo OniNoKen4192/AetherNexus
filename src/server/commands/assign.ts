@@ -15,7 +15,7 @@ type SystemRow = { id: string; seed: number; theme: string; integration_branch: 
 type PlanetRow = { id: string; system_id: string; name: string; orbit_index: number; body_status: string; mission: string | null; territory: string | null; tasks_from: "survey" | "hand" | null };
 type MoonRow = { id: string; name: string; orbit_index: number; body_status: string };
 
-export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: string; mission: string; territory: string[]; dependsOn?: string[]; planetName?: string; byHand?: boolean }): { planetId: string; branch: string; worktree: string; discovered: boolean } {
+export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: string; mission: string; territory: string[]; dependsOn?: string[]; planetName?: string; byHand?: boolean; provides?: string }): { planetId: string; branch: string; worktree: string; discovered: boolean } {
   const system = g.db.get<SystemRow>("systems.byId", { id: input.systemId });
   if (!system) throw new Refusal(`system '${input.systemId}' does not exist`);
   if (!SAFE_ID.test(input.streamId)) throw new Refusal(idError(input.streamId));
@@ -40,9 +40,10 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
   const worktree = `.nexus/worktrees/${input.systemId}/${planetName}`;
   const files = trackedAtHq(g, input.systemId);
   const tasksFrom = input.territory.length === 0 || input.byHand === true ? "hand" : "survey";
+  const provides = input.provides?.trim();
   append(g.db, {
     kind: "planet.assigned", system_id: input.systemId, planet_id: planetId,
-    payload: { stream_id: input.streamId, mission: input.mission, territory: input.territory, depends_on: input.dependsOn ?? [], branch, worktree, tasks_from: tasksFrom },
+    payload: { stream_id: input.streamId, mission: input.mission, territory: input.territory, depends_on: input.dependsOn ?? [], branch, worktree, tasks_from: tasksFrom, ...(provides ? { provides } : {}) },
   }, () => {
     const dependsOn = input.dependsOn ?? [];
     // One stream, one planet: a dependency names a stream, and it must lead to exactly one place.

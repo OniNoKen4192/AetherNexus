@@ -35,18 +35,20 @@ function writeMoon(w, streamId, input) {
 }
 
 /** A galaxy with one system and one planet per stream, each moon owning its spec and implement script. */
-export async function worldWithStreams(streams, patch) {
+export async function worldWithStreams(streams, patchOrOptions) {
+  const patch = typeof patchOrOptions === "function" ? patchOrOptions : patchOrOptions?.patch;
+  const map = typeof patchOrOptions === "object" && patchOrOptions?.map === true;
   const scriptsDir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-waterfall-"));
   fs.cpSync(path.join(repoRoot, "tests", "fixtures", "scripts"), scriptsDir, { recursive: true });
   const pin = (config) => { config.roles = { implement: ["fake"], review: ["fake"] }; patch?.(config); };
   const w = await makeGalaxy(pin); w.g.adapters.fake = createFakeAdapter(scriptsDir, { id: "fake" });
   const cleanup = w.cleanup; w.cleanup = () => { cleanup(); fs.rmSync(scriptsDir, { recursive: true, force: true }); };
   w.scriptsDir = scriptsDir;
-  const { systemId } = createSystem(w.g, { slug: "waterfall", title: "Waterfall", brief: "fixture", seed: 1 });
+  const { systemId } = createSystem(w.g, { slug: "waterfall", title: "Waterfall", brief: "fixture", seed: 1, byHand: !map });
   const planets = new Map();
   for (const stream of streams) {
     const { planetId } = assignPlanet(w.g, { systemId, streamId: stream.id, mission: stream.id,
-      territory: stream.territory ?? (stream.survey === true ? [`src/${stream.id}/**`] : []), dependsOn: stream.dependsOn ?? [], byHand: stream.survey !== true });
+      territory: stream.territory ?? (stream.survey === true ? [`src/${stream.id}/**`] : []), dependsOn: stream.dependsOn ?? [], byHand: stream.survey !== true, provides: stream.provides });
     planets.set(stream.id, planetId);
   }
   const specs = [];
