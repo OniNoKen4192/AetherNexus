@@ -146,6 +146,15 @@ test("an approval after a redraw began is refused", async () => {
   finish(w);
 });
 
+test("a file that changes nothing is approved as drawn, not as edited", async () => {
+  const w = await world(); good(w);
+  await drawMap(w.g, { systemId: w.systemId });
+  const r = approveMap(w.g, { systemId: w.systemId, text: showMap(w.g, w.systemId) });
+  assert.equal(r.edited, false);
+  assert.equal(view(w).edited, false);
+  finish(w);
+});
+
 test("approve --file replaces the streams and records edited; a file needs no status line", async () => {
   const w = await world(); good(w);
   await drawMap(w.g, { systemId: w.systemId });

@@ -345,7 +345,9 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string }
       : parsed;
     const findings = mapCheck(asDrawn, checkInput(g, systemId));
     if (findings.length > 0) throw new Refusal(`the map in the file does not pass the map check: ${findings.join("; ")}`, { findings });
-    streams = parsed.streams.map(bare); overview = parsed.overview; edited = true;
+    streams = parsed.streams.map(bare); overview = parsed.overview;
+    // A file that says what the orchestrator drew (`map show --out`, saved untouched) is no edit.
+    edited = JSON.stringify(streams) !== JSON.stringify(view.streams.map(bare)) || overview.trim() !== (view.overview ?? "").trim();
   } else {
     // A planet or a file may have appeared since the map was drawn.
     streams = view.streams.map(bare); overview = view.overview ?? "";
