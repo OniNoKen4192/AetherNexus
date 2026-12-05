@@ -68,7 +68,8 @@ async function withWorld(make, body) {
 test("effectiveRung maps supported and future levels", () => {
   assert.equal(effectiveRung("manual"), "manual");
   assert.equal(effectiveRung("verdicts"), "verdicts");
-  for (const level of ["roundabout", "highways", "autopilot"]) assert.equal(effectiveRung(level), "roundabout");
+  assert.equal(effectiveRung("roundabout"), "roundabout");
+  for (const level of ["highways", "autopilot"]) assert.equal(effectiveRung(level), "highways");
   assert.equal(effectiveRung("unknown"), "manual");
 });
 

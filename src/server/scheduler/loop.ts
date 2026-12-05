@@ -2,12 +2,14 @@ import { GitRefusal } from "../../core/git.js";
 import { TransitionRefused } from "../../core/transitions.js";
 import { append, rowToEvent, type EventRow } from "../../db/events.js";
 import { reloadConfig } from "../commands/config.js";
+import { approveMap, drawMap, failStaleMap, recallStaleMap } from "../commands/map.js";
 import { dockCargo } from "../commands/dock.js";
 import { sendDelivery } from "../commands/delivery.js";
 import { parkMoonOnly, parkStaleMoon, recallStaleMoon } from "../commands/park.js";
 import { recordVerdict, sendCustoms } from "../commands/customs.js";
 import { parkStaleSurvey, recallStaleSurvey, sendSurvey } from "../commands/survey.js";
 import { sendSupplies, sendTransfer } from "../commands/transfer.js";
+import { stopCovering } from "../commands/traffic.js";
 import { loadMoon, moonScope } from "../dispatch.js";
 import { Refusal } from "../errors.js";
 import { followEvents } from "../follow.js";
@@ -47,6 +49,8 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   const failed = new Map<string, { taskId: string; status: string | null; gaveUp?: true }>();
   /** One reported failure per unchanged planet database state. Kept separate from the moon retry/park policy. */
   const failedPlanets = new Map<string, string>();
+  /** One reported failure per unchanged system map database state. */
+  const failedSystems = new Map<string, string>();
   let stopped = false;
   let again = false;
   let current: Promise<void> | undefined;
@@ -72,6 +76,15 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
       newestSurvey?.["id"] ?? null, newestSurvey?.["status"] ?? null, rejected, planet["surveyed_event_id"], pending,
       planet["mission"], planet["territory"], planet["tasks_from"]].join("\n");
   };
+  const systemStateKey = (systemId: string): string => {
+    const newest = g.db.all("voyages.mapBySystem", { system_id: systemId }).at(-1);
+    const mapEvents = g.db.all("events.mapBySystem", { system_id: systemId }).length;
+    const pending = g.db.all("decisions.pendingByTarget", { target_id: systemId }).length;
+    const assigned = g.db.all("planets.bySystem", { system_id: systemId })
+      .filter((planet) => planet["body_status"] === "assigned").length;
+    return [newest?.["id"] ?? null, newest?.["status"] ?? null, mapEvents, pending, assigned,
+      stopCovering(g, { systemId }) !== null].join("\n");
+  };
   /** A notice for the Bridge that is not about one moon's attempt. The same text is not repeated pass after pass. */
   const notice = (message: string): void => {
     if (message === lastNotice) return;
@@ -84,6 +97,23 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     if (a.action === "supply") { sendSupplies(g, { planetId: a.planetId! }); return; }
     if (a.action === "park_stale_survey") { parkStaleSurvey(g, { planetId: a.planetId! }); return; }
     if (a.action === "recall_stale_survey") { recallStaleSurvey(g, { planetId: a.planetId! }); return; }
+    if (a.action === "fail_stale_map") { failStaleMap(g, { systemId: a.systemId! }); return; }
+    if (a.action === "recall_stale_map") { recallStaleMap(g, { systemId: a.systemId! }); return; }
+    if (a.action === "finish_map") { approveMap(g, { systemId: a.systemId! }); return; }
+    if (a.action === "draw_map") {
+      const systemId = a.systemId!;
+      busy.add(systemId);
+      try {
+        await runner.start(systemId, ({ signal, onLaunched }) => drawMap(g, { systemId, signal, onLaunched }).finally(() => {
+          busy.delete(systemId);
+          wake();
+        }));
+      } catch (error) {
+        busy.delete(systemId);
+        throw error;
+      }
+      return;
+    }
     if (a.action === "survey") {
       const planetId = a.planetId!;
       busy.add(planetId);
@@ -126,6 +156,23 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
    * same role was launched for the moon since.
    */
   function recordHold(hold: Hold): void {
+    if (hold.systemId) {
+      const events = g.db.all<EventRow>("events.since", { id: 0 }).map(rowToEvent)
+        .filter((e) => e.system_id === hold.systemId && e.planet_id == null);
+      for (let i = events.length - 1; i >= 0; i--) {
+        const e = events[i]!;
+        if (e.kind === "voyage.launched" && e.payload["role"] === "map") break;
+        if (e.kind !== "limiter.held" || e.payload["system_id"] !== hold.systemId || e.payload["role"] !== "map") continue;
+        if (e.payload["provider"] === hold.provider && e.payload["reason"] === hold.reason && e.payload["until"] === hold.until) return;
+        break;
+      }
+      append(g.db, {
+        kind: "limiter.held", system_id: hold.systemId,
+        payload: { system_id: hold.systemId, role: "map", provider: hold.provider, reason: hold.reason,
+          ...(hold.until !== undefined ? { until: hold.until } : {}) },
+      });
+      return;
+    }
     if (hold.planetId) {
       const planet = g.db.get("planets.byId", { id: hold.planetId })!;
       const events = g.db.all<EventRow>("events.since", { id: 0 }).map(rowToEvent).filter((e) => e.planet_id === hold.planetId);
@@ -163,11 +210,38 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     for (const hold of holds) {
       if (stopped) return;
       try { recordHold(hold); }
-      catch (error) { notice(`the scheduler could not record that ${hold.planetId ?? hold.taskId} is waiting on ${hold.provider} fuel: ${messageOf(error)}`); }
+      catch (error) { notice(`the scheduler could not record that ${hold.systemId ?? hold.planetId ?? hold.taskId} is waiting on ${hold.provider} fuel: ${messageOf(error)}`); }
     }
     for (const [k, record] of failed) if (statusOf(record.taskId) !== record.status) failed.delete(k);
     for (const action of actions) {
       if (stopped) return;
+      if (action.systemId) {
+        const systemId = action.systemId;
+        const failureKey = `${action.action}\n${systemId}`;
+        const stateKey = systemStateKey(systemId);
+        if (failedSystems.get(failureKey) === stateKey) continue;
+        failedSystems.delete(failureKey);
+        try {
+          await execute(action);
+          append(g.db, {
+            kind: "scheduler.acted", system_id: systemId,
+            payload: { action: action.action, system_id: systemId, rung: effectiveRung(g.config.automation.level) },
+          });
+        } catch (error) {
+          let stillPlanned: boolean;
+          try { stillPlanned = planWithHolds(g, ctx()).actions.some((a) => a.action === action.action && a.systemId === systemId); }
+          catch { stillPlanned = false; }
+          if (!stillPlanned) continue;
+          failedSystems.set(failureKey, systemStateKey(systemId));
+          const message = action.action === "draw_map"
+            ? `the scheduler could not draw the map of ${systemId}: ${messageOf(error)}`
+            : action.action === "finish_map"
+              ? `the scheduler could not finish assigning the map of ${systemId}: ${messageOf(error)}`
+              : `the scheduler could not end the drawing of the map of ${systemId}: ${messageOf(error)}`;
+          runner.report({ taskId: systemId, message });
+        }
+        continue;
+      }
       if (action.action === "transfer" || action.action === "supply" || action.action === "survey"
         || action.action === "park_stale_survey" || action.action === "recall_stale_survey") {
         const planetId = action.planetId!;

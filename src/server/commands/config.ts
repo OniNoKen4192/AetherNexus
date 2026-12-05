@@ -10,7 +10,7 @@ import type { Galaxy } from "../galaxy.js";
 
 type Role = "implement" | "review" | "plan";
 type JsonObject = Record<string, unknown>;
-export type SelectableRung = "manual" | "verdicts" | "roundabout";
+export type SelectableRung = "manual" | "verdicts" | "roundabout" | "highways";
 
 type ConfigUpdate<T> = { candidate: JsonObject; result: T } | { result: T };
 
@@ -96,11 +96,11 @@ export function setAutomationLevel(
   g: Galaxy,
   input: { level: string },
 ): { level: SelectableRung; from: string; changed: boolean } {
-  if (input.level === "highways" || input.level === "autopilot") {
+  if (input.level === "autopilot") {
     throw new Refusal(`'${input.level}' is not available yet — it arrives in a later release`);
   }
-  if (input.level !== "manual" && input.level !== "verdicts" && input.level !== "roundabout") {
-    throw new Refusal("level must be manual, verdicts or roundabout");
+  if (input.level !== "manual" && input.level !== "verdicts" && input.level !== "roundabout" && input.level !== "highways") {
+    throw new Refusal("level must be manual, verdicts, roundabout or highways");
   }
   const level: SelectableRung = input.level;
   let from = "manual";

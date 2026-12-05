@@ -23,7 +23,7 @@ test("sets each selectable rung while preserving other configuration", async () 
   const w = await makeGalaxy(withTwoProviders);
   try {
     const before = configJson(w);
-    for (const [level, from] of [["verdicts", "manual"], ["roundabout", "verdicts"], ["manual", "roundabout"]]) {
+    for (const [level, from] of [["verdicts", "manual"], ["roundabout", "verdicts"], ["highways", "roundabout"], ["manual", "highways"]]) {
       assert.deepEqual(setAutomationLevel(w.g, { level }), { level, from, changed: true });
       assert.equal(w.g.config.automation.level, level);
       assert.equal(configJson(w).automation.level, level);
@@ -66,13 +66,13 @@ test("setting the current rung is a byte-identical no-op with no event", async (
 test("future and unknown rungs refuse without changing the file", async () => {
   const w = await makeGalaxy();
   try {
-    for (const level of ["highways", "autopilot"]) {
+    for (const level of ["autopilot"]) {
       const before = configText(w);
       assert.throws(() => setAutomationLevel(w.g, { level }), (err) => err instanceof Refusal && /is not available yet/.test(err.message));
       assert.equal(configText(w), before);
     }
     for (const level of ["turbo", ""]) {
-      assert.throws(() => setAutomationLevel(w.g, { level }), (err) => err instanceof Refusal && /level must be manual, verdicts or roundabout/.test(err.message));
+      assert.throws(() => setAutomationLevel(w.g, { level }), (err) => err instanceof Refusal && /level must be manual, verdicts, roundabout or highways/.test(err.message));
     }
   } finally { w.cleanup(); }
 });
