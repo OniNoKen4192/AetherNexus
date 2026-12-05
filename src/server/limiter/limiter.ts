@@ -10,7 +10,7 @@ export type Choice =
   | { kind: "held"; provider: string; reason: "dry" | "low"; until?: string; canRefuel?: { provider: string; model: string } }
   | { kind: "none"; message: string };
 
-export function fuelCheck(g: Galaxy, role: Role | "plan", provider: string, model?: string): FuelVerdict {
+export function fuelCheck(g: Galaxy, role: Role | "plan" | "map", provider: string, model?: string): FuelVerdict {
   const state = poolState(g, provider, model);
   if (state.state === "dry") return { allow: false, reason: "dry", until: state.until };
   if (state.state === "free" || role === "review") return { allow: true };
@@ -43,7 +43,7 @@ function parseTime(value: string | undefined): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-export function chooseProvider(g: Galaxy, p: { role: Role | "plan"; tier: string | null; mayRefuel: boolean; requested?: string; override?: boolean; capacity?: Capacity }): Choice {
+export function chooseProvider(g: Galaxy, p: { role: Role | "plan" | "map"; tier: string | null; mayRefuel: boolean; requested?: string; override?: boolean; capacity?: Capacity }): Choice {
   const order = p.requested !== undefined ? [p.requested] : g.config.roles[p.role];
   if (order.length === 0) return { kind: "none", message: `no provider is configured for the ${p.role} role` };
   if (p.capacity && p.capacity.free <= 0) return { kind: "none", message: "the concurrency limit is reached" };
