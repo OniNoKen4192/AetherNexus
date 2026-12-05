@@ -12,10 +12,20 @@ const ADDED_IN = { ground_stops: 5 };
 const OLD_CLASS = { delivery: "freighter", customs: "customs", transfer: "carrier", survey: "surveyor" };
 
 /**
- * A row of today's schema as schema `version` stored it. Before 006 a `planet.assigned` event carried no `tasks_from`. Before 006: a planet had no tasks_from or surveyed_event_id. Before 004: a voyage had no direction, a planet no cargo columns,
+ * A row of today's schema as schema `version` stored it. Before 007: see the comment in the function. Before 006 a `planet.assigned` event carried no `tasks_from`. Before 006: a planet had no tasks_from or surveyed_event_id. Before 004: a voyage had no direction, a planet no cargo columns,
  * a moon no `reconciles`. Before 003: a ship had a class and nothing else, and a voyage had no cargo.
  */
 function oldRow(table, row, version) {
+  if (version >= 7) return row;
+  // 007: a system.created event carried no map_from and a planet.assigned event no provides; voyages had no system_id,
+  // planets no provides, systems no map_from or map_event_id
+  if (table === "events" && (row.kind === "planet.assigned" || row.kind === "system.created")) {
+    const payload = JSON.parse(row.payload); const key = row.kind === "planet.assigned" ? "provides" : "map_from";
+    if (Object.hasOwn(payload, key)) { delete payload[key]; row = { ...row, payload: JSON.stringify(payload) }; }
+  }
+  if (table === "voyages") { const { system_id, ...v6 } = row; row = v6; }
+  if (table === "planets") { const { provides, ...p6 } = row; row = p6; }
+  if (table === "systems") { const { map_from, map_event_id, ...s6 } = row; row = s6; }
   if (version >= 6) return row;
   if (table === "events" && row.kind === "planet.assigned") {
     const payload = JSON.parse(row.payload);

@@ -14,12 +14,16 @@ export const STATEMENTS = {
   "events.byAssignment": "SELECT * FROM events WHERE assignment_id = @assignment_id ORDER BY id",
   "events.latestByKindProvider": "SELECT * FROM events WHERE kind = @kind AND provider = @provider ORDER BY id DESC LIMIT @limit",
   "events.latestBySystemKind": "SELECT * FROM events WHERE kind = @kind AND system_id = @system_id ORDER BY id DESC LIMIT 1",
+  // what happened to a system's map, oldest first
+  "events.mapBySystem": "SELECT * FROM events WHERE system_id = @system_id AND kind IN ('map.drawn','map.rejected','map.set_aside','map.approved') ORDER BY id",
   "events.kindByPlanet": "SELECT * FROM events WHERE kind = @kind AND planet_id = @planet_id ORDER BY id",
   "events.countKindByPlanetSince": "SELECT COUNT(*) AS n FROM events WHERE kind = @kind AND planet_id = @planet_id AND id > @id",
   "stats.upsert": "INSERT INTO query_stats(name, sql, calls, total_ms, max_ms, last_rows, last_ts) VALUES (@name, @sql, 1, @ms, @ms, @rows, @ts) ON CONFLICT(name) DO UPDATE SET calls = calls + 1, total_ms = total_ms + excluded.total_ms, max_ms = MAX(max_ms, excluded.max_ms), last_rows = excluded.last_rows, last_ts = excluded.last_ts",
   "stats.all": "SELECT * FROM query_stats ORDER BY total_ms DESC",
   "stats.clear": "DELETE FROM query_stats",
-  "systems.insert": "INSERT INTO systems(id, kind, title, brief, base_sha, integration_branch, seed, theme, status, created_ts, landed_ts, last_event_id) VALUES (@id, @kind, @title, @brief, @base_sha, @integration_branch, @seed, @theme, 'open', @created_ts, NULL, @last_event_id)",
+  "systems.insert": "INSERT INTO systems(id, kind, title, brief, base_sha, integration_branch, seed, theme, status, created_ts, landed_ts, last_event_id, map_from) VALUES (@id, @kind, @title, @brief, @base_sha, @integration_branch, @seed, @theme, 'open', @created_ts, NULL, @last_event_id, @map_from)",
+  // a map was approved for the system: its planets are assigned from this event
+  "systems.setMap": "UPDATE systems SET map_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
   "systems.byId": "SELECT * FROM systems WHERE id = @id",
   "systems.all": "SELECT * FROM systems ORDER BY created_ts",
   "systems.setStatus": "UPDATE systems SET status = @status, landed_ts = @landed_ts, last_event_id = @last_event_id WHERE id = @id",
@@ -44,7 +48,7 @@ export const STATEMENTS = {
   "voyages.latestByShip": "SELECT * FROM voyages WHERE ship_id = @ship_id ORDER BY rowid DESC LIMIT 1",
   "ships.setStatus": "UPDATE ships SET status = @status, last_event_id = @last_event_id WHERE id = @id",
   "ships.release": "UPDATE ships SET status = 'idle', voyage_count = voyage_count + @inc, last_event_id = @last_event_id WHERE id = @id",
-  "planets.assign": "UPDATE planets SET body_status = 'assigned', stream_id = @stream_id, mission = @mission, territory = @territory, depends_on = @depends_on, branch = @branch, worktree = @worktree, tasks_from = @tasks_from, status = 'open', last_event_id = @last_event_id WHERE id = @id",
+  "planets.assign": "UPDATE planets SET body_status = 'assigned', stream_id = @stream_id, mission = @mission, territory = @territory, depends_on = @depends_on, branch = @branch, worktree = @worktree, tasks_from = @tasks_from, provides = @provides, status = 'open', last_event_id = @last_event_id WHERE id = @id",
   "planets.amend": "UPDATE planets SET mission = @mission, territory = @territory, tasks_from = @tasks_from, last_event_id = @last_event_id WHERE id = @id",
   "planets.setSurveyed": "UPDATE planets SET surveyed_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
   "planets.byStream": "SELECT * FROM planets WHERE system_id = @system_id AND stream_id = @stream_id",
@@ -59,7 +63,9 @@ export const STATEMENTS = {
   "moons.settle": "UPDATE moons SET body_status = 'settled', last_event_id = @last_event_id WHERE id = @id",
   "moons.clear": "UPDATE moons SET body_status = 'barren', task_id = NULL, assignment_id = NULL, spec_path = NULL, spec_sha = NULL, touch = NULL, depends_on = NULL, tier = NULL, round = 0, worktree = NULL, branch = NULL, status = NULL, park_reason = NULL, reconciles = NULL, last_event_id = @last_event_id WHERE id = @id",
   "moons.byStatus": "SELECT * FROM moons WHERE status = @status ORDER BY planet_id, orbit_index",
-  "voyages.insert": "INSERT INTO voyages(id, ship_id, moon_id, planet_id, task_id, assignment_id, role, round, provider, model, session_id, status, launched_ts, last_event_id, cargo, direction) VALUES (@id, @ship_id, @moon_id, @planet_id, @task_id, @assignment_id, @role, @round, @provider, @model, @session_id, 'launched', @launched_ts, @last_event_id, @cargo, @direction)",
+  "voyages.insert": "INSERT INTO voyages(id, ship_id, moon_id, planet_id, task_id, assignment_id, role, round, provider, model, session_id, status, launched_ts, last_event_id, cargo, direction, system_id) VALUES (@id, @ship_id, @moon_id, @planet_id, @task_id, @assignment_id, @role, @round, @provider, @model, @session_id, 'launched', @launched_ts, @last_event_id, @cargo, @direction, @system_id)",
+  // every drawing of a system's map, oldest first
+  "voyages.mapBySystem": "SELECT * FROM voyages WHERE system_id = @system_id AND role = 'map' ORDER BY rowid",
   // every transfer and supply run of a planet, oldest first
   "voyages.carryByPlanet": "SELECT * FROM voyages WHERE planet_id = @planet_id AND role = 'carry' ORDER BY rowid",
   // every survey flown for a planet, oldest first
@@ -67,6 +73,7 @@ export const STATEMENTS = {
   "voyages.byId": "SELECT * FROM voyages WHERE id = @id",
   "voyages.count": "SELECT COUNT(*) AS n FROM voyages",
   // A transfer or a supply run (role 'carry') is over in one step, flies no model and takes no flight slot: it is never "in flight".
+  // A drawing of a map (role 'map') has no ship and still takes a flight slot.
   "voyages.inFlight": "SELECT * FROM voyages WHERE status IN ('launched','working') AND role <> 'carry' ORDER BY launched_ts, rowid",
   // Only a voyage launched after @ts counts: one already in flight when another ship hit the wall proves nothing about the pool.
   "voyages.returnedByProviderSince": "SELECT model FROM voyages WHERE provider = @provider AND launched_ts > @ts AND returned_ts > @ts",

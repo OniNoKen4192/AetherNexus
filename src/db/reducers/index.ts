@@ -28,5 +28,10 @@ const treeReducers: Record<string, Reducer> = {
   "cargo.lore_recorded": () => {},
   // survey.rejected records what a survey was turned away for; a planet's survey state is read from the log.
   "survey.rejected": () => {},
+  // map.drawn, map.rejected and map.set_aside record what happened to a system's map short of approval; what a map
+  // stands at is read from the log.
+  "map.drawn": () => {},
+  "map.rejected": () => {},
+  "map.set_aside": () => {},
 };
 export const REDUCERS: Record<string, Reducer> = { ...treeReducers, ...systemReducers, ...planetReducers, ...moonReducers, ...shipReducers, ...voyageReducers, ...verdictReducers, ...decisionReducers, ...trafficReducers };
