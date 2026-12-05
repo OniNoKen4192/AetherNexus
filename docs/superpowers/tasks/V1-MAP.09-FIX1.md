@@ -87,3 +87,29 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-05 — accepted deviation
+- **Original sha256**: a808b1b3bd8a4bd24849f9b30ded2fade1b5c1c77a42b6c91ada6e1738a4dfa5
+- **Verdict ref**: APPROVE, V1-MAP.09-FIX1 (reviewed with V1-MAP.09), lanes-reviewer
+- **Deviation**: test 3's body and test 8's first line were reformatted to one statement per line although the spec puts reformatting out of scope.
+- **Reason accepted**: items 2 and 5 add assertions inside those lines; every earlier assertion is still there.
+- **Affected paths**: `tests/server/scheduler-map.test.mjs`
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-05 — accepted deviation
+- **Original sha256**: a808b1b3bd8a4bd24849f9b30ded2fade1b5c1c77a42b6c91ada6e1738a4dfa5
+- **Verdict ref**: APPROVE, V1-MAP.09-FIX1 (reviewed with V1-MAP.09), lanes-reviewer
+- **Deviation**: test 5's two hand-appended `fuel.exhausted` setup lines were removed ("nothing removed") and replaced by a real wall hit through `drawMap`.
+- **Reason accepted**: item 3 requires the real wall hit; the removed lines were setup, and no assertion was removed or weakened.
+- **Affected paths**: `tests/server/scheduler-map.test.mjs`
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-12-05 — accepted deviation
+- **Original sha256**: a808b1b3bd8a4bd24849f9b30ded2fade1b5c1c77a42b6c91ada6e1738a4dfa5
+- **Verdict ref**: APPROVE, V1-MAP.09-FIX1 (reviewed with V1-MAP.09), lanes-reviewer
+- **Deviation**: item 4's "`finish_map` is still planned with a decision pending" is asserted in test 7, not test 6; item 6's "the roundabout plan is not empty" is `assert.notDeepEqual(plan, { actions: [], holds: [] })`.
+- **Reason accepted**: both are asserted and meet the items as worded. The reviewer confirmed the `roundabout` plan there is two `survey` actions and no holds.
+- **Affected paths**: `tests/server/scheduler-map.test.mjs`
+- **Acceptance criteria**: unchanged

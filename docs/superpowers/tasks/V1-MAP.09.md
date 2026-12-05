@@ -199,3 +199,29 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-05 — accepted deviation
+- **Original sha256**: caf2d9b24dff9f924f21d7ddf6fb8e7525835d993c3066d66ccd10c6d01d3825
+- **Verdict ref**: APPROVE, V1-MAP.09 (with FIX1), lanes-reviewer
+- **Deviation**: `Hold.role` is declared `Role | "map"`; the spec says `Role`.
+- **Reason accepted**: `Role` already includes `"map"`, so the two types are identical; redundant, not different.
+- **Affected paths**: `src/server/scheduler/plan.ts`
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-05 — accepted deviation
+- **Original sha256**: caf2d9b24dff9f924f21d7ddf6fb8e7525835d993c3066d66ccd10c6d01d3825
+- **Verdict ref**: APPROVE, V1-MAP.09 (with FIX1), lanes-reviewer
+- **Deviation**: the doc comments the Interfaces block shows on `atLeast`, `PlannedAction.systemId` and `Hold.systemId` were not written.
+- **Reason accepted**: comments only; names, types and behaviour match. To be added at the final review.
+- **Affected paths**: `src/server/scheduler/plan.ts`
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-12-05 — accepted deviation
+- **Original sha256**: caf2d9b24dff9f924f21d7ddf6fb8e7525835d993c3066d66ccd10c6d01d3825
+- **Verdict ref**: APPROVE, V1-MAP.09 (with FIX1), lanes-reviewer
+- **Deviation**: the round-0 tests put several statements on one line; round 0 left assertion gaps in criteria 2, 3, 5, 6, 8 and 10.
+- **Reason accepted**: the spec sets no line style, and the gaps were closed by V1-MAP.09-FIX1 (tests only). The `finish_map`-with-a-pending-decision half of criterion 6 is asserted in test 7.
+- **Affected paths**: `tests/server/scheduler-map.test.mjs`
+- **Acceptance criteria**: unchanged; criterion 6's second half is traced to test "7 a half-assigned approved map is finished from verdicts up, including under a stop"
