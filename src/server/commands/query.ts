@@ -48,7 +48,7 @@ export type Snapshot = {
   ready_to_send: number;
   stops: StopView[]; traffic_actions: TrafficAction[];
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
-  roles: { implement: string[]; review: string[]; plan: string[] };
+  roles: { implement: string[]; review: string[]; plan: string[]; map: string[] };
   systems: (Row & { hq: HqView; planets: (PlanetView & { cargo_lore?: PlanetCargo })[] })[];
   pools: PoolView[];
   /** The catalogue's weights, lightest first: the order the page lists ships in. */
@@ -127,7 +127,7 @@ function fuelFields(g: Galaxy, taskId: string, ctx: OwnerCtx): FuelFields {
 }
 
 function pools(g: Galaxy): PoolView[] {
-  const providers = [...new Set([...g.config.roles.implement, ...g.config.roles.review, ...g.config.roles.plan])];
+  const providers = [...new Set([...g.config.roles.implement, ...g.config.roles.review, ...g.config.roles.plan, ...g.config.roles.map])];
   return providers.map((provider) => {
     const config = g.config.providers[provider]?.pool;
     const state = poolState(g, provider);
@@ -207,7 +207,7 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
     cursor, repo: path.basename(g.repoRoot), rung: g.config.automation.level, ready_to_send: ctx.readyToSend ?? 0,
     stops: standingStops(g), traffic_actions: trafficActions(g, "galaxy", ""),
     limits: { max_concurrent_ships: g.config.scheduler.max_concurrent_ships, per_provider_max: g.config.scheduler.per_provider_max, in_flight: inFlight.length },
-    roles: { implement: g.config.roles.implement, review: g.config.roles.review, plan: g.config.roles.plan }, systems, pools: pools(g), weights: [...g.catalogue.weights],
+    roles: { implement: g.config.roles.implement, review: g.config.roles.review, plan: g.config.roles.plan, map: g.config.roles.map }, systems, pools: pools(g), weights: [...g.catalogue.weights],
     voyages, fleet, decisions: g.db.all("decisions.pending"),
     specs: specEntries(g, assigned), failures: ctx.failures,
   };

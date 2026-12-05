@@ -127,10 +127,10 @@ test("config.roles writes a new plan order to a file whose roles block names no 
     assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).roles.plan, undefined);
     assert.deepEqual((await x.api("/api/snapshot")).json.roles.plan, ["fake", "planner"]);
     const response = await x.api("/api/commands/config.roles", { method: "POST", body: { role: "plan", order: ["planner", "fake"] } });
-    const roles = { implement: ["fake"], review: ["fake", "planner"], plan: ["planner", "fake"] };
+    const roles = { implement: ["fake"], review: ["fake", "planner"], plan: ["planner", "fake"], map: ["fake", "planner"] };
     assert.equal(response.status, 200); assert.deepEqual(response.json.result.roles, roles);
     assert.deepEqual((await x.api("/api/snapshot")).json.roles, roles);
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).roles, roles);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).roles, { implement: ["fake"], review: ["fake", "planner"], plan: ["planner", "fake"] });
     const refused = await x.api("/api/commands/config.roles", { method: "POST", body: { role: "plan", order: ["planner"] } });
     assert.equal(refused.status, 409); assert.match(refused.json.error, /order must contain exactly the providers listed for 'plan': planner, fake/);
   } finally { await x.close(); }
@@ -171,5 +171,16 @@ test("snapshot.roles has plan and pools lists a provider only roles.plan names",
   try {
     const snapshot = (await x.api("/api/snapshot")).json;
     assert.deepEqual(snapshot.roles.plan, ["planner"]); assert.deepEqual(snapshot.pools.map((pool) => pool.provider), ["fake", "planner"]);
+  } finally { await x.close(); }
+});
+
+test("snapshot.roles has map and pools lists a provider only roles.map names", async () => {
+  const x = await startStreams([], (config) => {
+    config.providers.drawer = structuredClone(config.providers.fake);
+    config.roles = { implement: ["fake"], review: ["fake"], plan: ["fake"], map: ["drawer"] };
+  });
+  try {
+    const snapshot = (await x.api("/api/snapshot")).json;
+    assert.deepEqual(snapshot.roles.map, ["drawer"]); assert.deepEqual(snapshot.pools.map((pool) => pool.provider), ["fake", "drawer"]);
   } finally { await x.close(); }
 });
