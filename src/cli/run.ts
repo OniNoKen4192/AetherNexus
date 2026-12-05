@@ -294,7 +294,6 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "map redraw": {
       if (o.refuel) throw new Refusal("a drawing never refuels");
       const systemId = need(rest[0], "<system-id>");
-      if (c1 === "draw" && showSystem(g, systemId).map.map_from === "hand") throw new Refusal(`the map of ${systemId} is by hand and cannot be drawn`);
       const input = { systemId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) };
       const r = await interruptible((signal) => c1 === "redraw"
         ? redrawMap(g, { ...input, note: need(o.note, "--note"), signal })
@@ -320,8 +319,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
         catch { throw new Refusal(`cannot read ${o.file}`); }
       }
       const systemId = need(rest[0], "<system-id>");
-      const unchanged = text !== undefined && text === showMap(g, systemId);
-      const r = approveMap(g, { systemId, ...(text !== undefined && !unchanged ? { text } : {}) });
+      const r = approveMap(g, { systemId, ...(text !== undefined ? { text } : {}) });
       return out(r, () => `${r.finished ? "assigning finished" : r.edited ? "map approved as edited" : "map approved"}: ${r.streams.join(", ")}${r.assigned.map((id) => `\n  planet assigned for stream ${id}`).join("")}`);
     }
     case "map discard": {

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { append } from "../../dist/db/events.js";
 import { startStreams } from "../fixtures/waterfall.mjs";
 import { mapReply, mapStream, scriptMap } from "../fixtures/map.mjs";
 
@@ -28,12 +29,13 @@ test("1 map.draw launches and the snapshot carries the ready map", async () => {
     assert.equal(before.map.status, "none");
     assert.deepEqual(before.map_actions, ["draw_map"]);
     assert.equal(before.hq_line, "no map yet");
+    assert.equal(before.waiting_on_fuel, null);
     const { response, snapshot } = await draw(x);
     assert.equal(response.status, 202);
     assert.equal(typeof response.json.voyageId, "string");
     const system = snapshot.systems[0];
     assert.equal(system.map.status, "ready");
-    assert.deepEqual(system.map.streams.map((stream) => [stream.id, stream.stage]), [["a", 1], ["b", 2]]);
+    assert.deepEqual(system.map.streams.map((stream) => [stream.id, stream.stage, stream.mission, stream.territory, stream.dependsOn]), [["a", 1, "do a", ["src/a/**"], []], ["b", 2, "do b", ["src/b/**"], ["a"]]]);
     assert.deepEqual(new Set(system.map_actions), new Set(["approve_map", "redraw_map", "discard_map"]));
     assert.equal(system.hq_line, "map ready for approval");
   } finally { await x.close(); }
@@ -50,7 +52,7 @@ test("2 map.approve assigns one planet per stream", async () => {
     const system = (await x.api("/api/snapshot")).json.systems[0];
     const assigned = system.planets.filter((planet) => planet.stage !== undefined);
     assert.equal(assigned.length, 2);
-    assert.equal(new Set(assigned.map((planet) => planet.stream_id)).size, 2);
+    assert.deepEqual(assigned.map((planet) => planet.stream_id).sort(), ["a", "b"]);
     assert.equal(system.map.status, "approved");
   } finally { await x.close(); }
 });
@@ -75,6 +77,7 @@ test("4 map.redraw requires a note and launches another drawing", async () => {
     await draw(x);
     const missing = await x.api("/api/commands/map.redraw", { method: "POST", body: { systemId: x.w.systemId } });
     assert.equal(missing.status, 400);
+    assert.match(missing.json.error, /note/);
     scriptMap(x.w, x.w.systemId, mapReply({ overview: "again", streams }));
     const redrawn = await x.api("/api/commands/map.redraw", { method: "POST", body: { systemId: x.w.systemId, note: "try again" } });
     assert.equal(redrawn.status, 202);
@@ -116,11 +119,14 @@ test("7 hand systems and planet provides pass through HTTP", async () => {
     const created = await x.api("/api/commands/system.create", { method: "POST", body: { slug: "hand", title: "Hand", brief: "brief", byHand: true } });
     assert.equal(created.status, 200);
     const systemId = created.json.result.systemId;
+    const createdSystem = (await x.api("/api/snapshot")).json.systems.find((entry) => entry.id === systemId);
+    assert.equal(createdSystem.map.map_from, "hand");
+    assert.deepEqual(createdSystem.map_actions, ["draw_map"]);
+    const ordinary = (await x.api("/api/snapshot")).json.systems.find((entry) => entry.id === x.w.systemId);
+    assert.equal(ordinary.map.map_from, "orchestrator");
     const assigned = await x.api("/api/commands/planet.assign", { method: "POST", body: { systemId, streamId: "x", mission: "x", territory: ["src/x/**"], provides: "an API", byHand: true } });
     assert.equal(assigned.status, 200);
     const system = (await x.api("/api/snapshot")).json.systems.find((entry) => entry.id === systemId);
-    assert.equal(system.map.map_from, "hand");
-    assert.deepEqual(system.map_actions, []);
     assert.equal(system.planets[0].provides, "an API");
   } finally { await x.close(); }
 });
@@ -130,9 +136,9 @@ test("8 snapshot map fields, planning and the map role are exposed", async () =>
   try {
     const snapshot = (await x.api("/api/snapshot")).json;
     assert.equal(snapshot.planning.max_streams, 6);
-    assert.ok(Object.hasOwn(snapshot.systems[0], "map"));
-    assert.ok(Object.hasOwn(snapshot.systems[0], "map_actions"));
-    assert.ok(Object.hasOwn(snapshot.systems[0], "hq_line"));
+    assert.equal(snapshot.systems[0].map.status, "none");
+    assert.deepEqual(snapshot.systems[0].map_actions, ["draw_map"]);
+    assert.equal(snapshot.systems[0].hq_line, "no map yet");
     assert.equal(snapshot.systems[0].waiting_on_fuel, null);
     const roles = await x.api("/api/commands/config.roles", { method: "POST", body: { role: "map", order: ["fake"] } });
     assert.equal(roles.status, 200);
@@ -148,5 +154,17 @@ test("9 a second drawing while approval waits is a plain 409", async () => {
     assert.equal(refused.status, 409);
     assert.match(refused.json.error, /a map is waiting/);
     assert.equal(refused.json.details, undefined);
+  } finally { await x.close(); }
+});
+
+test("23 snapshot reports dry map fuel", async () => {
+  const x = await startStreams([], { map: true });
+  try {
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    append(x.w.g.db, { kind: "fuel.exhausted", provider: "fake", payload: { until, voyage_id: "prior" } });
+    const system = (await x.api("/api/snapshot")).json.systems[0];
+    assert.equal(system.waiting_on_fuel.provider, "fake");
+    assert.equal(system.waiting_on_fuel.reason, "dry");
+    assert.equal(system.hq_line, "waiting on fake fuel");
   } finally { await x.close(); }
 });

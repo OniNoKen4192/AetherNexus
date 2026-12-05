@@ -67,7 +67,7 @@ test("incomplete config commands print usage", () => {
       const response = nexus(dir, ...args);
       assert.equal(response.code, 1, args.join(" "));
       assert.match(response.err, /usage: nexus/);
-      assert.match(response.err, /config set trust <manual\|verdicts\|roundabout>/);
+      assert.match(response.err, /config set trust <manual\|verdicts\|roundabout\|highways>/);
     }
   } finally {
     cleanup();

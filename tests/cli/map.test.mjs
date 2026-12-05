@@ -62,6 +62,16 @@ test("11 map show --out round trips through map approve --file", () => {
     assert.equal(approved.code, 0, approved.err);
     assert.match(normalize(approved.out), /^map approved: a, b\n  planet assigned for stream a\n  planet assigned for stream b\n$/);
   } finally { w.cleanup(); }
+  const edited = setup();
+  try {
+    assert.equal(draw(edited).code, 0);
+    const file = path.join(edited.dir, "edited-map.txt");
+    assert.equal(nexus(edited, "map", "show", edited.system.systemId, "--out", file).code, 0);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("do a", "do a differently"));
+    const approved = nexus(edited, "map", "approve", edited.system.systemId, "--file", file);
+    assert.equal(approved.code, 0, approved.err);
+    assert.match(normalize(approved.out), /^map approved as edited: a, b\n  planet assigned for stream a\n  planet assigned for stream b\n$/);
+  } finally { edited.cleanup(); }
 });
 
 test("12 map approve --file prints check findings and assigns nothing", () => {
@@ -119,10 +129,14 @@ test("15 system show and status print Fleet HQ and every waiting stream", () => 
     assert.match(shown, /Fleet HQ: map ready for approval/);
     assert.match(shown, /  a  stage 1  src\/a\/\*\*  depends on nothing/);
     assert.match(shown, /  b  stage 2  src\/b\/\*\*  depends on a/);
+    assert.ok(shown.indexOf("Fleet HQ: map ready for approval") < shown.indexOf("  a  stage 1"));
+    assert.ok(shown.indexOf("Fleet HQ: map ready for approval") < shown.indexOf("  b  stage 2"));
     const status = normalize(nexus(w, "status").out);
     assert.match(status, /Fleet HQ: map ready for approval/);
     assert.match(status, /  a  stage 1  src\/a\/\*\*  depends on nothing/);
     assert.match(status, /  b  stage 2  src\/b\/\*\*  depends on a/);
+    assert.ok(status.indexOf("Fleet HQ: map ready for approval") < status.indexOf("  a  stage 1"));
+    assert.ok(status.indexOf("Fleet HQ: map ready for approval") < status.indexOf("  b  stage 2"));
   } finally { w.cleanup(); }
 });
 
@@ -131,11 +145,91 @@ test("16 hand system and planet provides pass through the CLI", () => {
   try {
     const shown = JSON.parse(nexus(w, "system", "show", w.system.systemId, "--json").out);
     assert.equal(shown.map.map_from, "hand");
-    const refused = nexus(w, "map", "draw", w.system.systemId, "--provider", "fake", "--quiet");
-    assert.equal(refused.code, 2);
+    const drawn = draw(w);
+    assert.equal(drawn.code, 0, drawn.err);
+    assert.match(drawn.out, /^map drawn: /);
+    assert.equal(nexus(w, "map", "discard", w.system.systemId).code, 0);
     const assigned = nexus(w, "planet", "assign", w.system.systemId, "--stream", "a", "--territory", "src/a/**", "--provides", "public API", "--by-hand", "--json");
     assert.equal(assigned.code, 0, assigned.err);
     const after = JSON.parse(nexus(w, "system", "show", w.system.systemId, "--json").out);
     assert.equal(after.planets.find((planet) => planet.id === JSON.parse(assigned.out).planetId).provides, "public API");
+  } finally { w.cleanup(); }
+});
+
+test("17 drawn map prints notes", () => {
+  const w = setup();
+  try {
+    const reply = mapReply({ streams: [mapStream("a"), mapStream("b", { deps: ["a"] })], questions: "Keep compatibility?\nUse the public API." });
+    const drawn = draw(w, reply);
+    assert.equal(drawn.code, 0, drawn.err);
+    assert.match(normalize(drawn.out), /the orchestrator also noted:\n  - Keep compatibility\?\n  - Use the public API\./);
+  } finally { w.cleanup(); }
+});
+
+test("18 check rejection prints findings and opens a decision on the second rejection", () => {
+  const w = setup();
+  try {
+    const reply = mapReply({ streams: [mapStream("a", { territory: ["src/x/**"] }), mapStream("b", { territory: ["src/x/**"] })] });
+    const first = draw(w, reply);
+    assert.equal(first.code, 2);
+    assert.match(normalize(first.out), /^map rejected:\n  - territory 'src\/x\/\*\*' is given to a and b/);
+    const second = draw(w, reply);
+    assert.equal(second.code, 2);
+    assert.match(normalize(second.out), /^map rejected:\n  - territory 'src\/x\/\*\*' is given to a and b/);
+    assert.match(second.out, /a decision is open on the system/);
+  } finally { w.cleanup(); }
+});
+
+test("19 map draw refuel is refused without a launch", () => {
+  const w = setup();
+  try {
+    const before = JSON.parse(nexus(w, "events", "--json").out).filter((event) => event.kind === "voyage.launched").length;
+    const refused = nexus(w, "map", "draw", w.system.systemId, "--provider", "fake", "--refuel", "--quiet");
+    assert.equal(refused.code, 2);
+    assert.match(refused.err, /a drawing never refuels/);
+    const after = JSON.parse(nexus(w, "events", "--json").out).filter((event) => event.kind === "voyage.launched").length;
+    assert.equal(after, before);
+  } finally { w.cleanup(); }
+});
+
+test("20 map show prints text and JSON and refuses when empty", () => {
+  const w = setup();
+  try {
+    assert.equal(draw(w).code, 0);
+    const shown = nexus(w, "map", "show", w.system.systemId);
+    assert.equal(shown.code, 0, shown.err);
+    assert.match(shown.out, /=== STREAM a ===/);
+    assert.match(shown.out, /=== STREAM b ===/);
+    const json = nexus(w, "map", "show", w.system.systemId, "--json");
+    assert.equal(json.code, 0, json.err);
+    assert.match(JSON.parse(json.out).text, /=== STREAM a ===[\s\S]*=== STREAM b ===/);
+  } finally { w.cleanup(); }
+  const empty = setup();
+  try {
+    const refused = nexus(empty, "map", "show", empty.system.systemId);
+    assert.equal(refused.code, 2);
+  } finally { empty.cleanup(); }
+});
+
+test("21 map approve reports a missing file and assigns nothing", () => {
+  const w = setup();
+  try {
+    assert.equal(draw(w).code, 0);
+    const missing = path.join(w.dir, "missing-map.txt");
+    const refused = nexus(w, "map", "approve", w.system.systemId, "--file", missing);
+    assert.equal(refused.code, 2);
+    assert.match(refused.err, new RegExp(`cannot read ${missing.replaceAll("\\", "\\\\")}`));
+    const shown = JSON.parse(nexus(w, "system", "show", w.system.systemId, "--json").out);
+    assert.equal(shown.planets.filter((planet) => planet.stage !== undefined).length, 0);
+  } finally { w.cleanup(); }
+});
+
+test("22 failed drawing prints its failure", () => {
+  const w = setup();
+  try {
+    fs.writeFileSync(path.join(w.scriptsDir, `map-${w.system.systemId}.json`), JSON.stringify({ name: "boom", role: "map", steps: [{ error: { classification: "unknown", message: "boom" } }] }));
+    const failed = nexus(w, "map", "draw", w.system.systemId, "--provider", "fake", "--quiet");
+    assert.equal(failed.code, 1);
+    assert.match(failed.out, /the drawing failed:/);
   } finally { w.cleanup(); }
 });

@@ -206,3 +206,13 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-05 — accepted deviation
+- **Original sha256**: 2cbf4079daf84b429af6a6b33b56f7a1236cabd51fee2b74d1f40f0a8544ca37
+- **Verdict ref**: APPROVE, V1-MAP.10 with fix round 1 (V1-MAP.10-FIX1), lanes-reviewer
+- **Deviation**: (1) Criteria 7 and 16 were wrong: a system created by hand offers `draw_map` and `map draw` on it draws; `map_from` only tells the scheduler whether it may draw unasked. (2) The existing test `tests/cli/config-trust.test.mjs` ("incomplete config commands print usage") was repaired to pin `<manual|verdicts|roundabout|highways>`; it was not in Touch. (3) `main` in `src/cli/run.ts` prints a Refusal's `details.findings` on stderr for every command, not only for `map approve`. (4) The snapshot's `waiting_on_fuel` is typed with the existing `FuelWait` (`reason: string`), not `"dry" | "low"`; the values are only `dry` and `low`. (5) Criterion 11 holds because `approveMap` reports `edited: false` for a text equal to the waiting map (controller commit 015d310, KEEP lane, `src/server/commands/map.ts`); the CLI always passes the file's text.
+- **Reason accepted**: (1) design `docs/superpowers/specs/2026-12-04-v1-map-design.md` §6.6; (2) the usage line was changed by this spec and the test pinned the old one; (3) only `approveMap`'s two refusals carry `findings`, so no other command's output changes; (4) the same type a moon's `waiting_on_fuel` uses, with no runtime difference; (5) the rule belongs in the command, not in one of its two front doors.
+- **Affected paths**: `src/cli/run.ts`, `src/server/commands/query.ts`, `src/server/commands/map.ts`, `tests/cli/config-trust.test.mjs`, `tests/cli/map.test.mjs`, `tests/http/map-commands.test.mjs`, `tests/server/map.test.mjs`
+- **Acceptance criteria**: 7 — `system.create` with `byHand: true` gives a system whose `map.map_from` is `hand` and whose `map_actions` are `["draw_map"]`; one created without it reads `orchestrator`; `planet.assign` with `provides` stores it. 16 — `nexus system create … --by-hand --json` creates a system whose `system show --json` reads `map.map_from` `hand`; `nexus map draw` on it draws (exit 0); `nexus planet assign … --provides <text> --json` stores it. The rest unchanged, plus V1-MAP.10-FIX1's added assertions 1–6 and tests 17–23.
