@@ -1,5 +1,6 @@
 import type { Row } from "../db/open.js";
 import type { HqView, PlanetView } from "../server/commands/system.js";
+import type { MapView } from "../server/commands/map-state.js";
 
 /** Fixed-width table: header row, then one row per entry, columns padded to their widest cell. */
 export function table(headers: string[], rows: string[][]): string {
@@ -20,14 +21,17 @@ export function statusTable(st: { moons: Row[]; voyages: Row[] }, shipName: (id:
 }
 
 /** One line per assigned planet of a shown system, then the Fleet HQ line; barren planets are not listed. */
-export function waterfallLines(shown: { hq: HqView; planets: PlanetView[] }): string[] {
+export function waterfallLines(shown: { hq: HqView; planets: PlanetView[]; hq_line?: string; map?: MapView }): string[] {
   const lines = shown.planets.flatMap((planet) => {
     if (planet.stage === undefined) return [];
     return [planet.stage === null
       ? `Blocked  ${String(planet["name"])}  ${String(planet["stream_id"])}  ${String(planet.blocked)}`
       : `Stage ${planet.stage}  ${String(planet["name"])}  ${String(planet["stream_id"])}  ${planet.state.line}`];
   });
-  return [...lines, `Fleet HQ: ${shown.hq.delivered} of ${shown.hq.streams} streams delivered`];
+  const hq = `Fleet HQ: ${shown.hq_line ?? `${shown.hq.delivered} of ${shown.hq.streams} streams delivered`}`;
+  const streams = shown.map?.status === "ready" ? shown.map.streams.map((stream) =>
+    `  ${stream.id}  stage ${stream.stage}  ${stream.territory.join(", ")}  depends on ${stream.dependsOn.length ? stream.dependsOn.join(", ") : "nothing"}`) : [];
+  return [...lines, hq, ...streams];
 }
 
 export function fleetTable(ships: Row[]): string {

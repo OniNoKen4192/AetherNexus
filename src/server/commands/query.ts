@@ -11,8 +11,9 @@ import { pendingTreeDecision } from "./decision.js";
 import { dependencyState } from "./deps.js";
 import { repliedSincePark } from "./delivery.js";
 import { unrecordedReturn } from "./customs.js";
-import { showSystem, type HqView, type PlanetView } from "./system.js";
-import { fuelHold } from "../limiter/limiter.js";
+import { showSystem, type HqView, type MapAction, type PlanetView } from "./system.js";
+import type { MapView } from "./map-state.js";
+import { chooseProvider, fuelHold } from "../limiter/limiter.js";
 import { poolReadings, poolState } from "../limiter/pool.js";
 import { PLAIN_FORMATION } from "../../core/catalogue/builtin.js";
 import type { ShipFormation } from "../../core/catalogue/types.js";
@@ -48,8 +49,9 @@ export type Snapshot = {
   ready_to_send: number;
   stops: StopView[]; traffic_actions: TrafficAction[];
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
+  planning: { max_streams: number };
   roles: { implement: string[]; review: string[]; plan: string[]; map: string[] };
-  systems: (Row & { hq: HqView; planets: (PlanetView & { cargo_lore?: PlanetCargo })[] })[];
+  systems: (Row & { hq: HqView; planets: (PlanetView & { cargo_lore?: PlanetCargo })[]; map: MapView; map_actions: MapAction[]; hq_line: string; waiting_on_fuel: FuelWait | null })[];
   pools: PoolView[];
   /** The catalogue's weights, lightest first: the order the page lists ships in. */
   weights: string[];
@@ -178,7 +180,12 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
       const cargo = lore.get(String(planet["id"]));
       return cargo ? { ...planet, cargo_lore: cargo } : planet;
     });
-    return { ...shown.system, hq: shown.hq, planets };
+    const choice = shown.map_actions.includes("draw_map") ? chooseProvider(g, { role: "map", tier: null, mayRefuel: false }) : null;
+    const waiting_on_fuel = choice?.kind === "held"
+      ? { provider: choice.provider, reason: choice.reason, ...(choice.until !== undefined ? { until: choice.until } : {}) }
+      : null;
+    const hq_line = waiting_on_fuel && shown.system.stopped === null ? `waiting on ${waiting_on_fuel.provider} fuel` : shown.hq_line;
+    return { ...shown.system, hq: shown.hq, planets, map: shown.map, map_actions: shown.map_actions, hq_line, waiting_on_fuel };
   });
   const fleet = shipViews(g.db.all("ships.all"));
   const ships = new Map(fleet.map((ship) => [String(ship["id"]), ship]));
@@ -207,6 +214,7 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
     cursor, repo: path.basename(g.repoRoot), rung: g.config.automation.level, ready_to_send: ctx.readyToSend ?? 0,
     stops: standingStops(g), traffic_actions: trafficActions(g, "galaxy", ""),
     limits: { max_concurrent_ships: g.config.scheduler.max_concurrent_ships, per_provider_max: g.config.scheduler.per_provider_max, in_flight: inFlight.length },
+    planning: { max_streams: g.config.planning.max_streams },
     roles: { implement: g.config.roles.implement, review: g.config.roles.review, plan: g.config.roles.plan, map: g.config.roles.map }, systems, pools: pools(g), weights: [...g.catalogue.weights],
     voyages, fleet, decisions: g.db.all("decisions.pending"),
     specs: specEntries(g, assigned), failures: ctx.failures,
