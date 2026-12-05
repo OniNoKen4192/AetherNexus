@@ -77,6 +77,14 @@ function newestMatching<T>(items: T[], predicate: (item: T) => boolean): T | und
   return undefined;
 }
 
+/** Whether the newest drawing was sent after this event. A discard supersedes a failed drawing in its own transaction,
+ *  so that drawing's last event is newer than the discard; only a launch after it means the owner asked again. */
+function launchedAfter(g: Galaxy, voyage: { id: string } | undefined, eventId: number): boolean {
+  if (!voyage) return false;
+  const launch = g.db.all<Row>("events.byVoyage", { voyage_id: voyage.id }).map(rowToEvent).find((event) => event.kind === "voyage.launched");
+  return launch !== undefined && launch.id > eventId;
+}
+
 function redrawNote(events: ReturnType<typeof rowToEvent>[]): string | null {
   const discardedAt = newestMatching(events, (event) => event.kind === "map.set_aside" && event.payload["outcome"] === "discarded")?.id ?? 0;
   for (let i = events.length - 1; i >= 0; i--) {
@@ -102,7 +110,7 @@ export function mapView(g: Galaxy, systemId: string): MapView {
   }
   const newestEvent = events.at(-1);
   const discarded = newestEvent?.kind === "map.set_aside" && newestEvent.payload["outcome"] === "discarded"
-    && !voyages.some((voyage) => voyage.last_event_id > newestEvent.id);
+    && !launchedAfter(g, voyages.at(-1), newestEvent.id);
   const note = redrawNote(events);
   const hasRecord = newestDocked ? events.some((event) => (event.kind === "map.drawn" || event.kind === "map.rejected") && event.payload["voyage_id"] === newestDocked.id) : false;
   const setAsideAfterDock = newestDocked ? events.some((event) => event.kind === "map.set_aside" && event.id > newestDocked.last_event_id) : false;

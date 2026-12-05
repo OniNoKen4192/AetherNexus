@@ -127,6 +127,17 @@ test("8. discard stands until another drawing is sent", () => withWorld((w) => {
   assert.equal(mapLine(mapView(w.g, w.systemId)), "no map yet");
 }));
 
+test("8b. discarding a failed drawing stands too, until another drawing is sent", () => withWorld((w) => {
+  const failed = launch(w);
+  append(w.g.db, { kind: "voyage.adrift", ...scope(w, failed), payload: { reason: "boom" } });
+  appendAll(w.g.db, () => setMapAside(w.g, w.systemId, "discarded"));
+  const view = mapView(w.g, w.systemId);
+  assert.deepEqual([view.status, view.discarded], ["none", true]);
+  assert.equal(w.g.db.get("voyages.byId", { id: failed }).status, "superseded");
+  launch(w, 2);
+  assert.equal(mapView(w.g, w.systemId).discarded, false);
+}));
+
 test("9. an unrecorded return is cleared by its result or being set aside", () => withWorld((w) => {
   const first = launch(w); returned(w, first); assert.equal(mapView(w.g, w.systemId).unrecorded, true);
   assert.equal(mapLine(mapView(w.g, w.systemId)), "no map yet");
