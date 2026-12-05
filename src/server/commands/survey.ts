@@ -81,19 +81,28 @@ export function surveyRefusal(g: Galaxy, planetId: string): string | null {
   if (state.supplyDue) return `planet ${planet.name} is waiting for supplies from Fleet HQ`;
   const tree = pendingPlanetTree(g, planetId);
   if (tree) return treeQuestion(planet, tree.id);
+  return streamClash(g, planet.system_id, planet.stream_id);
+}
+
+/**
+ * Why a survey of a stream with this id could not record what it charts: a task or a spec file already carries a name it
+ * would use, or its overview file is there. Null when nothing clashes. It needs no planet, so a map is checked with it
+ * before any planet exists.
+ */
+export function streamClash(g: Galaxy, systemId: string, streamId: string): string | null {
   // Task ids are unique across the galaxy and a spec file is named after its task: a clash is refused before any fuel is spent.
   // A survey of stream a charts a.<nn>, so only a name with a digit right after the prefix can clash: a.b.01 is stream a.b's.
-  const prefix = `${planet.stream_id}.`;
+  const prefix = `${streamId}.`;
   const numbered = (name: string): boolean => name.toLowerCase().startsWith(prefix.toLowerCase()) && /^\d/.test(name.slice(prefix.length));
   const clash = g.db.all<{ task_id: string }>("moons.taskIdsWithPrefix", { prefix }).find((row) => numbered(row.task_id));
-  if (clash) return `task '${clash.task_id}' already exists — a survey of stream ${planet.stream_id} would chart ids that start with '${prefix}'`;
+  if (clash) return `task '${clash.task_id}' already exists — a survey of stream ${streamId} would chart ids that start with '${prefix}'`;
   let names: string[] = [];
   try { names = fs.readdirSync(g.paths.specs); } catch { /* no tasks folder yet: nothing can clash */ }
   const file = names.sort().find(numbered);
-  if (file) return `'${folder(g.config.pipeline.tasks_dir)}/${file}' already exists in the tasks folder — a survey of stream ${planet.stream_id} would write specs whose names start with '${prefix}'`;
+  if (file) return `'${folder(g.config.pipeline.tasks_dir)}/${file}' already exists in the tasks folder — a survey of stream ${streamId} would write specs whose names start with '${prefix}'`;
   // The same for the overview: found only after the flight, it would cost a survey whose record is then refused.
-  const overview = `${folder(g.config.pipeline.plans_dir)}/${planet.system_id}-${planet.stream_id}.md`;
-  if (fs.existsSync(path.join(g.repoRoot, overview))) return `'${overview}' already exists — a survey of stream ${planet.stream_id} would write its overview there: move or delete that file first`;
+  const overview = `${folder(g.config.pipeline.plans_dir)}/${systemId}-${streamId}.md`;
+  if (fs.existsSync(path.join(g.repoRoot, overview))) return `'${overview}' already exists — a survey of stream ${streamId} would write its overview there: move or delete that file first`;
   return null;
 }
 
