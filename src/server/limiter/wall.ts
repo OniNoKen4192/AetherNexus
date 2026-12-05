@@ -1,16 +1,20 @@
 import type { Role } from "../../providers/adapter.js";
 import { append, appendAll } from "../../db/events.js";
-import { loadMoon, moonScope, parkVoyage, planetParkEvents } from "../dispatch.js";
+import { loadMoon, moonScope, parkVoyage, planetParkEvents, systemFailEvents } from "../dispatch.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { poolReadings } from "./pool.js";
 
-/** The ship that hit the wall flew for a moon (`taskId`) or, a survey ship, for a planet (`planetId`): exactly one. */
+/**
+ * The voyage that hit the wall flew for a moon (`taskId`), for a planet (`planetId`, a survey ship) or for a system
+ * (`systemId`, a drawing of its map): exactly one. A drawing has no ship, so `shipId` is given for the other two only.
+ */
 type EndOutOfFuelParams = {
   taskId?: string;
   planetId?: string;
+  systemId?: string;
   voyageId: string;
-  shipId: string;
+  shipId?: string;
   role: Role;
   provider: string;
   model?: string;
@@ -26,7 +30,8 @@ function parsedDate(value: string | undefined): number | undefined {
 }
 
 export function endOutOfFuel(g: Galaxy, p: EndOutOfFuelParams): { parked: boolean; until: string } {
-  if ((p.taskId === undefined) === (p.planetId === undefined)) throw new Error("a wall hit belongs to a moon or to a planet, one of the two");
+  if ([p.taskId, p.planetId, p.systemId].filter((id) => id !== undefined).length !== 1) throw new Error("a wall hit belongs to a moon, to a planet or to a system, one of the three");
+  if ((p.systemId === undefined) === (p.shipId === undefined)) throw new Error(p.systemId === undefined ? "a wall hit of a ship names the ship" : "a drawing of a map has no ship");
   const now = g.now();
   const requestedReset = parsedDate(p.resetsAt);
   const readingResets = poolReadings(g, p.provider)
@@ -36,6 +41,26 @@ export function endOutOfFuel(g: Galaxy, p: EndOutOfFuelParams): { parked: boolea
   const until = new Date(Math.max(reset, now + 60 * 1000)).toISOString();
   const exhausted = { until, voyage_id: p.voyageId, ...(p.modelFamily ? { model_family: p.modelFamily } : {}) };
 
+  if (p.systemId !== undefined) {
+    // A drawing of a map: the system stands where the moon stands, and there is no ship to free.
+    const systemId = p.systemId;
+    if (!g.db.get("systems.byId", { id: systemId })) throw new Refusal(`system '${systemId}' does not exist`);
+    const scope = { system_id: systemId };
+    append(g.db, { kind: "fuel.exhausted", ...scope, voyage_id: p.voyageId, provider: p.provider, payload: exhausted });
+    // The second hit in a row: the system's drawing before this one, on the same provider, also ended at the wall.
+    const previous = g.db.all<{ id: string; status: string; provider: string }>("voyages.mapBySystem", { system_id: systemId })
+      .filter((voyage) => voyage.id !== p.voyageId && voyage.provider === p.provider)
+      .at(-1);
+    if (previous?.status === "out_of_fuel") {
+      appendAll(g.db, () => systemFailEvents(g, { systemId, voyageId: p.voyageId, reason: "rate_limited", details: p.details, decisionKind: "rate_limited" }));
+      return { parked: true, until };
+    }
+    // The voyage ends and nothing else is recorded: the map is drawn after the reset.
+    append(g.db, { kind: "voyage.out_of_fuel", ...scope, voyage_id: p.voyageId, payload: { reason: "out_of_fuel", details: p.details } });
+    return { parked: false, until };
+  }
+
+  const shipId = p.shipId!;
   if (p.planetId !== undefined) {
     // A survey ship: the planet stands where the moon stands, and no moon event is written.
     const planetId = p.planetId;
@@ -48,11 +73,11 @@ export function endOutOfFuel(g: Galaxy, p: EndOutOfFuelParams): { parked: boolea
       .filter((voyage) => voyage.id !== p.voyageId && voyage.provider === p.provider)
       .at(-1);
     if (previous?.status === "out_of_fuel") {
-      appendAll(g.db, () => planetParkEvents(g, { planetId, voyageId: p.voyageId, shipId: p.shipId, reason: "rate_limited", details: p.details, decisionKind: "rate_limited" }));
+      appendAll(g.db, () => planetParkEvents(g, { planetId, voyageId: p.voyageId, shipId, reason: "rate_limited", details: p.details, decisionKind: "rate_limited" }));
       return { parked: true, until };
     }
     // One transaction: the voyage ends and its ship is free. Nothing is recorded for the planet: it is surveyed after the reset.
-    const vscope = { ...scope, voyage_id: p.voyageId, ship_id: p.shipId };
+    const vscope = { ...scope, voyage_id: p.voyageId, ship_id: shipId };
     appendAll(g.db, () => [
       { kind: "voyage.out_of_fuel", ...vscope, payload: { reason: "out_of_fuel", details: p.details } },
       { kind: "ship.released", ...vscope, payload: { voyage_id: p.voyageId, outcome: "out_of_fuel" } },
@@ -72,14 +97,14 @@ export function endOutOfFuel(g: Galaxy, p: EndOutOfFuelParams): { parked: boolea
   const secondHit = previous !== undefined && g.db.all<{ kind: string; voyage_id: string | null }>("events.byAssignment", { assignment_id: moon.assignment_id })
     .some((event) => event.kind === "voyage.out_of_fuel" && event.voyage_id === previous.id);
   if (secondHit) {
-    parkVoyage(g, { taskId, voyageId: p.voyageId, shipId: p.shipId, reason: "rate_limited", details: p.details });
+    parkVoyage(g, { taskId, voyageId: p.voyageId, shipId, reason: "rate_limited", details: p.details });
     return { parked: true, until };
   }
 
   // One transaction: the voyage ends, its ship is free and the moon knows what to wait for — or none of the three.
   appendAll(g.db, () => [
-    { kind: "voyage.out_of_fuel", ...scope, voyage_id: p.voyageId, ship_id: p.shipId, payload: { reason: "out_of_fuel", details: p.details } },
-    { kind: "ship.released", ...scope, voyage_id: p.voyageId, ship_id: p.shipId, payload: { voyage_id: p.voyageId, outcome: "out_of_fuel" } },
+    { kind: "voyage.out_of_fuel", ...scope, voyage_id: p.voyageId, ship_id: shipId, payload: { reason: "out_of_fuel", details: p.details } },
+    { kind: "ship.released", ...scope, voyage_id: p.voyageId, ship_id: shipId, payload: { voyage_id: p.voyageId, outcome: "out_of_fuel" } },
     { kind: p.role === "implement" ? "moon.awaiting_pickup" : "moon.review_abandoned", ...scope, payload: {} },
   ]);
   return { parked: false, until };
