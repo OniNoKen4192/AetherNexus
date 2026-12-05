@@ -54,52 +54,94 @@ test("4. check findings, questions and consecutive rejections are readable", () 
   const id = launch(w); returned(w, id); rejected(w, id, "check", ["first"]);
   let view = mapView(w.g, w.systemId); assert.deepEqual([view.status, view.findings, view.rejectionsInARow, mapLine(view)], ["rejected", ["first"], 1, "map rejected: first"]);
   rejected(w, id, "check", ["second"]); assert.equal(mapView(w.g, w.systemId).rejectionsInARow, 2);
+  view = mapView(w.g, w.systemId);
+  assert.deepEqual([view.status, view.findings, mapLine(view)], ["rejected", ["second"], "map rejected: second"]);
+  append(w.g.db, { kind: "map.set_aside", system_id: w.systemId, payload: { outcome: "redrawn" } });
+  view = mapView(w.g, w.systemId);
+  assert.deepEqual([view.status, view.rejectionsInARow, mapLine(view)], ["none", 0, "no map yet"]);
   rejected(w, id, "questions", ["which one?"]); view = mapView(w.g, w.systemId);
   assert.deepEqual([view.status, view.rejectionsInARow, mapLine(view)], ["questions", 0, "the orchestrator has questions: which one?"]);
   drawn(w, id, []); assert.equal(mapView(w.g, w.systemId).rejectionsInARow, 0);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "map ready for approval");
 }));
 
 test("5. the newest map fact wins when a drawing fails", () => withWorld((w) => {
   const first = launch(w); append(w.g.db, { kind: "voyage.adrift", ...scope(w, first), payload: { reason: "bad output" } });
   let view = mapView(w.g, w.systemId); assert.deepEqual([view.status, view.findings, mapLine(view)], ["failed", ["bad output"], "the drawing failed: bad output"]);
   drawn(w, first, [stream("a")]); assert.equal(mapView(w.g, w.systemId).status, "ready");
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "map ready for approval");
   const second = launch(w, 2); append(w.g.db, { kind: "voyage.adrift", ...scope(w, second), payload: { reason: "again" } });
   assert.equal(mapView(w.g, w.systemId).status, "failed");
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "the drawing failed: again");
 }));
 
 test("6. fuel and recall endings leave the prior map fact standing", () => withWorld((w) => {
   const first = launch(w); append(w.g.db, { kind: "voyage.out_of_fuel", ...scope(w, first), payload: {} });
   assert.deepEqual([mapView(w.g, w.systemId).status, mapView(w.g, w.systemId).ended], ["none", "out_of_fuel"]);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "no map yet");
   const second = launch(w, 2); append(w.g.db, { kind: "voyage.recalled", ...scope(w, second), payload: {} });
   assert.equal(mapView(w.g, w.systemId).ended, "recalled");
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "no map yet");
   launch(w, 3); assert.equal(mapView(w.g, w.systemId).ended, null);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "drawing the map (fake)");
+  const prior = { ...w, systemId: createSystem(w.g, { slug: "prior", title: "Prior", brief: "brief" }).systemId };
+  rejected(prior, "v", "check", ["F1"]);
+  const fuel = launch(prior);
+  append(w.g.db, { kind: "voyage.out_of_fuel", ...scope(prior, fuel), payload: {} });
+  let view = mapView(w.g, prior.systemId);
+  assert.deepEqual([view.status, view.findings, view.ended, mapLine(view)], ["rejected", ["F1"], "out_of_fuel", "map rejected: F1"]);
+  const recall = launch(prior, 2);
+  append(w.g.db, { kind: "voyage.recalled", ...scope(prior, recall), payload: {} });
+  view = mapView(w.g, prior.systemId);
+  assert.deepEqual([view.status, view.findings, view.ended, mapLine(view)], ["rejected", ["F1"], "recalled", "map rejected: F1"]);
+  launch(prior, 3);
+  view = mapView(w.g, prior.systemId);
+  assert.deepEqual([view.status, view.ended, mapLine(view)], ["drawing", null, "drawing the map (fake)"]);
 }));
 
 test("7. approval reports stages, edits and assigned planets", () => withWorld((w) => {
   const streams = [stream("a"), stream("b", ["a"])];
   append(w.g.db, { kind: "map.approved", system_id: w.systemId, payload: { voyage_id: null, streams, overview: "final", edited: true } });
   let view = mapView(w.g, w.systemId); assert.deepEqual([view.status, view.edited, view.assigned, mapLine(view)], ["approved", true, 0, "map approved, 0 of 2 planets assigned"]);
+  assert.deepEqual(view.streams.map((s) => [s.id, s.stage]), [["a", 1], ["b", 2]]);
+  assert.deepEqual(view.streams.map((s) => [s.mission, s.territory, s.dependsOn, s.provides]), streams.map((s) => [s.mission, s.territory, s.dependsOn, s.provides]));
+  assert.deepEqual([view.overview, view.voyage_id], ["final", null]);
   assignPlanet(w.g, { systemId: w.systemId, streamId: "a", mission: "a", territory: [], byHand: true });
   view = mapView(w.g, w.systemId); assert.equal(view.assigned, 1);
+  assert.equal(mapLine(view), "map approved, 1 of 2 planets assigned");
   assignPlanet(w.g, { systemId: w.systemId, streamId: "b", mission: "b", territory: [], byHand: true });
   assert.equal(mapLine(mapView(w.g, w.systemId)), "map approved");
   assignPlanet(w.g, { systemId: w.systemId, streamId: "other", mission: "other", territory: [], byHand: true });
   assert.equal(mapView(w.g, w.systemId).assigned, 2);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "map approved");
 }));
 
 test("8. discard stands until another drawing is sent", () => withWorld((w) => {
   const id = launch(w); returned(w, id); drawn(w, id, []);
   append(w.g.db, { kind: "map.set_aside", system_id: w.systemId, payload: { outcome: "discarded" } });
   assert.deepEqual([mapView(w.g, w.systemId).status, mapView(w.g, w.systemId).discarded], ["none", true]);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "no map yet");
   const next = launch(w, 2); assert.equal(mapView(w.g, w.systemId).discarded, false);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "drawing the map (fake)");
   append(w.g.db, { kind: "voyage.recalled", ...scope(w, next), payload: {} }); assert.equal(mapView(w.g, w.systemId).discarded, false);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "no map yet");
 }));
 
 test("9. an unrecorded return is cleared by its result or being set aside", () => withWorld((w) => {
   const first = launch(w); returned(w, first); assert.equal(mapView(w.g, w.systemId).unrecorded, true);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "no map yet");
   rejected(w, first, "check", []); assert.equal(mapView(w.g, w.systemId).unrecorded, false);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "map rejected");
   const second = launch(w, 2); returned(w, second); assert.equal(mapView(w.g, w.systemId).unrecorded, true);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "map rejected");
   append(w.g.db, { kind: "map.set_aside", system_id: w.systemId, payload: { outcome: "discarded" } }); assert.equal(mapView(w.g, w.systemId).unrecorded, false);
+  assert.equal(mapLine(mapView(w.g, w.systemId)), "no map yet");
+  const recorded = { ...w, systemId: createSystem(w.g, { slug: "recorded", title: "Recorded", brief: "brief" }).systemId };
+  const third = launch(recorded);
+  returned(recorded, third);
+  drawn(recorded, third, []);
+  const view = mapView(w.g, recorded.systemId);
+  assert.deepEqual([view.status, view.unrecorded, mapLine(view)], ["ready", false, "map ready for approval"]);
 }));
 
 test("10. drawing history keeps only unanswered facts since discard", () => withWorld((w) => {
@@ -115,10 +157,18 @@ test("11. clearing map trouble supersedes failures and resolves only map decisio
   const id = launch(w); append(w.g.db, { kind: "voyage.adrift", ...scope(w, id), payload: { reason: "x" } });
   const second = launch(w, 2); append(w.g.db, { kind: "voyage.adrift", ...scope(w, second), payload: { reason: "y" } });
   for (const kind of ["map_failed", "approve_map", "main_tree_changed"]) append(w.g.db, { kind: "decision.opened", system_id: w.systemId, payload: { kind, target_kind: "system", target_id: w.systemId, reasoning: kind } });
+  const decisionIds = w.g.db.all("decisions.pendingByTarget", { target_id: w.systemId }).filter((decision) => decision.kind !== "main_tree_changed").map((decision) => decision.id);
   const other = createSystem(w.g, { slug: "other", title: "Other", brief: "brief" });
   append(w.g.db, { kind: "decision.opened", system_id: other.systemId, payload: { kind: "map_failed", target_kind: "system", target_id: other.systemId, reasoning: "other" } });
-  const events = clearMapTrouble(w.g, w.systemId, "discarded");
+  const events = clearMapTrouble(w.g, w.systemId, "redrawn");
   assert.deepEqual(events.map((event) => event.kind), ["voyage.superseded", "voyage.superseded", "decision.resolved", "decision.resolved"]);
+  assert.deepEqual(events.map(({ kind, voyage_id, payload }) => ({ kind, voyage_id, payload })), [
+    { kind: "voyage.superseded", voyage_id: id, payload: {} },
+    { kind: "voyage.superseded", voyage_id: second, payload: {} },
+    { kind: "decision.resolved", voyage_id: undefined, payload: { decision_id: decisionIds[0], outcome: "redrawn" } },
+    { kind: "decision.resolved", voyage_id: undefined, payload: { decision_id: decisionIds[1], outcome: "redrawn" } },
+  ]);
+  assert.equal(events.every((event) => event.system_id === w.systemId), true);
   appendAll(w.g.db, () => events); assert.equal(mapView(w.g, w.systemId).status, "none");
   assert.deepEqual(w.g.db.all("decisions.pendingByTarget", { target_id: w.systemId }).map((d) => d.kind), ["main_tree_changed"]);
   assert.deepEqual(w.g.db.all("decisions.pendingByTarget", { target_id: other.systemId }).map((d) => d.kind), ["map_failed"]);

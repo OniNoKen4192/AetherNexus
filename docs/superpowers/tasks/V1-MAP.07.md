@@ -278,3 +278,29 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-05 — accepted deviation
+- **Original sha256**: ca6aa7f2237fbf863394e91e23ce0c5184ce70455759cfe24d6fcc3554cba988
+- **Verdict ref**: APPROVE, V1-MAP.07 (round 0 + FIX1), lanes-reviewer
+- **Deviation**: `map-state.ts` carries none of the doc comments the Interfaces section shows on the `MapView` fields and the exported functions.
+- **Reason accepted**: names, types and shapes are exactly as specified; comments are not behaviour. Restoring them is a minor for final review.
+- **Affected paths**: src/server/commands/map-state.ts
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-05 — accepted deviation
+- **Original sha256**: ca6aa7f2237fbf863394e91e23ce0c5184ce70455759cfe24d6fcc3554cba988
+- **Verdict ref**: APPROVE, V1-MAP.07 (round 0 + FIX1), lanes-reviewer
+- **Deviation**: the round-0 lines of the test file put several statements on one line.
+- **Reason accepted**: the spec sets no formatting rule; the assertions are present and pass; FIX1 excluded reformatting.
+- **Affected paths**: tests/server/map-state.test.mjs
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-12-05 — accepted deviation
+- **Original sha256**: ca6aa7f2237fbf863394e91e23ce0c5184ce70455759cfe24d6fcc3554cba988
+- **Verdict ref**: APPROVE, V1-MAP.07 (round 0 + FIX1), lanes-reviewer
+- **Deviation**: `mapLine` for status `failed` with an empty `findings` prints `the drawing failed: unknown`; the spec gives only `the drawing failed: <findings[0]>`.
+- **Reason accepted**: neutral necessity; unreachable through `mapView` (which always gives one finding) and the same word `mapView` uses for a missing reason.
+- **Affected paths**: src/server/commands/map-state.ts
+- **Acceptance criteria**: unchanged
