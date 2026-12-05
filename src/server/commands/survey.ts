@@ -35,7 +35,7 @@ export type SurveyResult =
 
 type PlanetRow = {
   id: string; system_id: string; name: string; body_status: string; stream_id: string | null; mission: string | null;
-  territory: string | null; depends_on: string | null; worktree: string | null; branch: string | null; surveyed_event_id: number | null;
+  territory: string | null; depends_on: string | null; provides: string | null; worktree: string | null; branch: string | null; surveyed_event_id: number | null;
 };
 type VoyageRow = { id: string; ship_id: string; planet_id: string | null; role: string; status: string; report: string | null };
 type MoonRow = { id: string; planet_id: string; task_id: string | null };
@@ -108,7 +108,10 @@ function specTemplate(): string {
 function surveyPrompt(g: Galaxy, planet: PlanetRow & { stream_id: string }, previous: string[]): string {
   const depends = list(planet.depends_on).map((stream) => {
     const upstream = g.db.get<PlanetRow>("planets.byStream", { system_id: planet.system_id, stream_id: stream });
-    return `- ${stream}: ${upstream?.mission || "(no mission recorded)"}`;
+    const mission = `- ${stream}: ${upstream?.mission || "(no mission recorded)"}`;
+    return upstream?.provides
+      ? `${mission}\n  Provides:\n${upstream.provides.split("\n").map((line) => `    ${line}`).join("\n")}`
+      : mission;
   });
   const implement = g.config.roles.implement[0];
   const tiers = (implement ? g.config.providers[implement]?.tiers : undefined) ?? [];
@@ -118,6 +121,7 @@ function surveyPrompt(g: Galaxy, planet: PlanetRow & { stream_id: string }, prev
     mission: planet.mission || "(no mission recorded)",
     territory: list(planet.territory).map((glob) => `- ${glob}`).join("\n"),
     depends_on: depends.length ? depends.join("\n") : "none",
+    provides: planet.provides ?? "nothing was specified",
     max_tasks: String(g.config.planning.max_tasks),
     tiers: tiers.length
       ? `one of ${tiers.map((t) => `\`${t}\``).join(", ")} (best first; the cheapest that can do the task well). Never \`keep\`.`

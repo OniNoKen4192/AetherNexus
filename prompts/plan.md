@@ -11,8 +11,11 @@ Mission:
 Territory (the only places a task of this stream may touch; glob patterns relative to the repository root):
 {{territory}}
 
-Streams this one builds on (their work is already in the code you are reading):
+Streams this one builds on (their work is already in the code you are reading; what each provides is listed under it and can be relied on):
 {{depends_on}}
+
+What this stream must provide to the streams that build on it:
+{{provides}}
 
 Never to be touched by any task, even inside the territory:
 {{exclusions}}
@@ -29,6 +32,7 @@ Never to be touched by any task, even inside the territory:
 - **One task is one reviewable diff.** If a Touch list would pass about four files, or the Objective needs an "and", split the task.
 - **Stay inside the territory.** Every Touch path of every task must match one of the territory patterns and none of the "never to be touched" entries.
 - **Dependencies stay in the stream.** A task's `Depends on` may name only other tasks of this survey. What another stream must finish first is already settled above the survey; build on what you can read.
+- **What this stream must provide is part of the mission.** Some task of the survey has to build it, with the names given, and a spec's Interfaces section repeats them exactly.
 - **Interfaces before parallelism.** Two tasks with no dependency between them will be delivered at the same time by ships that share nothing. Their shared boundary must be written out, identically, in both specs' Interfaces sections. If you cannot write the interface yet, the tasks are not parallel: order them with `Depends on`.
 - **Two tasks on the same file must be ordered.** If two tasks touch one file, one of them must depend on the other, directly or through other tasks.
 - **Contracts, not implementations.** A spec gives exact names, signatures, behaviour and a test. It does not contain the finished code.
