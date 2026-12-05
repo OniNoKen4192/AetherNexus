@@ -9,6 +9,7 @@ export function NewSystem({ b }: { b: Bridge }) {
   const [title, setTitle] = useState("");
   const [brief, setBrief] = useState("");
   const [kind, setKind] = useState<SystemKind>("feature");
+  const [byHand, setByHand] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,6 +18,7 @@ export function NewSystem({ b }: { b: Bridge }) {
     setTitle("");
     setBrief("");
     setKind("feature");
+    setByHand(false);
     setError(null);
   };
   const cancel = () => {
@@ -24,7 +26,7 @@ export function NewSystem({ b }: { b: Bridge }) {
     setOpen(false);
   };
   const create = async () => {
-    const values = { slug: slug.trim(), title: title.trim(), brief: brief.trim(), kind };
+    const values = { slug: slug.trim(), title: title.trim(), brief: brief.trim(), kind, ...(byHand ? { byHand: true } : {}) };
     if (values.slug === "" || values.title === "" || values.brief === "") return;
     setBusy(true);
     setError(null);
@@ -52,6 +54,7 @@ export function NewSystem({ b }: { b: Bridge }) {
         <option value="feature">feature</option>
         <option value="bug">bug</option>
       </select></label>
+      <label><input type="checkbox" checked={byHand} disabled={busy} onChange={(event) => setByHand(event.currentTarget.checked)} /> I will assign the planets myself</label>
       <div className="assignment-buttons">
         <button className="btn" type="submit" disabled={busy || slug.trim() === "" || title.trim() === "" || brief.trim() === ""}>Create</button>
         <button className="btn" type="button" disabled={busy} onClick={cancel}>Cancel</button>

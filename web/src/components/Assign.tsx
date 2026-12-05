@@ -7,6 +7,7 @@ export function AssignStream({ b, systemId, planetName }: { b: Bridge; systemId:
   const [streamId, setStreamId] = useState("");
   const [mission, setMission] = useState("");
   const [territoryText, setTerritoryText] = useState("");
+  const [provides, setProvides] = useState("");
   const command = useCommand(b);
   const territory = territoryText.split("\n").map((line) => line.trim()).filter((line) => line !== "");
 
@@ -18,7 +19,8 @@ export function AssignStream({ b, systemId, planetName }: { b: Bridge; systemId:
     const stream = streamId.trim();
     const purpose = mission.trim();
     if (stream === "" || purpose === "" || territory.length === 0) return;
-    if (await command.send("planet.assign", { systemId, streamId: stream, mission: purpose, territory, planetName })) setOpen(false);
+    const provided = provides.trim();
+    if (await command.send("planet.assign", { systemId, streamId: stream, mission: purpose, territory, planetName, ...(provided === "" ? {} : { provides: provided }) })) setOpen(false);
   };
 
   if (!open) return <button className="btn" type="button" onClick={() => setOpen(true)}>Assign stream</button>;
@@ -27,6 +29,7 @@ export function AssignStream({ b, systemId, planetName }: { b: Bridge; systemId:
       <label>stream id<input className="field" value={streamId} disabled={command.busy} onInput={(event) => setStreamId(event.currentTarget.value)} /></label>
       <label>mission<input className="field" value={mission} disabled={command.busy} onInput={(event) => setMission(event.currentTarget.value)} /></label>
       <label>territory<textarea className="field" value={territoryText} disabled={command.busy} onInput={(event) => setTerritoryText(event.currentTarget.value)} /></label>
+      <label>provides<input className="field" value={provides} disabled={command.busy} onInput={(event) => setProvides(event.currentTarget.value)} /></label>
       <div className="assignment-buttons">
         <button className="btn" type="submit" disabled={command.busy || streamId.trim() === "" || mission.trim() === "" || territory.length === 0}>Assign</button>
         <button className="btn" type="button" disabled={command.busy} onClick={cancel}>Cancel</button>

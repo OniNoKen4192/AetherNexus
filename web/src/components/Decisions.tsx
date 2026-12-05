@@ -16,18 +16,18 @@ export function Decisions({ b }: { b: Bridge }) {
       ) : (
         snapshot.decisions.map((decision) => {
           const target = decisionTarget(decision);
-          const targetId = target.kind === "planet" ? target.planetId : target.taskId;
+          const targetId = target.kind === "planet" ? target.planetId : target.kind === "system" ? target.systemId : target.taskId;
           const reasoning = decision["reasoning"];
           const planetName = target.kind === "planet" ? target.planetId.slice(target.planetId.lastIndexOf("/") + 1) : "";
           return (
             <div
               className={`row${targetId === b.taskId ? " selected" : ""}`}
               key={String(decision["id"] ?? "")}
-              onClick={() => target.kind === "planet" ? b.selectSystem(target.systemId) : b.openMoon(target.taskId)}
+              onClick={() => target.kind === "planet" || target.kind === "system" ? b.selectSystem(target.systemId) : b.openMoon(target.taskId)}
               title={reasoning === null || reasoning === undefined ? undefined : String(reasoning)}
             >
               <span className="badge">{text(decision["kind"])}</span>
-              <span>{target.kind === "planet" ? <>{planetName} transfer</> : targetId}</span>
+              <span>{target.kind === "planet" ? <>{planetName} transfer</> : target.kind === "system" ? <>{target.systemId} map</> : targetId}</span>
             </div>
           );
         })
