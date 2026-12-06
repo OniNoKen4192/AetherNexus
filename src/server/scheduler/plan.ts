@@ -21,6 +21,7 @@ export function effectiveRung(level: string): Rung {
   return "manual";
 }
 
+/** True when `rung` is `floor` or higher, in the order manual < verdicts < roundabout < highways. */
 export function atLeast(rung: Rung, floor: Rung): boolean {
   const order: Rung[] = ["manual", "verdicts", "roundabout", "highways"];
   return order.indexOf(rung) >= order.indexOf(floor);
@@ -41,10 +42,13 @@ export type PlannedAction = {
   refuel?: true;
   /** Present only for a planet action: the planet the ship flies for. */
   planetId?: string;
+  /** Present only for a map action: the system whose map it is. */
   systemId?: string;
 };
 
-export type Hold = { taskId: string; role: Role | "map"; provider: string; reason: "dry" | "low"; until?: string; planetId?: string; systemId?: string };
+export type Hold = { taskId: string; role: Role; provider: string; reason: "dry" | "low"; until?: string; planetId?: string;
+  /** Present only for a drawing waiting on fuel (role "map", taskId ""). */
+  systemId?: string };
 
 export type PlanCtx = {
   ownPid: number;

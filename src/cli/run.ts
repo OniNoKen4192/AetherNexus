@@ -382,7 +382,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       }
       if (r.map) {
         const decision = g.db.get<{ target_id: string }>("decisions.byId", { id });
-        return out(r, () => `resolved; ${mapLines(decision?.target_id ?? "", r.map!)[0]}`);
+        return out(r, () => `resolved; ${r.map!.outcome === "rejected" ? `the drawing is set aside: ${r.map!.findings[0] ?? "the main tree changed"}` : mapLines(decision?.target_id ?? "", r.map!, false)[0]}`);
       }
       return out(r, () => r.parked ? `resolved; moon parked (${r.moonStatus})` : `resolved; moon ${r.moonStatus}`);
     }
@@ -462,9 +462,9 @@ function surveyLines(g: Galaxy, planetId: string, result: SurveyResult, recordPr
   }
 }
 
-function mapLines(systemId: string, result: MapResult): string[] {
+function mapLines(systemId: string, result: MapResult, recordPrefix = true): string[] {
   switch (result.outcome) {
-    case "drawn": return [`${result.flew ? "" : "record finished, nothing flew: "}map drawn: ${result.streams} streams — waiting for approval (nexus map show ${systemId})`,
+    case "drawn": return [`${recordPrefix && !result.flew ? "record finished, nothing flew: " : ""}map drawn: ${result.streams} ${result.streams === 1 ? "stream" : "streams"} — waiting for approval (nexus map show ${systemId})`,
       ...(result.notes.length ? ["the orchestrator also noted:", ...result.notes.map((note) => `  - ${note}`)] : [])];
     case "rejected": return [result.kind === "check" ? "map rejected:" : "the orchestrator has questions:", ...result.findings.map((finding) => `  - ${finding}`), ...(result.decision ? ["a decision is open on the system"] : [])];
     case "tree_question": return [`the drawing is back; answer the main-tree question first: nexus decision answer ${result.decisionId} --mine | --not-mine`];

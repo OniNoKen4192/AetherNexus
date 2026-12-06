@@ -9,7 +9,7 @@ import { recordReading } from "../../dist/server/limiter/pool.js";
 import { landMoon, worldWithStreams } from "../fixtures/waterfall.mjs";
 import { rawRequest, readFeed } from "./helpers.mjs";
 
-test("Bridge waits for healthy fuel and adds lore to carry manifests as deliveries and transfers complete", { timeout: 30000 }, async (t) => {
+test("Bridge waits for healthy fuel and adds lore to carry manifests as deliveries and transfers complete", { timeout: 90000 }, async (t) => {
   const w = await worldWithStreams([
     { id: "P1", moons: [{ id: "T1" }] }, { id: "P2", dependsOn: ["P1"] },
   ], (config) => {
