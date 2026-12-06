@@ -15,6 +15,17 @@ export type PoolView = {
   windows: { window: string; used: number; resets_at?: string; model_family?: string; ts: string }[];
 };
 export type FuelWait = { provider: string; reason: string; until?: string };
+export type MapStreamView = {
+  id: string; mission: string; territory: string[]; dependsOn: string[];
+  provides: string | null; stage: number;
+};
+export type MapView = {
+  status: "none" | "drawing" | "ready" | "rejected" | "questions" | "failed" | "approved";
+  voyage_id: string | null; provider: string | null; streams: MapStreamView[];
+  overview: string | null; findings: string[]; notes: string[]; note: string | null;
+  edited: boolean; assigned: number; map_from: "orchestrator" | "hand";
+};
+export type MapAction = "draw_map" | "redraw_map" | "approve_map" | "discard_map";
 export type RefuelOffer = { provider: string; model: string };
 export type ShipView = Row & { formation: { id: string; name: string; vessels: { hull: string; count: number; role: string }[] } };
 export type SurveyView = {
@@ -65,8 +76,12 @@ export type VoyageView = Row & {
 export type Snapshot = {
   cursor: number; repo: string; rung: string; ready_to_send: number;
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
-  roles: { implement: string[]; review: string[]; plan: string[] };
-  systems: (Row & { hq?: HqView; planets: PlanetRow[]; stopped?: Stop | null; traffic_actions?: TrafficAction[] })[];
+  roles: { implement: string[]; review: string[]; plan: string[]; map: string[] };
+  planning?: { max_streams: number };
+  systems: (Row & {
+    hq?: HqView; planets: PlanetRow[]; stopped?: Stop | null; traffic_actions?: TrafficAction[];
+    map?: MapView; map_actions?: MapAction[]; hq_line?: string; waiting_on_fuel?: FuelWait | null;
+  })[];
   stops?: Stop[]; traffic_actions?: TrafficAction[];
   voyages: VoyageView[];
   weights: string[];

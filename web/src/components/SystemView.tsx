@@ -11,6 +11,8 @@ import { PlanetActions } from "./PlanetActions";
 import { CargoName } from "./CargoName";
 import { GroundStop } from "./GroundStop";
 import { PlanetSurvey } from "./PlanetSurvey";
+import { asMap } from "../map";
+import { SystemMap } from "./SystemMap";
 
 const text = (value: unknown): string => typeof value === "string" ? value : "";
 const strings = (value: unknown): string[] => Array.isArray(value)
@@ -118,13 +120,14 @@ export function SystemView({ b }: { b: Bridge }) {
       {selected && (() => {
         const systemId = text(selected["id"]);
         const headquarters = hqText(selected.hq);
+        const systemMap = asMap(selected.map);
         const stopped = asStop(selected.stopped);
         return <div className="system-planets">
           <div className="system-traffic">
             {stopped !== null && <span className="badge stop-label">{stopMarker(stopped, "system", systemId)}</span>}
             <GroundStop b={b} target="system" id={systemId} actions={trafficActionsOf(selected)} />
           </div>
-          {headquarters !== null && <div className="system-hq">{headquarters}</div>}
+          {systemMap !== null ? <SystemMap key={systemId} b={b} system={selected} map={systemMap} /> : headquarters !== null && <div className="system-hq">{headquarters}</div>}
           {groupByStage(selected.planets).map((group) => <div className="system-stage" key={group.label}>
             <h3>{group.label}</h3>
             {group.planets.map((planet) => <Planet b={b} planet={planet} systemId={systemId} failures={failures} staged={true} key={text(planet["id"])} />)}

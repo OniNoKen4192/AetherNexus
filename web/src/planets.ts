@@ -168,12 +168,14 @@ export function fleetHeading(fleet: string): string {
 
 export function decisionTarget(decision: Row):
   | { kind: "planet"; planetId: string; systemId: string }
-  | { kind: "moon"; taskId: string } {
+  | { kind: "moon"; taskId: string }
+  | { kind: "system"; systemId: string } {
   const targetId = string(decision["target_id"]);
   if (decision["target_kind"] === "planet") {
     const separator = targetId.lastIndexOf("/");
     return { kind: "planet", planetId: targetId, systemId: separator < 0 ? "" : targetId.slice(0, separator) };
   }
+  if (decision["target_kind"] === "system") return { kind: "system", systemId: targetId };
   return { kind: "moon", taskId: targetId };
 }
 

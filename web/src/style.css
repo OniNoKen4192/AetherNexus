@@ -84,6 +84,19 @@ textarea.field { font-family: inherit; resize: vertical; }
 .system-moons .row code { margin-left: auto; }
 .system-barren-moon { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; color: var(--muted); }
 .system-hq { margin-bottom: 8px; font-weight: 600; }
+.system-map { margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; }
+.system-map.attention { border-color: var(--warn); }
+.system-map.attention > .system-map-heading { color: var(--warn); }
+.system-map-heading, .system-map-question, .system-map-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.system-map-heading { justify-content: space-between; }
+.system-map-question, .system-map-note { margin-top: 8px; }
+.system-map-question { justify-content: space-between; }
+.system-map-trouble, .system-map-drawing, .system-map details { margin-top: 8px; }
+.system-map ul { margin: 4px 0; padding-left: 24px; }
+.system-map pre { max-height: 240px; overflow: auto; white-space: pre-wrap; }
+.system-map-stage > h3 { margin: 8px 0 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.system-map-stream { margin: 4px 0; padding: 6px 8px; border-left: 3px solid var(--border); background: var(--hover); }
+.system-map-note .field { margin-bottom: 6px; }
 .system-stage + .system-stage, .system-stage + .system-planet { margin-top: 12px; }
 .system-stage > h3 { margin: 4px 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .planet-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
