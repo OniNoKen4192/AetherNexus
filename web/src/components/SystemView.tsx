@@ -127,7 +127,7 @@ export function SystemView({ b }: { b: Bridge }) {
             {stopped !== null && <span className="badge stop-label">{stopMarker(stopped, "system", systemId)}</span>}
             <GroundStop b={b} target="system" id={systemId} actions={trafficActionsOf(selected)} />
           </div>
-          {systemMap !== null ? <SystemMap b={b} system={selected} map={systemMap} /> : headquarters !== null && <div className="system-hq">{headquarters}</div>}
+          {systemMap !== null ? <SystemMap key={systemId} b={b} system={selected} map={systemMap} /> : headquarters !== null && <div className="system-hq">{headquarters}</div>}
           {groupByStage(selected.planets).map((group) => <div className="system-stage" key={group.label}>
             <h3>{group.label}</h3>
             {group.planets.map((planet) => <Planet b={b} planet={planet} systemId={systemId} failures={failures} staged={true} key={text(planet["id"])} />)}

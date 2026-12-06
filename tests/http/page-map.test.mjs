@@ -97,16 +97,26 @@ test("attention and trouble describe every map outcome", () => {
   assert.deepEqual(mapTrouble(readMap("questions", { findings: ["which?"] })), { heading: "The orchestrator has questions:", items: ["which?"] });
   assert.deepEqual(mapTrouble(readMap("failed", { findings: ["lost"] })), { heading: "The drawing failed:", items: ["lost"] });
   assert.equal(mapTrouble(readMap("ready")), null);
+  assert.equal(mapTrouble(readMap("none")), null);
+  assert.equal(mapTrouble(readMap("drawing")), null);
+  assert.equal(mapTrouble(readMap("approved")), null);
 });
 
 test("the system tree question and refusal findings are selected precisely", () => {
+  const ignored = [
+    { id: 5, kind: "main_tree_changed", target_kind: "moon", target_id: "S1" },
+    { id: 6, kind: "main_tree_changed", target_kind: "planet", target_id: "S1" },
+    { id: 7, kind: "map_rejected", target_kind: "system", target_id: "S1" },
+  ];
   const decisions = [
     { id: 1, kind: "main_tree_changed", target_kind: "moon", target_id: "T1" },
     { id: 2, kind: "main_tree_changed", target_kind: "planet", target_id: "S1/P1" },
     { id: 3, kind: "main_tree_changed", target_kind: "system", target_id: "S2" },
+    ...ignored,
     { id: 4, kind: "main_tree_changed", target_kind: "system", target_id: "S1" },
   ];
   assert.equal(mapTreeQuestion(decisions, "S1"), 4);
+  assert.equal(mapTreeQuestion(ignored, "S1"), null);
   assert.equal(mapTreeQuestion(decisions, "S3"), null);
   assert.deepEqual(refusalFindings({ findings: ["one", 2, "two"] }), ["one", "two"]);
   assert.deepEqual(refusalFindings({ findings: "one" }), []);
@@ -117,6 +127,11 @@ test("decision targets add systems without changing planets or moons", () => {
   assert.deepEqual(decisionTarget({ target_kind: "system", target_id: "S1" }), { kind: "system", systemId: "S1" });
   assert.deepEqual(decisionTarget({ target_kind: "planet", target_id: "S1/P1" }), { kind: "planet", planetId: "S1/P1", systemId: "S1" });
   assert.deepEqual(decisionTarget({ target_kind: "moon", target_id: "T1" }), { kind: "moon", taskId: "T1" });
+});
+
+test("the map section is keyed by the system on show", async () => {
+  const source = await readFile(path.join(root, "web", "src", "components", "SystemView.tsx"), "utf8");
+  assert.match(source, /<SystemMap\b[^>]*\bkey=\{systemId\}/);
 });
 
 test("the built Bridge contains the map controls and exact wording", async () => {
