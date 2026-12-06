@@ -75,8 +75,19 @@ function checkInput(g: Galaxy, systemId: string): MapCheckInput {
     maxStreams: g.config.planning.max_streams,
     takenStreams: assignedPlanets(g, systemId).map((planet) => planet.stream_id).filter((id): id is string => id !== null),
     tracked: trackedAtHq(g, systemId),
-    unsurveyable: (streamId) => streamClash(g, systemId, streamId),
+    unsurveyable: (streamId) => streamClash(g, systemId, streamId) ?? heldElsewhere(g, systemId, streamId),
   };
+}
+
+/** Task ids are `<stream>.<nn>` across the whole galaxy, so a stream id that a planet of another system holds would chart the same ids. */
+function heldElsewhere(g: Galaxy, systemId: string, streamId: string): string | null {
+  for (const other of g.db.all<SystemRow>("systems.all")) {
+    if (other.id === systemId) continue;
+    if (assignedPlanets(g, other.id).some((planet) => planet.stream_id === streamId)) {
+      return `a planet of system ${nameOf(other)} already holds stream ${streamId} — the tasks of both would start with '${streamId}.'`;
+    }
+  }
+  return null;
 }
 
 /** What a drawing after the first is told: everything the system's history holds since the last discard. */
@@ -124,8 +135,9 @@ async function draw(g: Galaxy, input: DrawInput, redraw: boolean): Promise<MapRe
   const note = input.note?.trim() ? input.note.trim() : undefined;
 
   // A drawing whose process died is ended as failed first; this drawing is then the reply to it.
+  // Under a ground stop nothing is touched: the scheduler recalls a dead drawing there, and this command is refused below.
   const before = mapView(g, systemId);
-  if (before.status === "drawing" && before.stale) failStaleMap(g, { systemId });
+  if (before.status === "drawing" && before.stale && !stopCovering(g, { systemId })) failStaleMap(g, { systemId });
 
   const refusal = mapRefusal(g, systemId, { redraw });
   if (refusal) {
@@ -307,8 +319,15 @@ function assignRest(g: Galaxy, systemId: string): string[] {
   const view = mapView(g, systemId);
   const assigned: string[] = [];
   for (const stream of [...view.streams].sort((a, b) => a.stage - b.stage)) {
-    if (g.db.get("planets.byStream", { system_id: systemId, stream_id: stream.id })) continue;
-    assignPlanet(g, { systemId, streamId: stream.id, mission: stream.mission, territory: stream.territory, dependsOn: stream.dependsOn, provides: stream.provides, fromMap: true });
+    const has = (): boolean => g.db.get("planets.byStream", { system_id: systemId, stream_id: stream.id }) !== undefined;
+    if (has()) continue;
+    try {
+      assignPlanet(g, { systemId, streamId: stream.id, mission: stream.mission, territory: stream.territory, dependsOn: stream.dependsOn, provides: stream.provides, fromMap: true });
+    } catch (e) {
+      // Another process (the server's scheduler finishing the same approval) assigned this stream in the same instant.
+      if (e instanceof Refusal && has()) continue;
+      throw e;
+    }
     assigned.push(stream.id);
   }
   return assigned;

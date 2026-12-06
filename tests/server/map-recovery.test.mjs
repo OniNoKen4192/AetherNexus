@@ -119,6 +119,18 @@ test("a drawing whose process died is ended and drawn again by map draw", async 
   finish(w);
 });
 
+test("under a ground stop map draw refuses before it touches a dead drawing", async () => {
+  const w = await world(); scriptMap(w, w.systemId, REPLY);
+  const dead = stranded(w, DEAD_PID);
+  stopTraffic(w.g, { target: "system", id: w.systemId });
+  const start = maxId(w);
+  await assert.rejects(drawMap(w.g, { systemId: w.systemId }), (e) => e instanceof Refusal && /^ground stop on system/.test(e.message));
+  assert.equal(maxId(w), start);
+  assert.equal(w.g.db.get("voyages.byId", { id: dead }).status, "launched");
+  assert.deepEqual(pending(w), []);
+  finish(w);
+});
+
 test("failStaleMap ends a dead drawing as failed with map_failed, and leaves a live drawing alone", async () => {
   const w = await world();
   assert.throws(() => failStaleMap(w.g, { systemId: w.systemId }), refused(/no map of Waterfall is being drawn/));

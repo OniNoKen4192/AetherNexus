@@ -12,6 +12,7 @@ import { openGalaxy } from "../../dist/server/galaxy.js";
 import { Refusal } from "../../dist/server/errors.js";
 import { createFakeAdapter } from "../../dist/providers/fake/index.js";
 import { approveMap, discardMap, drawMap, mapRefusal, redrawMap, showMap } from "../../dist/server/commands/map.js";
+import { createSystem } from "../../dist/server/commands/system.js";
 import { mapView } from "../../dist/server/commands/map-state.js";
 import { mapActions } from "../../dist/server/commands/system.js";
 import { answerQuestion } from "../../dist/server/commands/answer.js";
@@ -515,6 +516,19 @@ test("not mine discards the reply as a check rejection", async () => {
 });
 
 // ---- reading the map back; Fleet HQ's checkout ----
+
+test("a stream id that a planet of another system holds is a finding: its tasks would share ids", async () => {
+  const w = await world(); good(w);
+  await drawMap(w.g, { systemId: w.systemId });
+  approveMap(w.g, { systemId: w.systemId });
+  const other = createSystem(w.g, { slug: "second", title: "Second", brief: "another brief" }).systemId;
+  scriptMap(w, other, mapReply({ streams: [mapStream("a", { territory: ["lib/a/**"] }), mapStream("z", { territory: ["lib/z/**"] })] }));
+  const r = await drawMap(w.g, { systemId: other });
+  assert.deepEqual([r.outcome, r.kind], ["rejected", "check"]);
+  assert.equal(r.findings.length, 1);
+  assert.match(r.findings[0], /^a: a planet of system Waterfall already holds stream a/);
+  finish(w);
+});
 
 test("showMap prints the waiting map in the reply form, and parseMap reads it back", async () => {
   const w = await world(); good(w, AB, { overview: "two streams, a first", questions: "one note" });

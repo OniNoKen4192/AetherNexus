@@ -382,7 +382,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       }
       if (r.map) {
         const decision = g.db.get<{ target_id: string }>("decisions.byId", { id });
-        return out(r, () => `resolved; ${r.map!.outcome === "rejected" ? `the drawing is set aside: ${r.map!.findings[0] ?? "the main tree changed"}` : mapLines(decision?.target_id ?? "", r.map!, false)[0]}`);
+        return out(r, () => `resolved; ${r.map!.outcome === "rejected" ? `the drawing is set aside: ${r.map!.findings[0] ?? "the main tree changed"}` : r.map!.outcome !== "drawn" && r.map!.outcome !== "tree_question" ? "that drawing brought nothing back" : mapLines(decision?.target_id ?? "", r.map!, false)[0]}`);
       }
       return out(r, () => r.parked ? `resolved; moon parked (${r.moonStatus})` : `resolved; moon ${r.moonStatus}`);
     }
@@ -468,8 +468,8 @@ function mapLines(systemId: string, result: MapResult, recordPrefix = true): str
       ...(result.notes.length ? ["the orchestrator also noted:", ...result.notes.map((note) => `  - ${note}`)] : [])];
     case "rejected": return [result.kind === "check" ? "map rejected:" : "the orchestrator has questions:", ...result.findings.map((finding) => `  - ${finding}`), ...(result.decision ? ["a decision is open on the system"] : [])];
     case "tree_question": return [`the drawing is back; answer the main-tree question first: nexus decision answer ${result.decisionId} --mine | --not-mine`];
-    case "out_of_fuel": return [`out of fuel: ${result.reason} — draw it again after the reset`];
-    case "recalled": return [`recalled: ${result.reason}`];
+    case "out_of_fuel": return ["out of fuel — draw it again after the reset"];
+    case "recalled": return ["recalled: a ground stop covers the system"];
     case "failed": return [`the drawing failed: ${result.reason}`];
   }
 }
