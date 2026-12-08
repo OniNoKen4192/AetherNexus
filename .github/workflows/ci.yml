@@ -21,6 +21,9 @@ jobs:
           - os: macos-latest
             node: 22
     runs-on: ${{ matrix.os }}
+    # macOS reports but never blocks: nobody on the project has a Mac, and
+    # GitHub's macOS runners are at times not available at all (2026-12-08).
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
