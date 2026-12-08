@@ -11,7 +11,7 @@ type StopRow = { target_kind: StopKind; target_id: string; task_id: string | nul
 type SystemRow = { id: string };
 type PlanetRow = { id: string; system_id: string; name: string; stream_id: string | null };
 type MoonRow = { id: string; planet_id: string; task_id: string | null };
-type VoyageRow = { moon_id: string | null; planet_id: string | null };
+type VoyageRow = { system_id: string | null; moon_id: string | null; planet_id: string | null };
 type Target = { kind: StopKind; id: string; taskId: string | null; systemId: string | null; planetId: string | null; moonId: string | null };
 
 function view(row: StopRow): StopView {
@@ -113,7 +113,8 @@ function voyageCovered(g: Galaxy, target: Target, voyage: VoyageRow): boolean {
   if (target.kind === "galaxy") return true;
   if (target.kind === "moon") return voyage.moon_id === target.id;
   if (target.kind === "planet") return voyage.planet_id === target.id;
-  if (!voyage.planet_id) return false;
+  // A drawing of a map belongs to the system itself: it has no planet.
+  if (!voyage.planet_id) return voyage.system_id === target.id;
   return g.db.get<PlanetRow>("planets.byId", { id: voyage.planet_id })?.system_id === target.id;
 }
 

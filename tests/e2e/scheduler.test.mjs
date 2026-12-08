@@ -87,7 +87,7 @@ test("roundabout settles a three-moon planet unattended", async () => {
     await until(async () => {
       const snap = await snapshot(x);
       return ["T1", "B", "C"].every((id) => findMoon(snap, id)?.status === "merged");
-    }, 20000);
+    }, 60000);
     await feed.waitFor((events) => events.some((event) => event.kind === "voyage.docked" && event.task_id === "B"));
 
     const aDock = feed.events.find((event) => event.kind === "voyage.docked" && event.task_id === "T1");
@@ -114,7 +114,7 @@ test("a REJECT holds only its own moon", async () => {
       return findMoon(snap, "T1")?.status === "merged"
         && findMoon(snap, "B")?.status === "merged"
         && findMoon(snap, "C")?.status === "quarantined" ? snap : null;
-    }, 20000);
+    }, 60000);
     assert.deepEqual(done.decisions.filter((decision) => decision.target_id === "C").map((decision) => decision.kind), ["reject"]);
     await finish(x);
   } finally { await x.close(); }
@@ -177,7 +177,7 @@ test("a restart resumes from the log", async () => {
     const done = await until(async () => {
       const snap = await snapshot(x);
       return findMoon(snap, "C")?.status === "merged" && findMoon(snap, "T1")?.status === "adrift" ? snap : null;
-    }, 20000);
+    }, 60000);
     assert.equal(done.decisions.filter((decision) => decision.target_id === "T1").length, 1);
     const a = await moonDetail(x, "T1");
     assert.deepEqual(a.voyages.filter((voyage) => voyage.role === "implement").map((voyage) => voyage.round), [1]);

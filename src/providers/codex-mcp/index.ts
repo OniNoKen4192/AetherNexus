@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { ProviderConfig } from "../../config/schema.js";
-import { parseImplementReport, parseReviewReport, parseSurveyReport } from "../adapter.js";
+import { parseImplementReport, parseMapReport, parseReviewReport, parseSurveyReport } from "../adapter.js";
 import type { AgentEvent, ErrorClass, Job, DispatchCtx, ProviderAdapter } from "../adapter.js";
 import { codexSessionsRoot, readCodexFuel } from "./fuel.js";
 
@@ -60,8 +60,8 @@ export function buildCodexArgs(job: Job, ctx: DispatchCtx, schema: unknown, cfg?
 }
 
 function buildWithDropped(job: Job, ctx: DispatchCtx, schema: unknown, cfg?: ProviderConfig): { kept: Record<string, unknown>; dropped: string[] } {
-  if (job.role !== "plan" && job.previousSessionId) return dropUnknown({ prompt: job.prompt, threadId: job.previousSessionId }, schema);
-  if (job.role === "plan") return dropUnknown({ prompt: job.prompt, cwd: ctx.cwd, sandbox: sandboxFor(job), "approval-policy": "never", ...(job.model !== undefined ? { model: job.model } : {}) }, schema);
+  if (job.role !== "plan" && job.role !== "map" && job.previousSessionId) return dropUnknown({ prompt: job.prompt, threadId: job.previousSessionId }, schema);
+  if (job.role === "plan" || job.role === "map") return dropUnknown({ prompt: job.prompt, cwd: ctx.cwd, sandbox: sandboxFor(job), "approval-policy": "never", ...(job.model !== undefined ? { model: job.model } : {}) }, schema);
   const hint = modelHintOf(job.specText);
   const model = (hint ? cfg?.models?.[hint] : undefined) ?? cfg?.models?.["default"];
   return dropUnknown({ prompt: job.prompt, cwd: ctx.cwd, sandbox: sandboxFor(job), "approval-policy": "never", ...(model ? { model } : {}) }, schema);
@@ -97,7 +97,7 @@ export function createCodexAdapter(id: string, cfg: ProviderConfig, deps: Deps =
   const make = deps.makeClient ?? realClient;
   const sessionsRoot = deps.sessionsRoot ?? codexSessionsRoot(process.env);
   return {
-    id, roles: ["implement", "review", "plan"],
+    id, roles: ["implement", "review", "plan", "map"],
     classify,
     async *dispatch(job: Job, ctx: DispatchCtx): AsyncIterable<AgentEvent> {
       const pending: string[] = [];
@@ -105,7 +105,7 @@ export function createCodexAdapter(id: string, cfg: ProviderConfig, deps: Deps =
       const flush = function* (): Generator<AgentEvent> { while (pending.length) yield text(`codex: ${pending.shift()}`); };
       let client: McpClientLike | undefined;
       try {
-        const tool = job.role !== "plan" && job.previousSessionId ? "codex-reply" : "codex";
+        const tool = job.role !== "plan" && job.role !== "map" && job.previousSessionId ? "codex-reply" : "codex";
         yield text(`dispatching to codex mcp-server (tool ${tool}, sandbox ${sandboxFor(job)})`);
         client = await make(ctx.cwd, onStderr);
         const listed = await client.listTools();
@@ -119,7 +119,7 @@ export function createCodexAdapter(id: string, cfg: ProviderConfig, deps: Deps =
         const body = textOf(result);
         const sc = result.structuredContent as { threadId?: unknown } | undefined;
         const reported = typeof sc?.threadId === "string" ? sc.threadId : body.match(/threadId["':\s=]+([\w-]+)/)?.[1];
-        const threadId = reported ?? (job.role === "plan" ? undefined : job.previousSessionId);
+        const threadId = reported ?? (job.role === "plan" || job.role === "map" ? undefined : job.previousSessionId);
         let readings: AgentEvent[] = [];
         if (threadId) { try { readings = readCodexFuel(sessionsRoot, threadId); } catch { /* best effort */ } }
         if (result.isError) {
@@ -131,12 +131,12 @@ export function createCodexAdapter(id: string, cfg: ProviderConfig, deps: Deps =
           yield errEvent(classification, body, fullest?.data.resets_at);
           return;
         }
-        if (job.role !== "plan") {
+        if (job.role !== "plan" && job.role !== "map") {
           try { for (const p of changedPaths(ctx.cwd)) yield { kind: "file_changed", ts: ts(), data: { path: p } }; }
           catch (e) { yield text(`git status failed: ${e instanceof Error ? e.message : String(e)}`); }
         }
         yield* readings;
-        const report = job.role === "review" ? parseReviewReport(body) : job.role === "plan" ? parseSurveyReport(body) : parseImplementReport(body);
+        const report = job.role === "review" ? parseReviewReport(body) : job.role === "plan" ? parseSurveyReport(body) : job.role === "map" ? parseMapReport(body) : parseImplementReport(body);
         yield { kind: "done", ts: ts(), data: { report, ...(reported ? { session_id: reported } : {}) } };
       } catch (e) {
         yield* flush();

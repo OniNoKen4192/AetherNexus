@@ -185,7 +185,7 @@ test("two processes on one database commission ships with different names", asyn
   const w = await worldWithTwoMoons("slow", "slow", patch());
   const other = openGalaxy(w.dir, { scriptsDir: SCRIPTS });
   try {
-    assert.deepEqual(other.config.roles, { implement: ["fake"], review: ["fake"], plan: ["fake"] });
+    assert.deepEqual(other.config.roles, { implement: ["fake"], review: ["fake"], plan: ["fake"], map: ["fake"] });
     const [a, b] = await Promise.all([sendDelivery(w.g, { taskId: "T1" }), sendDelivery(other, { taskId: "T2" })]);
     const first = ship(w.g, voyage(w.g, a.voyageId).ship_id), second = ship(w.g, voyage(w.g, b.voyageId).ship_id);
     assert.notEqual(first.id, second.id); assert.notEqual(first.name, second.name);

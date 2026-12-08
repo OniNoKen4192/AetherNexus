@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { append, appendAll } from "../../db/events.js";
+import { append, appendAll, type NexusEvent } from "../../db/events.js";
 import { discoverMoon, discoverPlanet } from "../../core/bodies.js";
 import { SAFE_ID, idError, parseSpec, hashSpec } from "../../validate/spec.js";
 import { attentionMatches } from "../../validate/attention.js";
@@ -8,6 +8,7 @@ import { normalizePath } from "../../validate/match.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { dependencyCycle } from "./planets.js";
+import { mapView, setMapAside } from "./map-state.js";
 import { setSurveyAside } from "./survey-state.js";
 import { territoryOverlap, trackedAtHq } from "./territory.js";
 
@@ -15,7 +16,7 @@ type SystemRow = { id: string; seed: number; theme: string; integration_branch: 
 type PlanetRow = { id: string; system_id: string; name: string; orbit_index: number; body_status: string; mission: string | null; territory: string | null; tasks_from: "survey" | "hand" | null };
 type MoonRow = { id: string; name: string; orbit_index: number; body_status: string };
 
-export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: string; mission: string; territory: string[]; dependsOn?: string[]; planetName?: string; byHand?: boolean }): { planetId: string; branch: string; worktree: string; discovered: boolean } {
+export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: string; mission: string; territory: string[]; dependsOn?: string[]; planetName?: string; byHand?: boolean; provides?: string; /** set only by the approval of a map: the stream is one of the approved map's */ fromMap?: true }): { planetId: string; branch: string; worktree: string; discovered: boolean } {
   const system = g.db.get<SystemRow>("systems.byId", { id: input.systemId });
   if (!system) throw new Refusal(`system '${input.systemId}' does not exist`);
   if (!SAFE_ID.test(input.streamId)) throw new Refusal(idError(input.streamId));
@@ -40,11 +41,19 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
   const worktree = `.nexus/worktrees/${input.systemId}/${planetName}`;
   const files = trackedAtHq(g, input.systemId);
   const tasksFrom = input.territory.length === 0 || input.byHand === true ? "hand" : "survey";
-  append(g.db, {
-    kind: "planet.assigned", system_id: input.systemId, planet_id: planetId,
-    payload: { stream_id: input.streamId, mission: input.mission, territory: input.territory, depends_on: input.dependsOn ?? [], branch, worktree, tasks_from: tasksFrom },
-  }, () => {
+  const provides = input.provides?.trim();
+  appendAll(g.db, () => {
     const dependsOn = input.dependsOn ?? [];
+    // The map and the hand: a planet from an approved map must be one of its streams; a planet assigned by hand waits
+    // while a map is being drawn or waits for approval, and otherwise sets aside whatever the map stood at.
+    const map = mapView(g, input.systemId);
+    let aside: NexusEvent[] = [];
+    if (input.fromMap) {
+      if (map.status !== "approved" || !map.streams.some((stream) => stream.id === input.streamId)) throw new Refusal(`stream '${input.streamId}' is not in the approved map of system '${input.systemId}'`);
+    } else if (map.status !== "approved") {
+      if (map.status === "drawing" || map.status === "ready") throw new Refusal("a map is waiting or being drawn: approve it, redraw it or discard it first");
+      aside = setMapAside(g, input.systemId, "by_hand");
+    }
     // One stream, one planet: a dependency names a stream, and it must lead to exactly one place.
     const carrying = g.db.get<PlanetRow>("planets.byStream", { system_id: input.systemId, stream_id: input.streamId });
     if (carrying) throw new Refusal(`stream '${input.streamId}' is already assigned to planet '${carrying.name}'`);
@@ -55,6 +64,13 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
     if (overlap) throw new Refusal(overlap);
     const cur = g.db.get<PlanetRow>("planets.byId", { id: planetId });
     if (!cur || cur.body_status !== "barren") throw new Refusal(`planet '${planetName}' is not barren`);
+    return [
+      ...aside,
+      {
+        kind: "planet.assigned", system_id: input.systemId, planet_id: planetId,
+        payload: { stream_id: input.streamId, mission: input.mission, territory: input.territory, depends_on: input.dependsOn ?? [], branch, worktree, tasks_from: tasksFrom, ...(provides ? { provides } : {}) },
+      },
+    ];
   });
   // Side effects after commit.
   const integrationSha = g.git.revParse(system.integration_branch);

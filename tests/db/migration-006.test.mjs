@@ -32,9 +32,12 @@ test("006 keeps every existing row; an old planet has no tasks_from", async () =
   const old = new DatabaseSync(file); const before = rawDump(old); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); old.close();
   assert.ok(before.planets.some((p) => p.stream_id === "P1"), "there is an assigned planet to carry over");
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "6");
+  assert.equal(schemaVersion(db.raw), "7");
   const after = rawDump(db.raw);
-  for (const p of after.planets) { assert.equal(p.tasks_from, null); assert.equal(p.surveyed_event_id, null); delete p.tasks_from; delete p.surveyed_event_id; }
+  for (const p of after.planets) { assert.equal(p.tasks_from, null); assert.equal(p.surveyed_event_id, null); delete p.tasks_from; delete p.surveyed_event_id; delete p.provides; }
+  // 007 runs after it (tests/db/migration-007.test.mjs)
+  for (const v of after.voyages) delete v.system_id;
+  for (const s of after.systems) { delete s.map_from; delete s.map_event_id; }
   assert.equal(JSON.stringify(after, null, 1), JSON.stringify(before, null, 1), "every row as it was");
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
   assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
@@ -45,10 +48,11 @@ test("006 keeps every existing row; an old planet has no tasks_from", async () =
 
 test("006 changes only the planets table, and only by two columns", () => {
   const old = new DatabaseSync(oldSchemaFile(5)); const db = openDb(oldSchemaFile(5));
-  for (const t of ["events", "systems", "moons", "ships", "voyages", "verdicts", "decisions", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  // voyages and systems are changed by 007 (tests/db/migration-007.test.mjs), which also adds planets.provides
+  for (const t of ["events", "moons", "ships", "verdicts", "decisions", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
   assert.deepEqual(indexes(db.raw), indexes(old));
   const cols = (raw) => raw.prepare("PRAGMA table_info(planets)").all().map((c) => c.name);
-  assert.deepEqual(cols(db.raw), [...cols(old), "tasks_from", "surveyed_event_id"]);
+  assert.deepEqual(cols(db.raw), [...cols(old), "tasks_from", "surveyed_event_id", "provides"]);
   old.close(); db.close();
 });
 

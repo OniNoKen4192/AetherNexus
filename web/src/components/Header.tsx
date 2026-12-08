@@ -18,7 +18,7 @@ export function Header({ b }: { b: Bridge }) {
     command.clear();
     setPending(level);
     setConfirming(false);
-    if (level === "roundabout" && readyToSend > 0) {
+    if ((level === "roundabout" || level === "highways") && readyToSend > 0) {
       setConfirming(true);
       return;
     }
@@ -27,7 +27,7 @@ export function Header({ b }: { b: Bridge }) {
   };
 
   const raise = async () => {
-    await command.send("config.automation", { level: "roundabout" });
+    await command.send("config.automation", { level: pending ?? "roundabout" });
     setConfirming(false);
     setPending(null);
   };
@@ -58,7 +58,8 @@ export function Header({ b }: { b: Bridge }) {
                 <option value="manual">manual — you do every step</option>
                 <option value="verdicts">verdicts — you send each delivery; the server inspects, docks and re-runs fixes</option>
                 <option value="roundabout">roundabout — the server also sends a delivery to every ready moon</option>
-                {(snapshot.rung === "highways" || snapshot.rung === "autopilot") && (
+                <option value="highways">highways — the server also draws the map of a new system; you approve it</option>
+                {snapshot.rung === "autopilot" && (
                   <option value={snapshot.rung} disabled>{snapshot.rung}</option>
                 )}
               </select>
@@ -70,7 +71,7 @@ export function Header({ b }: { b: Bridge }) {
             {confirming && (
               <span className="rung-confirmation">
                 <span>
-                  Raising to roundabout sends {readyToSend}{readyToSend === 1 ? " delivery now." : " deliveries now."}
+                  {pending === "highways" ? "Raising to highways sends " : "Raising to roundabout sends "}{readyToSend}{readyToSend === 1 ? " delivery now." : " deliveries now."}
                 </span>
                 <button className="btn" type="button" disabled={command.busy} onClick={() => void raise()}>Raise</button>
                 <button className="btn" type="button" disabled={command.busy} onClick={() => {

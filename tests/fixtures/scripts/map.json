@@ -1,0 +1,8 @@
+{
+  "name": "map",
+  "role": "map",
+  "steps": [
+    { "usage": { "input_tokens": 10, "output_tokens": 20 } },
+    { "done": { "map": "MAP: DRAWN\n\n=== OVERVIEW ===\nOne stream is enough for {{system}}: the work fits in one folder.\n\n=== STREAM core ===\nMission:\nBuild the core module.\n\nTerritory:\n- src/core/**\n\nDepends on: none\n\nProvides:\nnothing\n=== END STREAM ===\n\n=== QUESTIONS ===" } }
+  ]
+}

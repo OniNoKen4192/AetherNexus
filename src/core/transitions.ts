@@ -34,6 +34,8 @@ export const VOYAGE_TRANSITIONS: Record<string, Partial<Record<VoyageStatus, Voy
   "voyage.returned:review": { launched: "docked", working: "docked" },
   // a survey ship has finished when it returns, whatever it brought back: like customs, it docks with its return
   "voyage.returned:plan": { launched: "docked", working: "docked" },
+  // a drawing of a map is over when the orchestrator's reply is back
+  "voyage.returned:map": { launched: "docked", working: "docked" },
   "voyage.cleared": { holding: "cleared" },
   "voyage.departed": { cleared: "en_route" },
   "voyage.docked": { en_route: "docked" },

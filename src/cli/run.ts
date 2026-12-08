@@ -16,6 +16,7 @@ import { dockCargo } from "../server/commands/dock.js";
 import { sendSupplies, sendTransfer, type TransferResult } from "../server/commands/transfer.js";
 import { replyMoon, cancelDelivery, retireShip, parkStaleMoon, recoverStrandedShips } from "../server/commands/park.js";
 import { sendSurvey, type SurveyResult } from "../server/commands/survey.js";
+import { approveMap, discardMap, drawMap, redrawMap, showMap, type MapResult } from "../server/commands/map.js";
 import { setAutomationLevel } from "../server/commands/config.js";
 import { status, events, fleet } from "../server/commands/query.js";
 import { resumeTraffic, stopCovering, stopMessage, stopTraffic, type StopKind, type StopView } from "../server/commands/traffic.js";
@@ -33,14 +34,19 @@ import { eventsTable, fleetTable, statusTable, table, waterfallLines } from "./f
 const USAGE = `usage: nexus [--json] <command>
 
   init [--force]
-  system create <slug> --title <t> (--brief <file> | --brief-text <text>) [--kind feature|bug] [--seed <n>]
+  system create <slug> --title <t> (--brief <file> | --brief-text <text>) [--kind feature|bug] [--seed <n>] [--by-hand]
   system show <system-id>
-  planet assign <system-id> --stream <id> [--mission <m>] [--territory <glob>]... [--depends-on <stream>]... [--planet <name>] [--by-hand]
+  planet assign <system-id> --stream <id> [--mission <m>] [--territory <glob>]... [--depends-on <stream>]... [--provides <text>] [--planet <name>] [--by-hand]
   planet amend <planet-id> [--mission <m>] [--territory <glob>]... [--by-survey | --by-hand]
   moon assign <planet-id> <spec-path> [--moon <name>]
   delivery send <task-id> [--provider <p>] [--override] [--refuel] [--quiet]
   customs send <task-id> [--provider <p>] [--override] [--quiet]
   survey send <planet-id> [--provider <p>] [--override] [--quiet]
+  map draw <system-id> [--provider <p>] [--override] [--quiet]
+  map redraw <system-id> --note <text> [--provider <p>] [--override] [--quiet]
+  map show <system-id> [--out <path>]
+  map approve <system-id> [--file <path>]
+  map discard <system-id>
   verdict record <task-id>                 record a verdict customs brought back before a crash; nothing flies
   moon reply <task-id> --note <text>
   delivery cancel <task-id>
@@ -48,7 +54,7 @@ const USAGE = `usage: nexus [--json] <command>
                                            parks it as 'stale:<text>' so a reply or a cancel can proceed
   decision answer <decision-id> --mine | --not-mine
                                            answer a main-tree question (was that change yours?)
-  config set trust <manual|verdicts|roundabout>
+  config set trust <manual|verdicts|roundabout|highways>
   cargo dock <task-id>
   transfer send <planet-id>                carry the planet's cargo to Fleet HQ
   supplies send <planet-id>                carry what the planet depends on from Fleet HQ to it
@@ -121,8 +127,8 @@ function parse(argv: string[]) {
       options: {
         json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
-        stream: { type: "string" }, mission: { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, moon: { type: "string" }, planet: { type: "string" },
-        provider: { type: "string" }, note: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
+        stream: { type: "string" }, mission: { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
+        provider: { type: "string" }, note: { type: "string" }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
       },
     });
   } catch (e) { throw new Refusal((e as Error).message); }
@@ -157,7 +163,7 @@ async function run(argv: string[]): Promise<void> {
     out(r, () => `initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`);
     return;
   }
-  if (!["system", "planet", "moon", "delivery", "customs", "survey", "verdict", "cargo", "transfer", "supplies", "traffic", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
+  if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "verdict", "cargo", "transfer", "supplies", "traffic", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
 
   const g = openGalaxy(process.cwd(), process.env["NEXUS_FAKE_SCRIPTS"] ? { scriptsDir: process.env["NEXUS_FAKE_SCRIPTS"] } : {});
   try {
@@ -241,7 +247,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "system create": {
       const brief = o["brief-text"] ?? (o.brief ? fs.readFileSync(path.resolve(o.brief), "utf8") : undefined);
       if (o.kind !== undefined && o.kind !== "feature" && o.kind !== "bug") throw new Refusal("--kind must be 'feature' or 'bug'");
-      const r = createSystem(g, { slug: need(rest[0], "<slug>"), title: need(o.title, "--title"), brief: need(brief, "--brief <file> or --brief-text <text>"), ...(o.kind ? { kind: o.kind } : {}), ...(o.seed !== undefined ? { seed: Number(o.seed) } : {}) });
+      const r = createSystem(g, { slug: need(rest[0], "<slug>"), title: need(o.title, "--title"), brief: need(brief, "--brief <file> or --brief-text <text>"), ...(o.kind ? { kind: o.kind } : {}), ...(o.seed !== undefined ? { seed: Number(o.seed) } : {}), ...(o["by-hand"] ? { byHand: true } : {}) });
       return out(r, () => `created ${r.systemId} (${r.planets} planets, ${r.moons} moons) at ${r.baseSha.slice(0, 8)}`);
     }
     case "system show": {
@@ -250,7 +256,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       return out(r, () => [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines(r)].join("\n"));
     }
     case "planet assign": {
-      const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: o.mission ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.planet ? { planetName: o.planet } : {}), ...(o["by-hand"] ? { byHand: true } : {}) });
+      const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: o.mission ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.provides !== undefined ? { provides: o.provides } : {}), ...(o.planet ? { planetName: o.planet } : {}), ...(o["by-hand"] ? { byHand: true } : {}) });
       return out(r, () => `assigned planet ${r.planetId} on ${r.branch}${r.discovered ? " (discovered)" : ""}`);
     }
     case "planet amend": {
@@ -283,6 +289,43 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       out(r.value, () => surveyLines(g, planetId, r.value).join("\n"));
       if (r.value.outcome !== "charted") process.exitCode = 2;
       return;
+    }
+    case "map draw":
+    case "map redraw": {
+      if (o.refuel) throw new Refusal("a drawing never refuels");
+      const systemId = need(rest[0], "<system-id>");
+      const input = { systemId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) };
+      const r = await interruptible((signal) => c1 === "redraw"
+        ? redrawMap(g, { ...input, note: need(o.note, "--note"), signal })
+        : drawMap(g, { ...input, signal }));
+      out(r.value, () => mapLines(systemId, r.value).join("\n"));
+      if (r.value.outcome === "failed") process.exitCode = 1;
+      else if (r.value.outcome !== "drawn") process.exitCode = 2;
+      return;
+    }
+    case "map show": {
+      const text = showMap(g, need(rest[0], "<system-id>"));
+      if (o.out !== undefined) {
+        const target = need(o.out, "--out");
+        fs.writeFileSync(target, text, "utf8");
+        return out({ path: target }, () => `map written to ${target}`);
+      }
+      return out({ text }, () => text);
+    }
+    case "map approve": {
+      let text: string | undefined;
+      if (o.file !== undefined) {
+        try { text = fs.readFileSync(need(o.file, "--file"), "utf8"); }
+        catch { throw new Refusal(`cannot read ${o.file}`); }
+      }
+      const systemId = need(rest[0], "<system-id>");
+      const r = approveMap(g, { systemId, ...(text !== undefined ? { text } : {}) });
+      return out(r, () => `${r.finished ? "assigning finished" : r.edited ? "map approved as edited" : "map approved"}: ${r.streams.join(", ")}${r.assigned.map((id) => `\n  planet assigned for stream ${id}`).join("")}`);
+    }
+    case "map discard": {
+      const systemId = need(rest[0], "<system-id>");
+      const r = discardMap(g, { systemId });
+      return out(r, () => `map of ${systemId} discarded`);
     }
     case "verdict record": {
       const r = recordVerdict(g, { taskId: need(rest[0], "<task-id>") });
@@ -336,6 +379,10 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       if (r.survey) {
         const decision = g.db.get<{ target_id: string }>("decisions.byId", { id });
         return out(r, () => `resolved; ${surveyLines(g, decision?.target_id ?? "", r.survey!, false)[0]}`);
+      }
+      if (r.map) {
+        const decision = g.db.get<{ target_id: string }>("decisions.byId", { id });
+        return out(r, () => `resolved; ${r.map!.outcome === "rejected" ? `the drawing is set aside: ${r.map!.findings[0] ?? "the main tree changed"}` : r.map!.outcome !== "drawn" && r.map!.outcome !== "tree_question" ? "that drawing brought nothing back" : mapLines(decision?.target_id ?? "", r.map!, false)[0]}`);
       }
       return out(r, () => r.parked ? `resolved; moon parked (${r.moonStatus})` : `resolved; moon ${r.moonStatus}`);
     }
@@ -415,12 +462,28 @@ function surveyLines(g: Galaxy, planetId: string, result: SurveyResult, recordPr
   }
 }
 
+function mapLines(systemId: string, result: MapResult, recordPrefix = true): string[] {
+  switch (result.outcome) {
+    case "drawn": return [`${recordPrefix && !result.flew ? "record finished, nothing flew: " : ""}map drawn: ${result.streams} ${result.streams === 1 ? "stream" : "streams"} — waiting for approval (nexus map show ${systemId})`,
+      ...(result.notes.length ? ["the orchestrator also noted:", ...result.notes.map((note) => `  - ${note}`)] : [])];
+    case "rejected": return [result.kind === "check" ? "map rejected:" : "the orchestrator has questions:", ...result.findings.map((finding) => `  - ${finding}`), ...(result.decision ? ["a decision is open on the system"] : [])];
+    case "tree_question": return [`the drawing is back; answer the main-tree question first: nexus decision answer ${result.decisionId} --mine | --not-mine`];
+    case "out_of_fuel": return ["out of fuel — draw it again after the reset"];
+    case "recalled": return ["recalled: a ground stop covers the system"];
+    case "failed": return [`the drawing failed: ${result.reason}`];
+  }
+}
+
 export async function main(argv: string[]): Promise<void> {
   try {
     await run(argv);
   } catch (e) {
     if (e instanceof Usage) { console.error(USAGE); process.exitCode = 1; }
-    else if (e instanceof Refusal || e instanceof TransitionRefused || e instanceof GitRefusal) { console.error(e.message); process.exitCode = 2; }
+    else if (e instanceof Refusal || e instanceof TransitionRefused || e instanceof GitRefusal) {
+      console.error(e.message);
+      if (e instanceof Refusal && Array.isArray(e.details?.["findings"])) for (const finding of e.details["findings"]) console.error(`  - ${String(finding)}`);
+      process.exitCode = 2;
+    }
     else { console.error(e); process.exitCode = 1; }
   }
 }
