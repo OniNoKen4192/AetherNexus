@@ -39,6 +39,17 @@ test("first call: args carry cwd/prompt/sandbox/approval, tier model, no unknown
     assert.ok(s.closed >= 1);
   } finally { repo.cleanup(); }
 });
+test("the tool call outlasts the voyage's own deadline, so the MCP client's 60 s default never ends a flight", async () => {
+  const repo = makeRepo(); const s = stub(); const seen = [];
+  s.client.callTool = async (a, schema, options) => { seen.push({ schema, options }); return { content: [{ type: "text", text: "STATUS: IMPLEMENTED" }] }; };
+  try {
+    const a = createCodexAdapter("codex", cfg, { makeClient: async () => s.client });
+    await run(a, baseJob, { ...mkCtx(repo.dir), timeoutMs: 30 * 60 * 1000 });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].schema, undefined);
+    assert.ok(seen[0].options.timeout > 30 * 60 * 1000, `timeout ${seen[0].options?.timeout} must be longer than the voyage's 30 minutes`);
+  } finally { repo.cleanup(); }
+});
 test("model falls back to default when no tier hint matches; omitted when none configured", () => {
   const ctx = mkCtx("/x");
   assert.equal(buildCodexArgs({ ...baseJob, specText: "- **Model hint**: nope\n" }, ctx, SCHEMA, cfg).model, "m-def");
