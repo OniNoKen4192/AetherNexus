@@ -10,7 +10,7 @@ type ToolResult = { content: { type: string; text?: string }[]; isError?: boolea
 export type McpClientLike = {
   connect(t: unknown): Promise<void>;
   listTools(): Promise<{ tools: { name: string; inputSchema: unknown }[] }>;
-  callTool(a: { name: string; arguments: Record<string, unknown> }): Promise<ToolResult>;
+  callTool(a: { name: string; arguments: Record<string, unknown> }, resultSchema?: undefined, options?: { timeout?: number }): Promise<ToolResult>;
   close(): Promise<void>;
 };
 type Deps = { makeClient?: (cwd: string, onStderr: (line: string) => void) => Promise<McpClientLike>; sessionsRoot?: string };
@@ -21,6 +21,7 @@ const errEvent = (classification: ErrorClass, message: string, resets_at?: strin
 
 const DEFAULT_RATELIMIT = ["usage limit", "rate limit", "429"];
 const MODELS_CACHE_NOISE = /failed to load models cache/i;
+const CALL_TIMEOUT_MARGIN_MS = 60_000;
 
 export function textOf(result: { content: { type: string; text?: string }[]; structuredContent?: unknown }): string {
   const joined = (result.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
@@ -112,7 +113,8 @@ export function createCodexAdapter(id: string, cfg: ProviderConfig, deps: Deps =
         const { kept, dropped } = buildWithDropped(job, ctx, listed.tools.find((t) => t.name === tool)?.inputSchema, cfg);
         if (dropped.length) yield text(`codex tool '${tool}' does not advertise: ${dropped.join(", ")} (dropped)`);
         const aborted = new Promise<"abort">((res) => { if (ctx.signal.aborted) res("abort"); else ctx.signal.addEventListener("abort", () => res("abort"), { once: true }); });
-        const call = client.callTool({ name: tool, arguments: kept }); call.catch(() => {}); // a late rejection after abort/close must not go unhandled
+        // The MCP client gives a request 60 s by default; a flight takes minutes. The voyage's own deadline (ctx.timeoutMs, enforced by the abort signal) is the one that counts, so the call is given longer than that.
+        const call = client.callTool({ name: tool, arguments: kept }, undefined, { timeout: ctx.timeoutMs + CALL_TIMEOUT_MARGIN_MS }); call.catch(() => {}); // a late rejection after abort/close must not go unhandled
         const result = await Promise.race([call, aborted]);
         yield* flush();
         if (result === "abort") return;
