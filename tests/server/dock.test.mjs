@@ -7,6 +7,32 @@ async function approved(script = "happy") {
   const w = await worldWithMoon(script); await sendDelivery(w.g, { taskId: "T1", provider: "fake" }); await sendCustoms(w.g, { taskId: "T1", provider: "fake" }); return w;
 }
 
+test("dock: git could not delete the worktree folder (Windows, a handle held): the dock still succeeds and the worktree is no longer registered", async () => {
+  const w = await approved();
+  const dir = path.join(w.dir, ".nexus", "worktrees", "T1");
+  const run = w.g.git.run.bind(w.g.git); let failed = 0;
+  // What git does on Windows when a process holds the folder: it unregisters the worktree, cannot delete the folder, and exits 255.
+  w.g.git.run = (args, ...rest) => {
+    if (args[0] === "worktree" && args[1] === "remove") {
+      failed++; fs.rmSync(path.join(w.dir, ".git", "worktrees", "T1"), { recursive: true, force: true });
+      throw new Error(`git worktree remove ${dir} failed: error: failed to delete '${dir}': Permission denied`);
+    }
+    return run(args, ...rest);
+  };
+  const r = dockCargo(w.g, { taskId: "T1" });
+  assert.equal(failed, 1); assert.equal(r.moonStatus, "merged"); assert.equal(w.git("rev-parse", r.planetBranch), r.mergeSha);
+  assert.ok(!w.git("worktree", "list").includes("worktrees/T1"), "git no longer lists the worktree");
+  assert.equal(w.g.db.get("moons.byTask", { task_id: "T1" }).status, "merged");
+  assert.ok(w.g.db.all("ships.all").every((s) => s.status === "idle"));
+  w.g.git.run = run; w.cleanup();
+});
+test("dock: a worktree git still lists after a failed removal is an error, as before", async () => {
+  const w = await approved();
+  const run = w.g.git.run.bind(w.g.git);
+  w.g.git.run = (args, ...rest) => { if (args[0] === "worktree" && args[1] === "remove") throw new Error("git worktree remove failed: something else"); return run(args, ...rest); };
+  assert.throws(() => dockCargo(w.g, { taskId: "T1" }), /something else/);
+  w.g.git.run = run; w.cleanup();
+});
 test("dock: commit in worktree, merge --no-ff into planet, moon merged + settled, ship idle, worktree removed, main untouched; rebuild equal", async () => {
   const w = await approved();
   const r = dockCargo(w.g, { taskId: "T1" });
