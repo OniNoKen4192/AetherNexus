@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { familyLines, gaugeText, meterValue } from "../gauge";
 import { asFormation, formationText, sortShips } from "../ships";
 import { fleetHeading } from "../planets";
+import { shipStatusText } from "../labels";
 import type { Bridge } from "../store";
 import type { PoolView, Row } from "../types";
 import { useCommand } from "./ActionBar";
@@ -53,7 +54,7 @@ function Ship({ b, ship }: { b: Bridge; ship: Row }) {
     {faction !== null && <span className="fleet-ship-meta">{faction}</span>}
     {formation !== null && <span className="fleet-ship-meta">{formationText(formation)}</span>}
     {weight !== null && <span className="fleet-ship-meta">{weight}</span>}
-    <span className="badge">{status}</span>
+    <span className="badge">{shipStatusText(status)}</span>
     {trips !== null && <span className="fleet-ship-meta">{trips === 1 ? `${trips} trip` : `${trips} trips`}</span>}
     <span className="fleet-ship-meta">{String(ship["job"])}</span>
     {status === "idle" && (!open ? <button className="btn" type="button" disabled={command.busy} onClick={() => setOpen(true)}>Retire</button> :
@@ -111,7 +112,7 @@ export function Fleet({ b }: { b: Bridge }) {
                 <span>
                   {Array.from(shipClass.statuses.entries())
                     .filter(([, count]) => count > 0)
-                    .map(([status, count]) => `${count} ${status}`)
+                    .map(([status, count]) => `${count} ${shipStatusText(status)}`)
                     .join(", ")}
                 </span>
               </div>

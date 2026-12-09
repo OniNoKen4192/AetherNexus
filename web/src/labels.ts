@@ -1,16 +1,55 @@
 import type { FuelWait, RefuelOffer } from "./types";
 
+/**
+ * The words the page shows for stored identifiers. The server and the terminal have the same maps in
+ * src/core/words.ts (this file is compiled without it); tests/words-parity.test.mjs keeps the two in step.
+ */
+export const WORDS: Record<"moon" | "voyage" | "ship" | "role" | "reason", Record<string, string>> = {
+  moon: {
+    emitted: "awaiting delivery",
+    gated: "cleared for launch",
+    implementing: "in flight",
+    audited: "awaiting customs",
+    reviewing: "in customs",
+    merged: "docked",
+    dropped: "delivery cancelled",
+    awaiting_pickup: "cargo awaiting pickup",
+  },
+  voyage: { working: "in flight", cleared: "cleared customs", superseded: "stood down" },
+  ship: { idle: "in port", assigned: "on a voyage" },
+  role: { implement: "delivery", review: "customs", carry: "transfer", plan: "survey" },
+  reason: {
+    carryover_violations: "contraband in the cargo",
+    baseline_tampered: "raided by pirates",
+    rate_limited: "out of fuel twice in a row",
+    approve_map: "map awaiting approval",
+  },
+};
+
+const word = (words: Record<string, string>, value: string): string => words[value] ?? value.replaceAll("_", " ");
+
+/** A moon's status: what its cargo or its ship is doing. */
 export function statusText(status: string): string {
-  if (status === "awaiting_pickup") return "cargo awaiting pickup";
-  if (status === "out_of_fuel") return "out of fuel";
-  if (status === "recalled") return "recalled";
-  return status;
+  return word(WORDS.moon, status);
 }
 
+/** "docked" means one thing: cargo was taken in at its destination. A customs, survey or map voyage carries none, so when it is back it has "returned". */
+export function voyageStatusText(status: string, role: string): string {
+  if (status === "docked" && (role === "review" || role === "plan" || role === "map")) return "returned";
+  return word(WORDS.voyage, status);
+}
+
+export function shipStatusText(status: string): string {
+  return word(WORDS.ship, status);
+}
+
+export function roleText(role: string): string {
+  return word(WORDS.role, role);
+}
+
+/** A park reason or a decision kind. One typed by a person has no underscores and is shown as typed. */
 export function parkReasonText(reason: string): string {
-  if (reason === "carryover_violations") return "contraband in the cargo";
-  if (reason === "baseline_tampered") return "raided by pirates";
-  return reason;
+  return word(WORDS.reason, reason);
 }
 
 export function parkReasonHint(reason: string): string | null {

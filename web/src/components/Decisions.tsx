@@ -1,5 +1,6 @@
 import type { Bridge } from "../store";
 import { decisionTarget } from "../planets";
+import { parkReasonText } from "../labels";
 
 const text = (value: unknown): string => typeof value === "string" ? value : "";
 
@@ -26,7 +27,7 @@ export function Decisions({ b }: { b: Bridge }) {
               onClick={() => target.kind === "planet" || target.kind === "system" ? b.selectSystem(target.systemId) : b.openMoon(target.taskId)}
               title={reasoning === null || reasoning === undefined ? undefined : String(reasoning)}
             >
-              <span className="badge">{text(decision["kind"])}</span>
+              <span className="badge">{parkReasonText(text(decision["kind"]))}</span>
               <span>{target.kind === "planet" ? <>{planetName} transfer</> : target.kind === "system" ? <>{target.systemId} map</> : targetId}</span>
             </div>
           );

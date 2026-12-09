@@ -56,7 +56,7 @@ test("max_fix_rounds exhausted → adrift", async () => {
 
 test("inspect refuses a moon that is not audited", async () => {
   const w = await worldWithMoon("happy");
-  await assert.rejects(sendCustoms(w.g, { taskId: "T1", provider: "fake" }), /only an 'audited' moon/); w.cleanup();
+  await assert.rejects(sendCustoms(w.g, { taskId: "T1", provider: "fake" }), /only to a moon awaiting customs/); w.cleanup();
 });
 
 test("FIX carry-over: work that changed after the audit is not committed; the moon parks as carryover_violations", async () => {
@@ -103,7 +103,7 @@ test("launch refuses an audited moon whose FIX round is not reviewed yet; inspec
   const maxEvent = () => Math.max(...w.g.db.all("events.byMoon", { moon_id: w.moonId }).map((e) => e.id));
   const implVoyages = () => w.g.db.all("voyages.byTask", { task_id: "T1" }).filter((v) => v.role === "implement");
   const ships = assigned(), last = maxEvent();
-  await assert.rejects(sendDelivery(w.g, { taskId: "T1", provider: "fake" }), /round 2 has not been reviewed yet/);
+  await assert.rejects(sendDelivery(w.g, { taskId: "T1", provider: "fake" }), /round 2 has not been through customs yet/);
   assert.equal(implVoyages().length, 2); assert.deepEqual(assigned(), ships); assert.equal(maxEvent(), last);
   const before = dumpProjections(w.g.db); rebuild(w.g.db); assert.equal(dumpProjections(w.g.db), before, "rebuild is byte-equal");
   // the legitimate path is untouched

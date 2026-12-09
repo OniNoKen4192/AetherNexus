@@ -56,7 +56,7 @@ test("8-9: CLI errors, JSON, system show and status retain old output and append
     const status = nexus(w.dir, "status");
     const statusLines = status.out.replaceAll("\r\n", "\n").split("\n");
     assert.match(statusLines[0], /^task\s+body\s+status\s+round\s+latest voyage$/);
-    assert.match(statusLines[1], /^T1\s+\S+\s+merged\s+1\s+docked \(.+\)$/);
+    assert.match(statusLines[1], /^T1\s+\S+\s+docked\s+1\s+returned \(.+\)$/);
     assert.deepEqual(statusLines.slice(2), ["", w.system.systemId, ...waterfall, ""]);
   } finally { w.cleanup(); }
 });

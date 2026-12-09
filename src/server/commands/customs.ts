@@ -3,6 +3,7 @@ import path from "node:path";
 import { append, appendAll, type NexusEvent } from "../../db/events.js";
 import { rowToEvent } from "../../db/events.js";
 import type { MoonStatus } from "../../core/transitions.js";
+import { moonStatusWord } from "../../core/words.js";
 import type { AgentEvent, ReviewReport } from "../../providers/adapter.js";
 import { appendAmendment, hashSpec, specAppendix } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
@@ -30,8 +31,8 @@ export async function sendCustoms(
   requireTreeAnswered(g, taskId);
   const moon = loadMoon(g, taskId);
   refuseIfStopped(g, { moonId: moon.id });
-  if (unrecordedReturn(g, moon)) throw new Refusal(`moon ${taskId} is 'reviewing' — customs already came back and its verdict is waiting to be recorded; run 'nexus verdict record'`);
-  if (moon.status !== "audited") throw new Refusal(`moon ${taskId} is '${moon.status}' — only an 'audited' moon can be inspected`);
+  if (unrecordedReturn(g, moon)) throw new Refusal(`moon ${taskId} is in customs — customs already came back and its verdict is waiting to be recorded; run 'nexus verdict record'`);
+  if (moon.status !== "audited") throw new Refusal(`moon ${taskId} is '${moonStatusWord(moon.status)}' — customs is sent only to a moon awaiting customs`);
   const delivery = g.db.get<VoyageRow>("voyages.latestByAssignmentRole", { assignment_id: moon.assignment_id, role: "implement" });
   if (!delivery || delivery.status !== "holding") throw new Refusal(`moon ${taskId} has no holding delivery voyage to inspect`);
 

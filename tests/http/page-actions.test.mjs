@@ -19,7 +19,7 @@ test("built Bridge bundle contains every moon action command and its copy", asyn
   ]) assert.ok(bundle.includes(command), `built bundle is missing command ${JSON.stringify(command)}`);
   for (const copy of [
     "default order", "Send delivery", "Cancel delivery", "Confirm cancel", "This deletes its worktree and branch.",
-    "Park stale", "Cancel voyage", "The main tree changed during this voyage.",
+    "Set adrift", "Cancel voyage", "The main tree changed during this voyage.",
     "That was me", "Not me", "not_mine",
   ]) assert.ok(bundle.includes(copy), `built bundle is missing copy ${JSON.stringify(copy)}`);
 });

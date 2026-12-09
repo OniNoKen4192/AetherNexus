@@ -1,3 +1,4 @@
+import { moonStatusWord } from "../../core/words.js";
 import fs from "node:fs";
 import path from "node:path";
 import { append, appendAll } from "../../db/events.js";
@@ -87,7 +88,7 @@ export function cancelDelivery(g: Galaxy, input: { taskId: string }): { moonId: 
   const branch = `nexus/${moon.task_id}`;
   g.git.worktreeRemove(path.join(g.paths.worktrees, moon.task_id), { force: true });
   if (g.git.branchExists(branch) && !g.git.deleteBranch(branch, { force: true }) && g.git.branchExists(branch)) {
-    throw new Refusal(`cannot delete branch ${branch} (is it checked out in another worktree?) — nothing was dropped`);
+    throw new Refusal(`cannot delete branch ${branch} (is it checked out in another worktree?) — nothing was cancelled`);
   }
   // The gate baseline belongs to this assignment: a later assignment of the same task id must not inherit it.
   fs.rmSync(path.join(g.paths.stateDir, `${moon.task_id}.json`), { force: true });
@@ -105,7 +106,7 @@ export function cancelDelivery(g: Galaxy, input: { taskId: string }): { moonId: 
  */
 export function parkStaleMoon(g: Galaxy, input: { taskId: string; reason: string; details?: string }): { voyageId: string; reason: string } {
   const moon = loadMoon(g, input.taskId);
-  if (moon.status !== "implementing" && moon.status !== "reviewing") throw new Refusal(`moon ${moon.task_id} is '${moon.status}' — only an implementing or reviewing moon has a voyage to park`);
+  if (moon.status !== "implementing" && moon.status !== "reviewing") throw new Refusal(`moon ${moon.task_id} is '${moonStatusWord(moon.status)}' — only a moon in flight or in customs has a voyage to park`);
   const voyages = g.db.all<VoyageRow>("voyages.byAssignment", { assignment_id: moon.assignment_id });
   const latest = voyages[voyages.length - 1];
   if (!latest || (latest.status !== "launched" && latest.status !== "working")) throw new Refusal(`moon ${moon.task_id} has no voyage in flight${latest ? ` (latest ${latest.id} is '${latest.status}')` : ""}`);
@@ -129,7 +130,7 @@ export function recallStaleMoon(g: Galaxy, input: { taskId: string }): { voyageI
     const moon = loadMoon(g, input.taskId);
     const stop = stopCovering(g, { moonId: moon.id });
     if (!stop) throw new Refusal(`no ground stop covers moon ${moon.task_id}`);
-    if (moon.status !== "implementing" && moon.status !== "reviewing") throw new Refusal(`moon ${moon.task_id} is '${moon.status}' — only an implementing or reviewing moon has a voyage to recall`);
+    if (moon.status !== "implementing" && moon.status !== "reviewing") throw new Refusal(`moon ${moon.task_id} is '${moonStatusWord(moon.status)}' — only a moon in flight or in customs has a voyage to recall`);
     const latest = g.db.all<VoyageRow>("voyages.byAssignment", { assignment_id: moon.assignment_id }).at(-1);
     if (!latest || (latest.status !== "launched" && latest.status !== "working")) throw new Refusal(`moon ${moon.task_id} has no voyage in flight`);
     voyageId = latest.id;

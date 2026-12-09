@@ -1,6 +1,7 @@
 import type { Row } from "../db/open.js";
 import type { HqView, PlanetView } from "../server/commands/system.js";
 import type { MapView } from "../server/commands/map-state.js";
+import { moonStatusWord, shipStatusWord, voyageStatusWord } from "../core/words.js";
 
 /** Fixed-width table: header row, then one row per entry, columns padded to their widest cell. */
 export function table(headers: string[], rows: string[][]): string {
@@ -11,11 +12,13 @@ export function table(headers: string[], rows: string[][]): string {
 
 const s = (v: unknown): string => (v === null || v === undefined ? "-" : String(v));
 
+export { moonStatusWord, voyageStatusWord } from "../core/words.js";
+
 export function statusTable(st: { moons: Row[]; voyages: Row[] }, shipName: (id: string) => string): string {
   const rows = st.moons.map((m) => {
     const vs = st.voyages.filter((v) => v["moon_id"] === m["id"]);
     const latest = vs[vs.length - 1];
-    return [s(m["task_id"]), s(m["id"]), s(m["status"] ?? m["body_status"]), s(m["round"]), latest ? `${s(latest["status"])} (${shipName(String(latest["ship_id"]))})` : "-"];
+    return [s(m["task_id"]), s(m["id"]), moonStatusWord(m["status"] ?? m["body_status"]), s(m["round"]), latest ? `${voyageStatusWord(latest["status"], latest["role"])} (${shipName(String(latest["ship_id"]))})` : "-"];
   });
   return table(["task", "body", "status", "round", "latest voyage"], rows);
 }
@@ -41,7 +44,7 @@ export function fleetTable(ships: Row[]): string {
       return parsed !== null && typeof parsed === "object" && typeof (parsed as { name?: unknown }).name === "string" ? (parsed as { name: string }).name : "-";
     } catch { return "-"; }
   };
-  return table(["name", "fleet", "faction", "job", "weight", "formation", "status", "voyages"], ships.map((r) => [s(r["name"]), s(r["fleet"]), s(r["faction"]), s(r["job"]), s(r["weight"]), formationName(r["formation"]), s(r["status"]), s(r["voyage_count"])]));
+  return table(["name", "fleet", "faction", "job", "weight", "formation", "status", "voyages"], ships.map((r) => [s(r["name"]), s(r["fleet"]), s(r["faction"]), s(r["job"]), s(r["weight"]), formationName(r["formation"]), shipStatusWord(r["status"]), s(r["voyage_count"])]));
 }
 
 export function eventsTable(evs: { id: number; ts: string; kind: string; moon_id?: string | null; payload: Record<string, unknown> }[]): string {

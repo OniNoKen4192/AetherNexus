@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Bridge } from "../store";
 import type { Action, Row } from "../types";
-import { asFuelWait, asRefuelOffer, overrideCommand, refuelCommand, refuelLabel, sendAnywayLabel } from "../labels";
+import { asFuelWait, asRefuelOffer, parkReasonText, overrideCommand, refuelCommand, refuelLabel, sendAnywayLabel } from "../labels";
 
 export function useCommand(b: Bridge): {
   busy: boolean;
@@ -76,7 +76,7 @@ function ProviderAction({ b, action }: { b: Bridge; action: "send" | "inspect" }
   const [provider, setProvider] = useState("");
   const command = useCommand(b);
   const providers = action === "send" ? b.snapshot?.roles.implement ?? [] : b.snapshot?.roles.review ?? [];
-  const label = action === "send" ? "Send delivery" : "Inspect";
+  const label = action === "send" ? "Send delivery" : "Send customs";
   const name = action === "send" ? "delivery.send" : "customs.send";
   return <div className="action-group">
     <select className="field" aria-label="Provider" value={provider} disabled={command.busy} onChange={(event) => setProvider(event.currentTarget.value)}>
@@ -143,7 +143,7 @@ function ParkAction({ b }: { b: Bridge }) {
     <button className="btn" type="button" disabled={command.busy || reason.trim() === ""} onClick={() => {
       const value = reason.trim();
       if (value !== "") void command.send("moon.park", { taskId: b.taskId, reason: value });
-    }}>Park stale</button>
+    }}>Set adrift</button>
     <ErrorMessage error={command.error} />
   </div>;
 }
@@ -188,7 +188,7 @@ function PendingDecision({ decision, answerShown }: { decision: Row; answerShown
   const reasoning = stringValue(decision["reasoning"]);
   const change = kind === "main_tree_changed" ? mainTreeChange(decision["reasoning"]) : null;
   return <div className="pending-decision">
-    <span className="badge">{kind}</span>
+    <span className="badge">{parkReasonText(kind)}</span>
     {change === null ? <div>{reasoning}</div> : answerShown ? null : <ChangeLists change={change} />}
   </div>;
 }

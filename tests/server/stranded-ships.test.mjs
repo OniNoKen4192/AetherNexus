@@ -60,7 +60,7 @@ test("dock: voyage docked, moon merged and ship released are consecutive events"
     assert.equal(log(w.g).filter((e) => e.kind === "moon.merged").length, 1);
     assert.equal(log(w.g).filter((e) => e.kind === "ship.released" && e.voyage_id === d.voyageId).length, 1);
     assert.deepEqual([loadMoon(w.g, "T1").status, ship(w.g, voyage(w.g, d.voyageId).ship_id).voyage_count], ["merged", 1]);
-    assert.throws(() => dockCargo(w.g, { taskId: "T1" }), /already merged/);
+    assert.throws(() => dockCargo(w.g, { taskId: "T1" }), /already docked/);
     assert.deepEqual(stranded(w.g), []); stable(w.g);
   } finally { w.cleanup(); }
 });

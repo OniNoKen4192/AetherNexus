@@ -26,8 +26,10 @@ test("init → system create → planet assign → moon assign → launch → in
   assert.equal(JSON.parse(q.out).verdict.verdict, "APPROVE"); assert.ok(!/^\[\w+\]/m.test(q.err), "--quiet suppresses the stream");
   assert.ok(!/ExperimentalWarning/.test(q.err), "no node:sqlite ExperimentalWarning on stderr");
   assert.equal(JSON.parse(nexus(dir, "cargo", "dock", "T1", "--json").out).moonStatus, "merged");
-  const st = nexus(dir, "status"); assert.match(st.out, /T1/); assert.match(st.out, /merged/);
-  assert.match(nexus(dir, "fleet").out, /idle/);
+  const st = nexus(dir, "status"); assert.match(st.out, /T1/);
+  assert.match(st.out, /\bdocked\b/, "a moon whose cargo is docked reads 'docked'"); assert.doesNotMatch(st.out, /merged/, "the stored word 'merged' is not shown");
+  assert.match(st.out, /returned \(/, "a customs ship that is back reads 'returned', not 'docked'");
+  assert.match(nexus(dir, "fleet").out, /in port/);
   assert.match(nexus(dir, "events").out, /system\.created/);
   assert.match(nexus(dir, "db", "stats").out, /name|no stats recorded/);
   assert.match(nexus(dir, "db", "explain", "moons.byTask").out, /SEARCH|SCAN/);
@@ -55,7 +57,7 @@ test("planet assign --planet <name> puts the stream on that planet; moon park is
   const spec = writeSpec(dir, "T1"); git("add", "-A"); git("commit", "-qm", "spec");
   nexus(dir, "moon", "assign", JSON.parse(p.out).planetId, spec);
   const help = nexus(dir, "--help"); assert.match(help.out, /moon park <task-id> --reason <text>/); assert.match(help.out, /process died/);
-  const r = nexus(dir, "moon", "park", "T1", "--reason", "gone"); assert.equal(r.code, 2); assert.match(r.err, /only an implementing or reviewing moon/);
+  const r = nexus(dir, "moon", "park", "T1", "--reason", "gone"); assert.equal(r.code, 2); assert.match(r.err, /only a moon in flight or in customs/);
   cleanup();
 });
 

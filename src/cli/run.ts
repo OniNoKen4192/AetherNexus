@@ -29,7 +29,7 @@ import { resolveTarget } from "../validate/tokenize.js";
 import { followEvents } from "../server/follow.js";
 import { startServer } from "../server/http/server.js";
 import type { AgentEvent } from "../providers/adapter.js";
-import { eventsTable, fleetTable, statusTable, table, waterfallLines } from "./format.js";
+import { eventsTable, fleetTable, moonStatusWord, statusTable, table, waterfallLines } from "./format.js";
 
 const USAGE = `usage: nexus [--json] <command>
 
@@ -273,14 +273,14 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       const r = await interruptible((signal) => sendDelivery(g, { ...deliveryIn(taskId), signal }));
       if (r.interrupted && interruptedPark(g, taskId)) return interruptedExit();
       if (g.db.get("voyages.byId", { id: r.value.voyageId })?.["status"] === "recalled") return recalledExit(g, taskId, "cargo awaits pickup", r.value, out);
-      return out(r.value, () => `voyage ${r.value.voyageId}: moon ${r.value.moonStatus}`);
+      return out(r.value, () => `voyage ${r.value.voyageId}: moon ${moonStatusWord(r.value.moonStatus)}`);
     }
     case "customs send": {
       const taskId = need(rest[0], "<task-id>");
       const r = await interruptible((signal) => sendCustoms(g, { ...customsIn(taskId), signal }));
       if (r.interrupted && interruptedPark(g, taskId)) return interruptedExit();
-      if (g.db.get("voyages.byId", { id: r.value.voyageId })?.["status"] === "recalled") return recalledExit(g, taskId, "the moon is audited again", r.value, out);
-      return out(r.value, () => `voyage ${r.value.voyageId}: verdict ${r.value.verdict?.verdict ?? "none"}, moon ${r.value.moonStatus}`);
+      if (g.db.get("voyages.byId", { id: r.value.voyageId })?.["status"] === "recalled") return recalledExit(g, taskId, "the moon awaits customs again", r.value, out);
+      return out(r.value, () => `voyage ${r.value.voyageId}: verdict ${r.value.verdict?.verdict ?? "none"}, moon ${moonStatusWord(r.value.moonStatus)}`);
     }
     case "survey send": {
       if (o.refuel) throw new Refusal("a survey never refuels");
@@ -329,7 +329,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     }
     case "verdict record": {
       const r = recordVerdict(g, { taskId: need(rest[0], "<task-id>") });
-      return out(r, () => `recorded verdict ${r.verdict.verdict} from voyage ${r.voyageId}: moon ${r.moonStatus}`);
+      return out(r, () => `recorded verdict ${r.verdict.verdict} from voyage ${r.voyageId}: moon ${moonStatusWord(r.moonStatus)}`);
     }
     case "moon park": {
       const r = parkStaleMoon(g, { taskId: need(rest[0], "<task-id>"), reason: need(o.reason, "--reason") });
@@ -337,7 +337,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     }
     case "cargo dock": {
       const r = dockCargo(g, { taskId: need(rest[0], "<task-id>") });
-      return out(r, () => `moon ${r.moonStatus}${r.mergeSha ? ` at ${r.mergeSha.slice(0, 8)}` : ""} into ${r.planetBranch}`);
+      return out(r, () => `moon ${moonStatusWord(r.moonStatus)}${r.mergeSha ? ` at ${r.mergeSha.slice(0, 8)}` : ""} into ${r.planetBranch}`);
     }
     case "transfer send": {
       if (rest[0] === undefined) throw new Usage();
@@ -384,7 +384,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
         const decision = g.db.get<{ target_id: string }>("decisions.byId", { id });
         return out(r, () => `resolved; ${r.map!.outcome === "rejected" ? `the drawing is set aside: ${r.map!.findings[0] ?? "the main tree changed"}` : r.map!.outcome !== "drawn" && r.map!.outcome !== "tree_question" ? "that drawing brought nothing back" : mapLines(decision?.target_id ?? "", r.map!, false)[0]}`);
       }
-      return out(r, () => r.parked ? `resolved; moon parked (${r.moonStatus})` : `resolved; moon ${r.moonStatus}`);
+      return out(r, () => r.parked ? `resolved; moon parked (${moonStatusWord(r.moonStatus)})` : `resolved; moon ${moonStatusWord(r.moonStatus)}`);
     }
     case "config set": {
       if (rest[0] !== "trust" || rest[1] === undefined || rest.length !== 2) throw new Usage();

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useBridgeStatus, type Bridge } from "../store";
 import type { FeedEvent } from "../types";
 import { timeText } from "../gauge";
-import { asFuelWait, fuelWaitText, needsAttention, parkReasonHint, parkReasonText, refuelledText, statusText } from "../labels";
+import { asFuelWait, fuelWaitText, needsAttention, parkReasonHint, parkReasonText, refuelledText, roleText, statusText, voyageStatusText } from "../labels";
 import { asCargo, asVoyageShip, voyageSentence } from "../ships";
 import { asStop, stopMarker } from "../traffic";
 import { ActionBar } from "./ActionBar";
@@ -88,10 +88,9 @@ export function MoonDetail({ b }: { b: Bridge }) {
             const label = refuelledText(voyage);
             const sentence = voyageSentence({ ship: asVoyageShip(voyage["ship"]), cargo: asCargo(voyage["cargo"]) });
             const role = text(voyage["role"]);
-            const roleText = role === "implement" ? "delivery" : role === "review" ? "customs" : role;
             return <div className="voyage-ship" key={`${String(voyage["id"])}-${index}`}>
-              <span>{roleText}</span><span>round {number(voyage["round"])}</span>
-              <span>{statusText(text(voyage["status"]))}</span>
+              <span>{roleText(role)}</span><span>round {number(voyage["round"])}</span>
+              <span>{voyageStatusText(text(voyage["status"]), role)}</span>
               {sentence !== null && <span>{sentence}</span>}
               {label !== null && <span className="badge waiting-label">{label}</span>}
             </div>;

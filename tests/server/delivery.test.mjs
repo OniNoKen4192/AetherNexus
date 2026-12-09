@@ -46,7 +46,7 @@ test("a second delivery flies a newly commissioned ship while the first ship hol
   assert.deepEqual(w.g.db.all("ships.all").filter((s) => s.job === "delivery" && s.fleet === "fake").map((s) => s.id).sort(), [ship1, ship2].sort());
   const kinds = w.g.db.all("events.all").map((e) => e.kind).filter((k) => k === "ship.commissioned" || k === "voyage.launched");
   assert.deepEqual(kinds, ["ship.commissioned", "voyage.launched", "ship.commissioned", "voyage.launched"]);
-  await assert.rejects(sendDelivery(w.g, { taskId: "T1", provider: "fake" }), /is 'audited'/);
+  await assert.rejects(sendDelivery(w.g, { taskId: "T1", provider: "fake" }), /is awaiting customs/);
   w.cleanup();
 });
 
