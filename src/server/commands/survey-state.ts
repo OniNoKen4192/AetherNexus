@@ -44,7 +44,7 @@ export function surveyView(g: Galaxy, planetId: string): SurveyView {
     const ship = g.db.get<{ name: string }>("ships.byId", { id: newest.ship_id });
     const launch = g.db.all<Row>("events.byVoyage", { voyage_id: newest.id }).map(rowToEvent).find((event) => event.kind === "voyage.launched");
     const owner = Number(launch?.payload.owner_pid);
-    return { ...common, status: "in_flight", voyage_id: newest.id, ship: ship?.name ?? null, stale: owner !== process.pid && !pidAlive(owner), unrecorded };
+    return { ...common, status: "in_flight", voyage_id: newest.id, ship: ship?.name ?? null, stale: owner !== process.pid && !pidAlive(owner, launch?.ts), unrecorded };
   }
   if (newest?.status === "adrift") {
     const raw = record(newest.report)?.adrift;

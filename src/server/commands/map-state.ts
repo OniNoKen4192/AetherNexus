@@ -138,7 +138,7 @@ export function mapView(g: Galaxy, systemId: string): MapView {
     const launch = g.db.all<Row>("events.byVoyage", { voyage_id: newestVoyage.id }).map(rowToEvent).find((event) => event.kind === "voyage.launched");
     const owner = Number(launch?.payload["owner_pid"]);
     return { ...common, status: "drawing", voyage_id: newestVoyage.id, provider: newestVoyage.provider,
-      stale: owner !== process.pid && !pidAlive(owner), ended: null };
+      stale: owner !== process.pid && !pidAlive(owner, launch?.ts), ended: null };
   }
 
   type Fact = { id: number; kind: "drawn" | "rejected" | "failed" | "aside"; event?: ReturnType<typeof rowToEvent>; voyage?: Voyage };

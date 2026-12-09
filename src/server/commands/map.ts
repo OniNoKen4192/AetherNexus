@@ -416,7 +416,7 @@ function staleDrawing(g: Galaxy, systemId: string): VoyageRow {
   if (!voyage || (voyage.status !== "launched" && voyage.status !== "working")) throw new Refusal(`no map of ${nameOf(system)} is being drawn`);
   const launched = g.db.all("events.byVoyage", { voyage_id: voyage.id }).map(rowToEvent).find((e) => e.kind === "voyage.launched");
   const owner = Number(launched?.payload["owner_pid"]);
-  if (owner === process.pid || pidAlive(owner)) throw new Refusal(`the map of ${nameOf(system)} is being drawn in a live process (${voyage.id})`);
+  if (owner === process.pid || pidAlive(owner, launched?.ts)) throw new Refusal(`the map of ${nameOf(system)} is being drawn in a live process (${voyage.id})`);
   return voyage;
 }
 

@@ -1,13 +1,47 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Refusal } from "./errors.js";
 import type { Galaxy } from "./galaxy.js";
 
-/** True when a process with this pid exists. EPERM means it exists but belongs to someone else. */
-export function pidAlive(pid: number): boolean {
+/** A clock that is a little off, or a record written a moment before its process is counted as started. */
+const START_MARGIN_MS = 5_000;
+const startTimes = new Map<number, number | null>();
+
+/** When the process with this pid started (epoch ms), asked of the operating system once per pid; null when it cannot be told. */
+export function processStartedAt(pid: number): number | null {
+  const known = startTimes.get(pid);
+  if (known !== undefined) return known;
+  let started: number | null = null;
+  try {
+    const out = process.platform === "win32"
+      ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", timeout: 10_000, windowsHide: true })
+      : spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 10_000, env: { ...process.env, LC_ALL: "C" } });
+    const parsed = Date.parse((out.stdout ?? "").trim());
+    if (out.status === 0 && Number.isFinite(parsed)) started = parsed;
+  } catch { /* no answer: the caller falls back to "a process with this pid exists" */ }
+  startTimes.set(pid, started);
+  return started;
+}
+
+/**
+ * True when the process that wrote down this pid is still running. A pid alone is not an identity: after a reboot
+ * the system hands the same number to another program, and a dead server or a dead ship then reads as live. So with
+ * `since` (when the pid was recorded) the answer is no if the machine booted after that, and no if the process that
+ * holds the pid now started after that. Without `since`: a process with this pid exists (EPERM: it exists and
+ * belongs to someone else).
+ */
+export function pidAlive(pid: number, since?: string | number | null): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; }
-  catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+  try { process.kill(pid, 0); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code !== "EPERM") { startTimes.delete(pid); return false; } }
+  if (pid === process.pid) return true;
+  const recorded = typeof since === "number" ? since : typeof since === "string" ? Date.parse(since) : NaN;
+  if (!Number.isFinite(recorded)) return true;
+  if (recorded + START_MARGIN_MS < Date.now() - os.uptime() * 1000) return false;
+  const started = processStartedAt(pid);
+  return started === null || started <= recorded + START_MARGIN_MS;
 }
 
 const LOCK_EXCLUDE = ".nexus/server.json";
@@ -24,7 +58,7 @@ function excludeLockFile(repoRoot: string): void {
 
 export type ServerLock = { release(): void; setPort(port: number): void };
 
-/** One server per galaxy. A live pid in .nexus/server.json refuses; a dead pid's file is replaced. */
+/** One server per galaxy. A live pid in .nexus/server.json refuses; a dead pid's file is replaced, and so is one whose pid now belongs to a process started after the file was written. */
 export function acquireServerLock(g: Galaxy, info: { port: number }): ServerLock {
   const file = path.join(g.paths.nexusDir, "server.json");
   excludeLockFile(g.repoRoot);
@@ -45,9 +79,9 @@ export function acquireServerLock(g: Galaxy, info: { port: number }): ServerLock
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
-    let held: { pid?: unknown; port?: unknown } = {};
+    let held: { pid?: unknown; port?: unknown; started?: unknown } = {};
     try { held = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* unreadable or half-written: treat as stale */ }
-    if (typeof held.pid === "number" && pidAlive(held.pid)) {
+    if (typeof held.pid === "number" && pidAlive(held.pid, typeof held.started === "string" ? held.started : null)) {
       throw new Refusal(`a server for this galaxy is already running (pid ${held.pid}, port ${String(held.port)})`);
     }
     fs.rmSync(file, { force: true });

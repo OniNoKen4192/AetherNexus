@@ -91,7 +91,7 @@ function carry(g: Galaxy, planetId: string, to: TransferDirection): TransferResu
     if (open.direction !== to) throw new Refusal(`a ${open.direction === "hq" ? "transfer" : "supply run"} for planet ${planet.name} is still out (${open.id})`);
     const launched = g.db.all("events.byVoyage", { voyage_id: open.id }).map(rowToEvent).find((e) => e.kind === "voyage.launched");
     const owner = Number(launched?.payload["owner_pid"]);
-    if (owner !== process.pid && pidAlive(owner)) throw new Refusal(`a ${what} for planet ${planet.name} is under way in another process (${open.id})`);
+    if (owner !== process.pid && pidAlive(owner, launched?.ts)) throw new Refusal(`a ${what} for planet ${planet.name} is under way in another process (${open.id})`);
   } else {
     refuseIfStopped(g, { planetId });
     if (!planetActions(g, planetId).includes(action)) throw new Refusal(whyNot(g, planet, state, action));
