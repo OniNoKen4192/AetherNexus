@@ -247,9 +247,15 @@ export class Git {
   worktreeRemove(dir: string, o: { force?: boolean } = {}): void {
     if (!this.underWorktrees(dir)) throw new GitRefusal(["worktree", "remove", dir], "only worktrees under .nexus/worktrees may be removed");
     const registered = this.worktreeList().includes(this.canon(dir));
-    if (registered && fs.existsSync(dir)) this.run(["worktree", "remove", ...(o.force ? ["--force"] : []), dir]);
-    else if (registered) this.run(["worktree", "prune"]);
-    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true }); // Windows leaves the folder
+    if (registered && fs.existsSync(dir)) {
+      // On Windows, while some process holds the folder, git unregisters the worktree, cannot delete the folder and
+      // fails. The worktree is gone as far as git goes, which is what the caller asked for: only a worktree git still
+      // lists is an error.
+      try { this.run(["worktree", "remove", ...(o.force ? ["--force"] : []), dir]); }
+      catch (err) { if (this.worktreeList().includes(this.canon(dir))) throw err; }
+    } else if (registered) this.run(["worktree", "prune"]);
+    // Windows leaves the folder; one that is still held stays behind, empty or not, and is nobody's worktree.
+    if (fs.existsSync(dir)) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* still held */ } }
   }
 
   statusPaths(cwd: string): string[] {
