@@ -91,7 +91,7 @@ test("a gate_failed park can be replied to and relaunched with a fresh gate", as
 test("I2: moon park parks a voyage whose process is gone (stale:<reason>); refuses when nothing is in flight", async () => {
   const { parkStaleMoon } = await import("../../dist/server/commands/park.js");
   const w = await worldWithMoon("happy");
-  assert.throws(() => parkStaleMoon(w.g, { taskId: "T1", reason: "x" }), /only an implementing or reviewing moon/);
+  assert.throws(() => parkStaleMoon(w.g, { taskId: "T1", reason: "x" }), /only a moon in flight or in customs/);
   // A dispatch that never finishes on its own: the moon sits in 'implementing' as if its process had died.
   let started; const running = new Promise((res) => { started = res; });
   w.g.adapters.fake = { id: "fake", roles: ["implement", "review"], classify: () => "unknown", fuel: async () => ({ source: "unknown" }),
@@ -104,7 +104,7 @@ test("I2: moon park parks a voyage whose process is gone (stale:<reason>); refus
   const m = w.g.db.get("moons.byTask", { task_id: "T1" }); assert.equal(m.status, "adrift"); assert.equal(m.park_reason, "stale:laptop rebooted");
   const v = w.g.db.get("voyages.byId", { id: r.voyageId }); assert.equal(v.status, "adrift");
   assert.equal(w.g.db.get("ships.byId", { id: v.ship_id }).status, "adrift"); assert.equal(w.g.db.all("decisions.pending").length, 1);
-  assert.throws(() => parkStaleMoon(w.g, { taskId: "T1", reason: "again" }), /only an implementing or reviewing moon/);
+  assert.throws(() => parkStaleMoon(w.g, { taskId: "T1", reason: "again" }), /only a moon in flight or in customs/);
   // If the "dead" process was in fact alive, its late end must not fight the park.
   ac.abort(); const out = await launch; assert.equal(out.moonStatus, "adrift");
   assert.equal(w.g.db.get("moons.byTask", { task_id: "T1" }).park_reason, "stale:laptop rebooted");

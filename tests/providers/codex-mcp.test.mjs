@@ -84,6 +84,32 @@ test("classify: defaults, capacity, backend_failure, unknown", () => {
   assert.equal(a.classify(new Error("HTTP 429")), "rate_limited"); assert.equal(a.classify("insufficient_quota"), "capacity");
   assert.equal(a.classify(new Error("spawn codex ENOENT")), "backend_failure"); assert.equal(a.classify("???"), "unknown");
 });
+test("a session the codex server no longer knows: the round starts a fresh session with the whole prompt", async () => {
+  const repo = makeRepo(); const s = stub();
+  s.client.callTool = async (a) => {
+    s.calls.push(a);
+    if (a.name === "codex-reply") return { isError: true, content: [{ type: "text", text: "Session not found for thread_id: th-0" }] };
+    return { content: [{ type: "text", text: "STATUS: IMPLEMENTED" }], structuredContent: { threadId: "th-9", content: "STATUS: IMPLEMENTED" } };
+  };
+  try {
+    const ev = await run(createCodexAdapter("codex", cfg, { makeClient: async () => s.client }), { ...baseJob, round: 2, previousSessionId: "th-0" }, mkCtx(repo.dir));
+    assert.deepEqual(s.calls.map((c) => c.name), ["codex-reply", "codex"]);
+    const args = s.calls[1].arguments;
+    assert.equal(args.prompt, "NEXUS-SPEC: do it"); assert.equal(args.cwd, repo.dir); assert.equal(args.sandbox, "workspace-write"); assert.equal(args.model, "m-terra");
+    assert.equal("threadId" in args, false);
+    assert.ok(ev.some((e) => e.kind === "text" && /th-0.*fresh session/.test(e.data.text)), "the event stream says why a fresh session was started");
+    assert.equal(ev.filter((e) => e.kind === "error").length, 0);
+    const done = ev.at(-1); assert.equal(done.kind, "done"); assert.equal(done.data.report.status, "IMPLEMENTED"); assert.equal(done.data.session_id, "th-9");
+  } finally { repo.cleanup(); }
+});
+test("any other error from codex-reply is reported, with no second call", async () => {
+  const repo = makeRepo(); const s = stub({ result: { isError: true, content: [{ type: "text", text: "something else broke" }] } });
+  try {
+    const ev = await run(createCodexAdapter("codex", cfg, { makeClient: async () => s.client }), { ...baseJob, round: 2, previousSessionId: "th-0" }, mkCtx(repo.dir));
+    assert.deepEqual(s.calls.map((c) => c.name), ["codex-reply"]);
+    assert.equal(ev.at(-1).kind, "error"); assert.equal(ev.at(-1).data.message, "something else broke");
+  } finally { repo.cleanup(); }
+});
 test("round 2 with previousSessionId -> codex-reply with threadId", async () => {
   const repo = makeRepo(); const s = stub();
   try {

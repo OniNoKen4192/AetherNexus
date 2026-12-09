@@ -52,7 +52,7 @@ test("APPROVE left unrecorded: recording the verdict is offered and done without
     assert.equal(log(w.g).find((e) => e.id === issued[0].id + 1).kind, "voyage.cleared", "the verdict and what it does to the delivery are one step");
     assert.equal(voyage(w.g, deliveryId).status, "cleared");
     assert.deepEqual(availableActions(w.g, "T1", ctx), ["dock"]);
-    await assert.rejects(sendCustoms(w.g, { taskId: "T1" }), /only an 'audited' moon/);
+    await assert.rejects(sendCustoms(w.g, { taskId: "T1" }), /only to a moon awaiting customs/);
     assert.throws(() => recordVerdict(w.g, { taskId: "T1" }), /no customs verdict is waiting to be recorded/);
     assert.equal(log(w.g).filter((e) => e.kind === "verdict.issued").length, 1);
     stable(w.g);
@@ -133,7 +133,7 @@ test("the Bridge command `verdict.record` and `nexus verdict record` record the 
   try {
     const { voyageId } = await returnedWithoutVerdict(c, { verdict: "APPROVE", reasoning: "ok" });
     const cli = (...args) => execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(repoRoot, "dist", "cli", "main.js"), ...args], { cwd: c.dir, encoding: "utf8" });
-    assert.equal(cli("verdict", "record", "T1").trim(), `recorded verdict APPROVE from voyage ${voyageId}: moon reviewing`);
+    assert.equal(cli("verdict", "record", "T1").trim(), `recorded verdict APPROVE from voyage ${voyageId}: moon in customs`);
     assert.throws(() => cli("verdict", "record", "T1"), /no customs verdict is waiting to be recorded/);
   } finally { c.cleanup(); }
 });

@@ -35,12 +35,25 @@ const {
 
 test("statusText", () => {
   assert.deepEqual(["awaiting_pickup", "out_of_fuel", "adrift", ""].map(statusText), ["cargo awaiting pickup", "out of fuel", "adrift", ""]);
+  assert.equal(statusText("merged"), "docked", "a moon whose cargo is docked reads 'docked': 'merged' is the stored word and is not shown");
+  assert.equal(statusText("implementing"), "in flight", "a moon whose delivery ship is out reads 'in flight'");
+  assert.equal(statusText("audited"), "awaiting customs", "a moon whose delivery is back and clean reads what it waits for");
+  assert.deepEqual(["emitted", "gated", "reviewing", "dropped"].map(statusText), ["awaiting delivery", "cleared for launch", "in customs", "delivery cancelled"]);
+  const { voyageStatusText, shipStatusText, roleText } = labelsModule;
+  assert.deepEqual(["cleared", "superseded", "en_route", "turned_back", "holding"].map((status) => voyageStatusText(status, "implement")), ["cleared customs", "stood down", "en route", "turned back", "holding"]);
+  assert.deepEqual(["idle", "assigned", "retired"].map(shipStatusText), ["in port", "on a voyage", "retired"]);
+  assert.deepEqual(["implement", "review", "carry", "plan", "map"].map(roleText), ["delivery", "customs", "transfer", "survey", "map"]);
+  assert.deepEqual(["review", "plan", "map"].map((role) => voyageStatusText("docked", role)), ["returned", "returned", "returned"], "a ship that carried no cargo came back: it did not dock anything");
+  assert.deepEqual(["implement", "carry"].map((role) => voyageStatusText("docked", role)), ["docked", "docked"], "'docked' means cargo was taken in at its destination");
+  assert.deepEqual([voyageStatusText("out_of_fuel", "review"), voyageStatusText("working", "review")], ["out of fuel", "in flight"]);
 });
 
 test("Park reasons", () => {
   assert.equal(parkReasonText("carryover_violations"), "contraband in the cargo");
   assert.equal(parkReasonText("baseline_tampered"), "raided by pirates");
-  assert.equal(parkReasonText("rate_limited"), "rate_limited");
+  assert.equal(parkReasonText("rate_limited"), "out of fuel twice in a row");
+  assert.equal(parkReasonText("backend_failure"), "backend failure", "an identifier with no word of its own loses its underscores");
+  assert.equal(parkReasonText("gone home"), "gone home");
   assert.deepEqual(["carryover_violations", "baseline_tampered", "rate_limited", null, undefined, 7].map(needsAttention), [true, true, false, false, false, false]);
   assert.equal(parkReasonHint("carryover_violations"), "clear the files outside the task's paths from its worktree, then reply — or cancel the delivery");
   assert.equal(parkReasonHint("baseline_tampered"), "put the gate's state file back exactly as it was, then reply — or cancel the delivery");

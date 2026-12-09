@@ -1,7 +1,7 @@
 import type { Bridge } from "../store";
 import type { Failure, PlanetRow, Row, VoyageView } from "../types";
 import { timeText } from "../gauge";
-import { asFuelWait, fuelWaitText, needsAttention, parkReasonText, refuelledText, statusText } from "../labels";
+import { asFuelWait, fuelWaitText, needsAttention, parkReasonText, refuelledText, statusText, voyageStatusText } from "../labels";
 import { asPlanetState, asSurvey, groupByStage, hqText, surveyNeedsAttention, unstaged, voyagesOfMoon } from "../planets";
 import { asCargo, asVoyageShip, voyageSentence } from "../ships";
 import { asStop, stopMarker, trafficActionsOf } from "../traffic";
@@ -69,7 +69,7 @@ function TransferManifest({ voyage }: { voyage: VoyageView }) {
     <span>{ship}, carrying {cargo.map((item, index) => <span key={item.stream_id}>
       {index > 0 && ", "}<CargoName cargo={item} showProducer />
     </span>)}</span>
-    <span>{statusText(text(voyage["status"]))}</span>
+    <span>{voyageStatusText(text(voyage["status"]), "carry")}</span>
   </div>;
 }
 

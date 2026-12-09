@@ -22,8 +22,8 @@ test("fleetTable prints eight columns and accepts ship views or raw rows", async
     const view = fleet(w.g);
     const text = fleetTable(view);
     assert.equal(text, fleetTable(raw));
-    assert.equal(text.split("\n")[0], "name         fleet  faction  job       weight    formation  status  voyages");
-    assert.match(text, /Test Ship 1  fake   fake     delivery  standard  Ship       idle    0/);
+    assert.equal(text.split("\n")[0], "name         fleet  faction  job       weight    formation  status   voyages");
+    assert.match(text, /Test Ship 1  fake   fake     delivery  standard  Ship       in port  0/);
   } finally { w.cleanup(); }
 });
 

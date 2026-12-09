@@ -50,7 +50,7 @@ test("merge conflict parks the voyage and keeps the worktree", async () => {
 });
 test("dock refuses before APPROVE", async () => {
   const w = await worldWithMoon("happy"); await sendDelivery(w.g, { taskId: "T1", provider: "fake" });
-  assert.throws(() => dockCargo(w.g, { taskId: "T1" }), /is 'audited'/); w.cleanup();
+  assert.throws(() => dockCargo(w.g, { taskId: "T1" }), /is 'awaiting customs'/); w.cleanup();
 });
 
 test("dock resumes after a crash past voyage.docked (and past moon.merged)", async () => {
@@ -62,7 +62,7 @@ test("dock resumes after a crash past voyage.docked (and past moon.merged)", asy
   append(w.g.db, { kind: "voyage.docked", moon_id: w.moonId, voyage_id: v.id, payload: { merge_sha: m.sha, planet_branch: planet.branch } });
   const r = dockCargo(w.g, { taskId: "T1" });
   assert.equal(r.moonStatus, "merged"); assert.ok(w.g.db.all("ships.all").every((s) => s.status === "idle")); assert.equal(fs.existsSync(wt), false);
-  assert.throws(() => dockCargo(w.g, { taskId: "T1" }), /already merged/); w.cleanup();
+  assert.throws(() => dockCargo(w.g, { taskId: "T1" }), /already docked/); w.cleanup();
 });
 test("dock resumes when only the worktree removal is left (moon merged, ship released)", async () => {
   const w = await approved(); const wt = path.join(w.dir, ".nexus", "worktrees", "T1");

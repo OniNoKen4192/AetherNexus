@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { withGitLog, withoutGitLog, type GitLog } from "../../core/git.js";
+import { moonStatusWord } from "../../core/words.js";
 import { append, appendAll, type NexusEvent } from "../../db/events.js";
 import { parseReconciles } from "./reconcile.js";
 import { Refusal } from "../errors.js";
@@ -29,12 +30,12 @@ export function dockCargo(g: Galaxy, input: { taskId: string }): { mergeSha: str
   const resuming = voyage?.status === "docked";   // docked already: only the remaining steps are left
   const begun = voyage?.status === "en_route";   // departed: its merge may already be on the planet branch, so it is finished
   if (!finishing && !resuming && !begun) refuseIfStopped(g, { moonId: moon.id });
-  if (moon.status !== "reviewing" && !finishing) throw new Refusal(`moon ${taskId} is '${moon.status}' — only a 'reviewing' moon with an APPROVE verdict can dock`);
+  if (moon.status !== "reviewing" && !finishing) throw new Refusal(`moon ${taskId} is '${moonStatusWord(moon.status)}' — cargo docks only from a moon in customs with an APPROVE verdict`);
   const verdicts = g.db.all<VerdictRow>("verdicts.byAssignment", { assignment_id: moon.assignment_id });
   if (!finishing && verdicts[verdicts.length - 1]?.verdict !== "APPROVE") throw new Refusal(`moon ${taskId} has no APPROVE verdict to dock on`);
   if (!voyage || (voyage.status !== "cleared" && voyage.status !== "en_route" && !resuming)) throw new Refusal(`moon ${taskId} has no cleared delivery voyage to dock`);
   if (finishing && g.db.get<{ status: string }>("ships.byId", { id: voyage.ship_id })?.status !== "assigned" && !fs.existsSync(path.join(g.paths.worktrees, taskId))) {
-    throw new Refusal(`moon ${taskId} is already merged`);
+    throw new Refusal(`moon ${taskId} is already docked`);
   }
 
   const scope = moonScope(g, moon);

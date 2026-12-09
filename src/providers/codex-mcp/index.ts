@@ -22,6 +22,7 @@ const errEvent = (classification: ErrorClass, message: string, resets_at?: strin
 const DEFAULT_RATELIMIT = ["usage limit", "rate limit", "429"];
 const MODELS_CACHE_NOISE = /failed to load models cache/i;
 const CALL_TIMEOUT_MARGIN_MS = 60_000;
+const SESSION_NOT_FOUND = /session not found/i;
 
 export function textOf(result: { content: { type: string; text?: string }[]; structuredContent?: unknown }): string {
   const joined = (result.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
@@ -106,22 +107,38 @@ export function createCodexAdapter(id: string, cfg: ProviderConfig, deps: Deps =
       const flush = function* (): Generator<AgentEvent> { while (pending.length) yield text(`codex: ${pending.shift()}`); };
       let client: McpClientLike | undefined;
       try {
-        const tool = job.role !== "plan" && job.role !== "map" && job.previousSessionId ? "codex-reply" : "codex";
+        let tool = job.role !== "plan" && job.role !== "map" && job.previousSessionId ? "codex-reply" : "codex";
         yield text(`dispatching to codex mcp-server (tool ${tool}, sandbox ${sandboxFor(job)})`);
         client = await make(ctx.cwd, onStderr);
         const listed = await client.listTools();
-        const { kept, dropped } = buildWithDropped(job, ctx, listed.tools.find((t) => t.name === tool)?.inputSchema, cfg);
-        if (dropped.length) yield text(`codex tool '${tool}' does not advertise: ${dropped.join(", ")} (dropped)`);
         const aborted = new Promise<"abort">((res) => { if (ctx.signal.aborted) res("abort"); else ctx.signal.addEventListener("abort", () => res("abort"), { once: true }); });
-        // The MCP client gives a request 60 s by default; a flight takes minutes. The voyage's own deadline (ctx.timeoutMs, enforced by the abort signal) is the one that counts, so the call is given longer than that.
-        const call = client.callTool({ name: tool, arguments: kept }, undefined, { timeout: ctx.timeoutMs + CALL_TIMEOUT_MARGIN_MS }); call.catch(() => {}); // a late rejection after abort/close must not go unhandled
-        const result = await Promise.race([call, aborted]);
+        const c = client;
+        const fly = (name: string, args: Record<string, unknown>): Promise<ToolResult | "abort"> => {
+          // The MCP client gives a request 60 s by default; a flight takes minutes. The voyage's own deadline (ctx.timeoutMs, enforced by the abort signal) is the one that counts, so the call is given longer than that.
+          const call = c.callTool({ name, arguments: args }, undefined, { timeout: ctx.timeoutMs + CALL_TIMEOUT_MARGIN_MS }); call.catch(() => {}); // a late rejection after abort/close must not go unhandled
+          return Promise.race([call, aborted]);
+        };
+        const first = buildWithDropped(job, ctx, listed.tools.find((t) => t.name === tool)?.inputSchema, cfg);
+        if (first.dropped.length) yield text(`codex tool '${tool}' does not advertise: ${first.dropped.join(", ")} (dropped)`);
+        let result = await fly(tool, first.kept);
         yield* flush();
         if (result === "abort") return;
+        let resumed = tool === "codex-reply";
+        if (resumed && result.isError && SESSION_NOT_FOUND.test(textOf(result))) {
+          // Every flight starts its own codex mcp-server, and that process may not know an earlier flight's session. The prompt carries the whole spec and the delta, so the round flies in a fresh session instead of failing.
+          const { previousSessionId: lost, ...fresh } = job;
+          tool = "codex"; resumed = false;
+          yield text(`codex no longer knows session ${lost}: starting a fresh session (tool codex, sandbox ${sandboxFor(job)})`);
+          const again = buildWithDropped(fresh, ctx, listed.tools.find((t) => t.name === tool)?.inputSchema, cfg);
+          if (again.dropped.length) yield text(`codex tool '${tool}' does not advertise: ${again.dropped.join(", ")} (dropped)`);
+          result = await fly(tool, again.kept);
+          yield* flush();
+          if (result === "abort") return;
+        }
         const body = textOf(result);
         const sc = result.structuredContent as { threadId?: unknown } | undefined;
         const reported = typeof sc?.threadId === "string" ? sc.threadId : body.match(/threadId["':\s=]+([\w-]+)/)?.[1];
-        const threadId = reported ?? (job.role === "plan" || job.role === "map" ? undefined : job.previousSessionId);
+        const threadId = reported ?? (resumed ? job.previousSessionId : undefined);
         let readings: AgentEvent[] = [];
         if (threadId) { try { readings = readCodexFuel(sessionsRoot, threadId); } catch { /* best effort */ } }
         if (result.isError) {

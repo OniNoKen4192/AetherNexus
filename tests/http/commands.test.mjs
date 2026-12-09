@@ -126,7 +126,7 @@ test("delivery.send on an audited moon answers 409 with the refusal and leaves n
     await waitFor(() => x.w.g.db.get("moons.byTask", { task_id: "T1" }).status === "audited");
     const second = await x.api("/api/commands/delivery.send", { method: "POST", body: { taskId: "T1" } });
     assert.equal(second.status, 409);
-    assert.match(second.json.error, /is 'audited'/);
+    assert.match(second.json.error, /is awaiting customs/);
     assert.deepEqual(x.w.g.db.all("voyages.inFlight"), []);
   } finally { await x.close(); }
 });
