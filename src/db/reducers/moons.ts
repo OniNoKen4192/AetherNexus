@@ -48,6 +48,8 @@ export const moonReducers: Record<string, Reducer> = {
   "moon.amended": (db, ev) => { moonRow(db, ev.moon_id); },
   // A human reply is log-only; launch reads the event stream to decide whether a parked moon may relaunch.
   "human.message": () => {},
+  // Log-only, like a reply: the server gave a delivery its one second try after a backend failure.
+  "delivery.resent": () => {},
   // Log-only: records which paths a relaunch restored to the baseline; it changes no status.
   "moon.restored": () => {},
   "moon.cleared": (db, ev) => { moonRow(db, ev.moon_id); db.run("moons.clear", { id: ev.moon_id!, last_event_id: ev.id }); },

@@ -5,7 +5,7 @@ import { reloadConfig } from "../commands/config.js";
 import { approveMap, drawMap, failStaleMap, recallStaleMap } from "../commands/map.js";
 import { dockCargo } from "../commands/dock.js";
 import { sendDelivery } from "../commands/delivery.js";
-import { parkMoonOnly, parkStaleMoon, recallStaleMoon } from "../commands/park.js";
+import { parkMoonOnly, parkStaleMoon, recallStaleMoon, resendDelivery } from "../commands/park.js";
 import { recordVerdict, sendCustoms } from "../commands/customs.js";
 import { parkStaleSurvey, recallStaleSurvey, sendSurvey } from "../commands/survey.js";
 import { sendSupplies, sendTransfer } from "../commands/transfer.js";
@@ -132,6 +132,7 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     if (a.action === "park_stale") { parkStaleMoon(g, { taskId: a.taskId, reason: "the voyage's process is gone", details: "parked by the scheduler: the voyage's process is gone" }); return; }
     if (a.action === "recall_stale") { recallStaleMoon(g, { taskId: a.taskId }); return; }
     if (a.action === "record_verdict") { recordVerdict(g, { taskId: a.taskId }); return; }
+    if (a.action === "resend") { resendDelivery(g, { taskId: a.taskId }); return; }
     // No provider is passed: the command asks the limiter again and records a reroute or a refuel itself. The plan's
     // provider and model are a forecast; only its permission to refuel is handed on.
     const send: (input: { taskId: string; signal: AbortSignal; onLaunched: (voyageId: string) => void }) => Promise<unknown> =
@@ -298,7 +299,7 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
         } catch (parkError) {
           // Every attempt writes an event, and every event wakes the loop: leave this moon alone until its status changes.
           failed.set(key(action), { taskId: action.taskId, status: statusOf(action.taskId), gaveUp: true });
-          runner.report({ taskId: action.taskId, message: `the scheduler could not ${action.action === "park_stale" ? "park" : action.action === "recall_stale" ? "recall the ship" :action.action === "send" ? "send the delivery" : action.action === "record_verdict" ? "record the verdict" : action.action} and could not park the moon: ${messageOf(parkError)} (after: ${messageOf(error)})` });
+          runner.report({ taskId: action.taskId, message: `the scheduler could not ${action.action === "park_stale" ? "park" : action.action === "recall_stale" ? "recall the ship" :action.action === "send" ? "send the delivery" : action.action === "record_verdict" ? "record the verdict" : action.action === "resend" ? "send the delivery again" : action.action} and could not park the moon: ${messageOf(parkError)} (after: ${messageOf(error)})` });
         }
       }
     }

@@ -1,7 +1,7 @@
 import { moonStatusWord } from "../../core/words.js";
 import fs from "node:fs";
 import path from "node:path";
-import { append, appendAll } from "../../db/events.js";
+import { append, appendAll, rowToEvent } from "../../db/events.js";
 import { appendAmendment, hashSpec } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
@@ -20,7 +20,7 @@ const SUPERSEDABLE = new Set(["holding", "cleared", "en_route", "adrift", "quara
  * now: it is never released here.
  * A moon parked with no voyage (carry-over park) has nothing to do.
  */
-export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop"): void {
+export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop" | "resent"): void {
   const scope = moonScope(g, moon);
   for (const v of g.db.all<VoyageRow>("voyages.byAssignment", { assignment_id: moon.assignment_id })) {
     if (!SUPERSEDABLE.has(v.status)) continue;
@@ -34,7 +34,7 @@ export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | 
   }
 }
 
-function resolveDecisions(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop", note: string): void {
+function resolveDecisions(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop" | "resent", note: string): void {
   const scope = moonScope(g, moon);
   for (const d of g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: moon.task_id })) {
     append(g.db, { kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome, human_note: note } });
@@ -78,6 +78,38 @@ export function replyMoon(g: Galaxy, input: { taskId: string; note: string }): {
   append(g.db, { kind: "moon.amended", ...scope, payload: { appendix_sha: hashSpec(amended).appendixSha } });
   append(g.db, { kind: "human.message", ...scope, payload: { note: input.note, round } });
   return { round };
+}
+
+/**
+ * True when the server may send the delivery again by itself: the moon is adrift because its delivery ship's backend
+ * failed (the provider's process broke or its tools stalled: nothing about the task), and the server has not already
+ * sent one again since a person or customs last had a say. One free second try, then it is a person's call.
+ */
+export function mayResend(g: Galaxy, moon: MoonRow): boolean {
+  if (moon.status !== "adrift") return false;
+  let park: { reason: unknown; voyageId: string | null } | null = null;
+  let resent = false;
+  for (const e of g.db.all("events.byAssignment", { assignment_id: moon.assignment_id }).map(rowToEvent)) {
+    if (e.kind === "moon.adrift") park = { reason: e.payload["reason"], voyageId: e.voyage_id ?? null };
+    else if (e.kind === "delivery.resent") { resent = true; park = null; }
+    else if (e.kind === "human.message" || e.kind === "verdict.issued") { resent = false; park = null; }
+  }
+  if (park === null || resent || park.reason !== "backend_failure" || park.voyageId === null) return false;
+  return g.db.get<{ role: string }>("voyages.byId", { id: park.voyageId })?.role === "implement";
+}
+
+/**
+ * The server's own second try after a backend failure: the adrift voyage stands down, its ship is released, the
+ * decision is resolved `resent`, and the moon may be sent a delivery again. Unlike a reply it says nothing to the
+ * next ship and leaves the spec alone: nothing was wrong with the task.
+ */
+export function resendDelivery(g: Galaxy, input: { taskId: string }): void {
+  requireTreeAnswered(g, input.taskId);
+  const moon = loadMoon(g, input.taskId);
+  if (!mayResend(g, moon)) throw new Refusal(`moon ${moon.task_id} is '${moonStatusWord(moon.status)}' — the server sends a delivery again only once, after a backend failure`);
+  releaseMoonVoyages(g, moon, "resent");
+  resolveDecisions(g, moon, "resent", "");
+  append(g.db, { kind: "delivery.resent", ...moonScope(g, moon), payload: { after: "backend_failure" } });
 }
 
 export function cancelDelivery(g: Galaxy, input: { taskId: string }): { moonId: string } {

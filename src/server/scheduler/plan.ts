@@ -10,6 +10,7 @@ import { loadMoon } from "../dispatch.js";
 import type { Galaxy } from "../galaxy.js";
 import { chooseProvider, type Capacity } from "../limiter/limiter.js";
 import { pidAlive } from "../lock.js";
+import { mayResend } from "../commands/park.js";
 
 export type Rung = "manual" | "verdicts" | "roundabout" | "highways";
 
@@ -28,7 +29,7 @@ export function atLeast(rung: Rung, floor: Rung): boolean {
 }
 
 export type PlannedAction = {
-  action: "dock" | "park_stale" | "recall_stale" | "record_verdict" | "inspect" | "send" | "transfer" | "supply"
+  action: "dock" | "park_stale" | "recall_stale" | "record_verdict" | "inspect" | "send" | "resend" | "transfer" | "supply"
     | "survey" | "park_stale_survey" | "recall_stale_survey"
     | "draw_map" | "finish_map" | "fail_stale_map" | "recall_stale_map";
   taskId: string;
@@ -63,7 +64,7 @@ type Candidate = PlannedAction & { assignmentId: number; tier: string | null };
 
 const group = (candidate: Candidate): number => {
   if (candidate.action === "dock") return 0;
-  if (candidate.action === "park_stale" || candidate.action === "recall_stale") return 1;
+  if (candidate.action === "park_stale" || candidate.action === "recall_stale" || candidate.action === "resend") return 1;
   if (candidate.action === "record_verdict" || candidate.action === "inspect") return 2;
   return candidate.first ? 4 : 3;
 };
@@ -152,6 +153,8 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
         // Customs came back and its verdict was never recorded: finishing that record flies nothing and asks no limiter.
         else if (actions.includes("record_verdict") && moon.status === "reviewing") action = "record_verdict";
         else if (actions.includes("inspect") && moon.status === "audited") action = "inspect";
+        // A backend failure says nothing about the task: one second try before a person is asked.
+        else if (actions.includes("reply") && !actions.includes("send") && mayResend(g, moon)) action = "resend";
         else if (actions.includes("send")) {
           if (moon.status === "awaiting_pickup") action = "send";
           else {

@@ -64,12 +64,12 @@ export function runAuditOrPark(g: Galaxy, p: { taskId: string; worktree: string;
   }
 }
 
-/** True when the latest human.message for the assignment is newer than the latest park (moon.adrift or a REJECT verdict). */
+/** True when the latest human.message for the assignment (or the server's own second try, delivery.resent) is newer than the latest park (moon.adrift or a REJECT verdict). */
 export function repliedSincePark(g: Galaxy, assignmentId: number): boolean {
   let park = 0, reply = 0;
   for (const e of g.db.all("events.byAssignment", { assignment_id: assignmentId }).map(rowToEvent)) {
     if (e.kind === "moon.adrift" || (e.kind === "verdict.issued" && e.payload["verdict"] === "REJECT")) park = e.id;
-    else if (e.kind === "human.message") reply = e.id;
+    else if (e.kind === "human.message" || e.kind === "delivery.resent") reply = e.id;
   }
   return reply > park;
 }

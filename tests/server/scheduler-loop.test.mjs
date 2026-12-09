@@ -270,7 +270,8 @@ test("a hold is written again after the moon was visited in between", async () =
     setAutomationLevel(x.w.g, { level: "roundabout" });
     await until(() => held(x).length === 1);
     reading(x, 0.1, resets); // the pool is back: the delivery is sent, and its ship breaks down mid-run
-    await until(() => moon(x).status === "adrift");
+    // A backend failure gets one second try from the server; that ship breaks down too, and then it is a person's call.
+    await until(() => acted(x).filter((name) => name === "send").length === 2 && moon(x).status === "adrift");
     reading(x, 0.95, resets);
     replyMoon(x.w.g, { taskId: "T1", note: "try again" });
     await until(() => held(x).length === 2);
@@ -278,7 +279,7 @@ test("a hold is written again after the moon was visited in between", async () =
     const events = held(x);
     assert.equal(events.length, 2);
     assert.deepEqual(events[1].payload, events[0].payload, "the same hold, written again because a delivery flew in between");
-    assert.deepEqual(acted(x), ["send"]);
+    assert.deepEqual(acted(x), ["send", "resend", "send"]);
   } finally { await x.close(); }
 });
 
