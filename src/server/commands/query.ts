@@ -71,7 +71,7 @@ function ownerFromLaunch(voyage: Row, launched: EventRow | undefined, ctx: Owner
   if (voyage["status"] !== "launched" && voyage["status"] !== "working") return null;
   const ownerPid = launched?.payload["owner_pid"];
   if (ownerPid === ctx.ownPid) return ctx.tracks && !ctx.tracks(String(voyage["id"])) ? "stale" : "server";
-  return typeof ownerPid === "number" && pidAlive(ownerPid) ? "other" : "stale";
+  return typeof ownerPid === "number" && pidAlive(ownerPid, launched?.ts) ? "other" : "stale";
 }
 
 function voyageOwner(g: Galaxy, voyage: Row, ctx: OwnerCtx): Owner | null {

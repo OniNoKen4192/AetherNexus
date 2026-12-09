@@ -124,7 +124,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
           if (newest && (newest["status"] === "launched" || newest["status"] === "working")) {
             const launched = g.db.all("events.byVoyage", { voyage_id: newest["id"] }).map(rowToEvent).find((e) => e.kind === "voyage.launched");
             const owner = Number(launched?.payload["owner_pid"]);
-            actions = owner !== ctx.ownPid && pidAlive(owner) ? [] : newest["direction"] === "hq" ? ["transfer"] : newest["direction"] === "planet" ? ["supply"] : [];
+            actions = owner !== ctx.ownPid && pidAlive(owner, launched?.ts) ? [] : newest["direction"] === "hq" ? ["transfer"] : newest["direction"] === "planet" ? ["supply"] : [];
           } else actions = planetActions(g, planetId);
           for (const action of actions) if (action === "transfer" || action === "supply") planetPlanned.push({ action, taskId: "", first: false, planetId });
         }

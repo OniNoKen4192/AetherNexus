@@ -364,7 +364,7 @@ function staleSurvey(g: Galaxy, planetId: string): FlyingSurvey {
   if (!voyage || (voyage.status !== "launched" && voyage.status !== "working")) throw new Refusal(`planet ${planet.name} has no survey in flight`);
   const launched = g.db.all("events.byVoyage", { voyage_id: voyage.id }).map(rowToEvent).find((e) => e.kind === "voyage.launched");
   const owner = Number(launched?.payload["owner_pid"]);
-  if (owner === process.pid || pidAlive(owner)) throw new Refusal(`the survey of planet ${planet.name} is flying in a live process (${voyage.id})`);
+  if (owner === process.pid || pidAlive(owner, launched?.ts)) throw new Refusal(`the survey of planet ${planet.name} is flying in a live process (${voyage.id})`);
   return { planet, voyage };
 }
 
