@@ -107,3 +107,22 @@ test("decision answer --mine on a planet's question prints resolved and the char
     } finally { child.kill(); }
   } finally { w.cleanup(); }
 });
+
+test("planet amend --mission-file reads a long mission whole; --depends-on replaces the list and 'none' clears it; --provides is stored", () => {
+  const w = setup({ byHand: true }); try {
+    const show = () => JSON.parse(nexus(w, "system", "show", w.system.systemId, "--json").out).planets.find((p) => p.id === w.planet.planetId);
+    const mission = `Build "the ledger" with $HOME and \`ticks\`.\n\nSecond paragraph: today is passed as 'YYYY-MM-DD'.`;
+    const file = path.join(w.scriptsDir, "mission.md"); fs.writeFileSync(file, `﻿${mission.replaceAll("\n", "\r\n")}\r\n\r\n`);
+    assert.equal(nexus(w, "planet", "assign", w.system.systemId, "--stream", "b", "--territory", "src/b/**", "--by-hand", "--mission-file", file).code, 0);
+    const amended = nexus(w, "planet", "amend", w.planet.planetId, "--mission-file", file, "--depends-on", "b", "--provides", "src/a/index.js: run()");
+    assert.equal(amended.code, 0, amended.err); assert.match(amended.out, /tasks by hand, territory src\/a\/\*\*, depends on b\r?\n$/);
+    const row = JSON.parse(nexus(w, "planet", "amend", w.planet.planetId, "--by-hand", "--json").out);
+    assert.equal(row.mission, mission, "quotes, dollars and backticks arrive untouched; the BOM, CRLF and trailing blank lines do not"); assert.deepEqual(row.dependsOn, ["b"]); assert.equal(row.provides, "src/a/index.js: run()");
+    assert.ok(show(), "the planet is still shown");
+    const cleared = nexus(w, "planet", "amend", w.planet.planetId, "--depends-on", "none"); assert.equal(cleared.code, 0, cleared.err); assert.match(cleared.out, /depends on nothing\r?\n$/);
+    const both = nexus(w, "planet", "amend", w.planet.planetId, "--mission", "x", "--mission-file", file); assert.equal(both.code, 2); assert.match(both.err, /give at most one of --mission or --mission-file/);
+    const missing = nexus(w, "planet", "amend", w.planet.planetId, "--mission-file", path.join(w.scriptsDir, "no.md")); assert.equal(missing.code, 2); assert.match(missing.err, /cannot read the mission file/);
+    fs.writeFileSync(file, " \n"); const empty = nexus(w, "planet", "amend", w.planet.planetId, "--mission-file", file); assert.equal(empty.code, 2); assert.match(empty.err, /is empty/);
+    const unknown = nexus(w, "planet", "amend", w.planet.planetId, "--depends-on", "zzz"); assert.equal(unknown.code, 2); assert.match(unknown.err, /no planet of this system holds stream 'zzz'/);
+  } finally { w.cleanup(); }
+});
