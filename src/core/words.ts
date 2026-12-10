@@ -31,6 +31,7 @@ const ROLE_WORDS: Record<string, string> = {
   review: "customs",
   carry: "transfer",
   plan: "survey",
+  shakedown: "shakedown",
 };
 
 const REASON_WORDS: Record<string, string> = {
@@ -38,6 +39,9 @@ const REASON_WORDS: Record<string, string> = {
   baseline_tampered: "raided by pirates",
   rate_limited: "out of fuel twice in a row",
   approve_map: "map awaiting approval",
+  galaxy_conflict: "the galaxy conflicts with Fleet HQ",
+  shakedown_rejected: "shakedown rejected",
+  shakedown_failed: "shakedown failed",
 };
 
 const plain = (value: unknown): string => (value === null || value === undefined ? "-" : String(value).replaceAll("_", " "));
@@ -47,7 +51,7 @@ export const moonStatusWord = (status: unknown): string => word(MOON_WORDS, stat
 
 /** "docked" means one thing: cargo was taken in at its destination. A customs, survey or map voyage carries none, so when it is back it has "returned". */
 export const voyageStatusWord = (status: unknown, role: unknown): string =>
-  status === "docked" && (role === "review" || role === "plan" || role === "map") ? "returned" : word(VOYAGE_WORDS, status);
+  status === "docked" && (role === "review" || role === "plan" || role === "map" || role === "shakedown") ? "returned" : word(VOYAGE_WORDS, status);
 
 export const shipStatusWord = (status: unknown): string => word(SHIP_WORDS, status);
 export const roleWord = (role: unknown): string => word(ROLE_WORDS, role);
