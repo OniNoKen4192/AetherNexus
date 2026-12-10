@@ -20,7 +20,7 @@ test("a plain reply gives its status, overview and streams in order", () => {
   assert.equal(p.overview, "Cut in two.\n\nBecause b builds on a."); assert.equal(p.questions, "");
   assert.deepEqual(p.streams, [
     { id: "a", mission: "build a\nover two lines", territory: ["src/a/**", "docs/a.md"], dependsOn: [], provides: "src/a/index.js: parse()" },
-    { id: "b", mission: "do b", territory: ["src/b/**"], dependsOn: ["a"], provides: "nothing" },
+    { id: "b", mission: "do b", territory: ["src/b/**"], dependsOn: ["a"], provides: "what b exports" },
   ]);
 });
 
@@ -209,6 +209,19 @@ test("a stream removed that another depends on is a finding", () => {
   assert.deepEqual(check(edited), ["a: depends on 'core', which is not in this map"]);
 });
 
+test("rule 8: a stream another depends on must say what it provides", () => {
+  const real = "src/a/index.js: parse(text) returns a list of rows";
+  assert.deepEqual(check(mapReply({ streams: [mapStream("a", { provides: real }), mapStream("b", { deps: ["a"] })] })), [], "a real Provides passes, and nobody depends on b");
+  assert.deepEqual(check(mapReply({ streams: [mapStream("a", { provides: "nothing" }), mapStream("b", { provides: "nothing" })] })), [], "nothing is right for a stream nobody depends on");
+  assert.deepEqual(check(mapReply({ streams: [mapStream("a", { provides: "nothing" }), mapStream("b", { deps: ["a"] })] })),
+    ["a: provides nothing, but b depends on it: name the paths and functions they may rely on"]);
+  for (const said of ["Nothing.", "none", "N/A", "-"]) {
+    assert.deepEqual(check(mapReply({ streams: [mapStream("a", { provides: said }), mapStream("b", { deps: ["a"] }), mapStream("c", { deps: ["a"], provides: real })] })),
+      ["a: provides nothing, but b, c depend on it: name the paths and functions they may rely on"], said);
+  }
+  assert.deepEqual(check(mapReply({ streams: [mapStream("a", { provides: "nothing new: the existing src/a/index.js exports" }), mapStream("b", { deps: ["a"] })] })), [], "a sentence that starts with the word is not an empty promise");
+});
+
 test("all findings are collected, not just the first, in rule order after the text's own", () => {
   const text = mapReply({ streams: [
     mapStream("a", { territory: ["src/**"], deps: ["ghost"] }),
@@ -235,7 +248,7 @@ test("renderMap round-trips", () => {
     status: "DRAWN", overview: "First paragraph.\n\nSecond paragraph, with a - dash line:\n- not a territory",
     streams: [
       { id: "core", mission: "Build the core.\nKeep it small.\n\nA second paragraph.", territory: ["src/core/**", "docs/core.md"], dependsOn: [], provides: "src/core/index.js exports parse(text)\nand ParseError\n\n- a list item" },
-      { id: "cli.v2", mission: "one line", territory: ["src/cli/**"], dependsOn: ["core"], provides: "nothing" },
+      { id: "cli.v2", mission: "one line", territory: ["src/cli/**"], dependsOn: ["core"], provides: "src/cli/main.js: run(argv)" },
       { id: "web", mission: "the page", territory: ["web/**"], dependsOn: ["core", "cli.v2"], provides: "nothing" },
     ],
     questions: "I assumed the old parser goes.",
