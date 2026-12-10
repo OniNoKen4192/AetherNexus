@@ -9,6 +9,8 @@ import { sendDelivery } from "../commands/delivery.js";
 import { cancelDelivery, parkStaleMoon, replyMoon, retireShip } from "../commands/park.js";
 import { recordVerdict, sendCustoms } from "../commands/customs.js";
 import { createSystem } from "../commands/system.js";
+import { runShakedown, showShakedown } from "../commands/shakedown.js";
+import { landSystem } from "../commands/landing.js";
 import { sendSurvey } from "../commands/survey.js";
 import { approveMap, discardMap, drawMap, redrawMap, showMap } from "../commands/map.js";
 import { sendSupplies, sendTransfer } from "../commands/transfer.js";
@@ -46,6 +48,9 @@ const COMMANDS: Record<string, Definition> = {
   "map.approve": { fields: { systemId: s(), text: s(true) }, run: (g, _r, i) => approveMap(g, i as Parameters<typeof approveMap>[1]) },
   "map.discard": { fields: { systemId: s() }, run: (g, _r, i) => discardMap(g, i as Parameters<typeof discardMap>[1]) },
   "map.show": { fields: { systemId: s() }, run: (g, _r, i) => ({ text: showMap(g, i["systemId"] as string) }) },
+  "shakedown.run": { fields: { systemId: s(), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start(i["systemId"] as string, ({ signal, onLaunched }) => runShakedown(g, { ...(i as { systemId: string; provider?: string; override?: boolean }), signal, onStarted: (round) => onLaunched(`${i["systemId"] as string}/shakedown/${round}`) })) },
+  "shakedown.show": { fields: { systemId: s() }, run: (g, _r, i) => ({ text: showShakedown(g, i["systemId"] as string) }) },
+  "system.land": { fields: { systemId: s(), overrule: boolean(true), note: s(true) }, run: (g, _r, i) => landSystem(g, i as Parameters<typeof landSystem>[1]) },
   "verdict.record": { fields: { taskId: s() }, run: (g, _r, i) => recordVerdict(g, i as Parameters<typeof recordVerdict>[1]) },
   "cargo.dock": { fields: { taskId: s() }, run: (g, _r, i) => dockCargo(g, i as Parameters<typeof dockCargo>[1]) },
   "transfer.send": { fields: { planetId: s() }, run: (g, _r, i) => sendTransfer(g, i as Parameters<typeof sendTransfer>[1]) },
@@ -108,7 +113,7 @@ export async function runCommand(g: Galaxy, runner: VoyageRunner, name: string, 
   if (!Object.hasOwn(COMMANDS, name)) throw new UnknownCommand(`unknown command '${name}'`);
   const command = COMMANDS[name]!;
   const result = await command.run(g, runner, validate(body, command.fields));
-  if (name === "delivery.send" || name === "customs.send" || name === "survey.send" || name === "map.draw" || name === "map.redraw") {
+  if (name === "delivery.send" || name === "customs.send" || name === "survey.send" || name === "map.draw" || name === "map.redraw" || name === "shakedown.run") {
     const answer = result as { launched: boolean; voyageId?: string; result?: unknown };
     if (answer.launched) return { status: 202, body: { voyageId: answer.voyageId! } };
     return { status: 200, body: { result: answer.result } };
