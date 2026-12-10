@@ -247,6 +247,22 @@ test("by any other route a push and a write to the main tree are still refused",
 });
 
 // What a fresh reviewer broke the first version with.
+test("removeLandingFiles: a survey's own files under .nexus/specs and .nexus/plans may go; the rest of .nexus may not", () => {
+  const w = world();
+  for (const rel of [".nexus/specs/a.01.md", ".nexus/plans/S1-a.md", ".nexus/specs/deep/b.01.md", ".nexus/state/suite.json", ".nexus/config.json", ".nexus/specs/.git/x", ".nexus/specs/.nexus/x", ".nexus/plans.md"]) w.write(rel, "x\n");
+  for (const bad of [".nexus/state/suite.json", ".nexus/config.json", ".nexus/specs/.git/x", ".nexus/specs/.nexus/x", ".nexus/plans.md", ".NEXUS/specs/a.01.md", ".nexus/SPECS/a.01.md", ".nexus/specs/../config.json"]) {
+    assert.throws(() => w.g.checkLandingFiles([bad]), GitRefusal, JSON.stringify(bad));
+    assert.throws(() => w.g.removeLandingFiles([".nexus/specs/a.01.md", bad]), GitRefusal, JSON.stringify(bad));
+  }
+  assert.ok(exists(w.dir, ".nexus/specs/a.01.md"), "a refused call removes nothing");
+  w.g.checkLandingFiles([".nexus/specs/a.01.md", ".nexus/plans/S1-a.md", ".nexus/specs/deep/b.01.md"]);
+  assert.ok(exists(w.dir, ".nexus/specs/a.01.md"), "asking removes nothing");
+  w.g.removeLandingFiles([".nexus/specs/a.01.md", ".nexus/plans/S1-a.md", ".nexus/specs/deep/b.01.md"]);
+  for (const gone of [".nexus/specs/a.01.md", ".nexus/plans/S1-a.md", ".nexus/specs/deep/b.01.md"]) assert.ok(!exists(w.dir, gone), gone);
+  for (const kept of [".nexus/state/suite.json", ".nexus/config.json", ".nexus/specs/.git/x", ".nexus/plans.md"]) assert.ok(exists(w.dir, kept), kept);
+  w.cleanup();
+});
+
 test("removeLandingFiles: a tracked file under another spelling, .git, .nexus, a short name and a nested repository are all refused", () => {
   const w = world();
   w.write("spare.txt", "spare\n");

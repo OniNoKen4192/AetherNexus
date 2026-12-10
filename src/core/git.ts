@@ -434,18 +434,27 @@ export class Git {
    * Delete exactly these files of the main tree, so that a landing which brings the same content back tracked is not
    * refused by git. Each path must be, letter for letter, one git itself lists as an untracked, not ignored file of
    * this repository: so never a tracked file under another spelling, never anything in `.git`, never a file that
-   * belongs to a repository or worktree nested inside. A path that is not on that list, or that leads through a link,
-   * refuses the whole call before anything is removed; so does any failure to ask git.
+   * belongs to a repository or worktree nested inside. Nothing in `.nexus` either, except under `.nexus/specs` and
+   * `.nexus/plans`: that is where a survey writes its spec and overview files by default, and those are the copies a
+   * landing brings back tracked. A path that is not on that list, or that leads through a link, refuses the whole call
+   * before anything is removed; so does any failure to ask git.
    */
   removeLandingFiles(paths: string[]): void {
-    if (paths.length === 0) return;
+    for (const abs of this.landingFileTargets(paths)) fs.rmSync(abs);
+  }
+  /** Everything `removeLandingFiles` would refuse for these paths, asked without removing anything. */
+  checkLandingFiles(paths: string[]): void { this.landingFileTargets(paths); }
+  private landingFileTargets(paths: string[]): string[] {
+    if (paths.length === 0) return [];
     const refusal = (file: string, why: string): GitRefusal => new GitRefusal(["rm", file], why);
     const listed = new Set(this.untrackedExact());
     const root = this.canon(this.repoRoot);
-    const targets = paths.map((file) => {
+    return paths.map((file) => {
       if (!listed.has(file)) throw refusal(file, "not an untracked file of this repository, as git lists it");
       const parts = file.split("/");
-      if (parts.some((part) => part === "" || part === "." || part === ".." || /^\.(git|nexus)$/i.test(part))) throw refusal(file, "not a path that may be removed");
+      // The survey's own two folders, spelled exactly; every other `.nexus` and every `.git`, anywhere in the path, refuses.
+      const surveyed = parts.length >= 3 && parts[0] === ".nexus" && (parts[1] === "specs" || parts[1] === "plans");
+      if (parts.some((part) => part === "" || part === "." || part === "..") || (surveyed ? parts.slice(2) : parts).some((part) => /^\.(git|nexus)$/i.test(part))) throw refusal(file, "not a path that may be removed");
       const abs = path.join(this.repoRoot, ...parts);
       // No link on the way: the folder git named must be the folder the disk reaches.
       const dir = parts.slice(0, -1).join("/");
@@ -454,7 +463,6 @@ export class Git {
       if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isFile()) throw refusal(file, "not a file in the main tree");
       return abs;
     });
-    for (const abs of targets) fs.rmSync(abs);
   }
   /**
    * Move `branch` forward to `sha`, and never any other way: `sha` must contain the branch. When the branch is checked

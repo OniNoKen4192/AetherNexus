@@ -237,6 +237,8 @@ export async function landSystem(g: Galaxy, input: { systemId: string; overrule?
   const branch = landing.branch;
   const check = asRefusal(`system ${nameOf(system)} cannot be landed`, () => g.git.landingCheck(branch, first.hqSha));
   const same = check.inMainTree ? asRefusal(`system ${nameOf(system)} cannot be landed`, () => g.git.landingBlockers(first.hqSha).same) : [];
+  // The copies that will be removed are asked about now as well: a landing is never on record ahead of a move that cannot follow.
+  asRefusal(`system ${nameOf(system)} cannot be landed: the landing brings ${same.length === 1 ? "a file" : "files"} your folder already holds untracked, and the server may not remove ${same.length === 1 ? "it" : "them"} (remove ${same.slice(0, 10).join(", ")} yourself)`, () => g.git.checkLandingFiles(same));
 
   // The owner's decision, on record first. Read again under the write lock: a shakedown, a transfer or a second landing
   // that came in between is seen here.
