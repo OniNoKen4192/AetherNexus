@@ -6,10 +6,11 @@ import { chart } from "./survey.mjs";
 /**
  * One stream block's text.
  *   territory  globs (default: src/<id>/**)
+ *   provides   what the stream promises (default: `what <id> exports`; say "nothing" to test an empty promise)
  *   deps       stream ids for "Depends on" (none → `none`)
  *   drop       fields to leave out: "mission", "territory", "dependsOn", "provides"
  */
-export function mapStream(id, { mission = `do ${id}`, territory = [`src/${id}/**`], deps = [], provides = "nothing", drop = [] } = {}) {
+export function mapStream(id, { mission = `do ${id}`, territory = [`src/${id}/**`], deps = [], provides = `what ${id} exports`, drop = [] } = {}) {
   const has = (name) => !drop.includes(name);
   return [
     `=== STREAM ${id} ===`,

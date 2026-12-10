@@ -114,7 +114,7 @@ test("approving assigns one planet per stream, in dependency order, with what ea
   const rows = Object.fromEntries(planets(w).map((p) => [p.stream_id, p]));
   assert.deepEqual([rows.a.mission, rows.a.provides, JSON.parse(rows.a.territory), JSON.parse(rows.a.depends_on), rows.a.tasks_from], ["lay the ground", "src/a/index.js exports parse(text)", ["src/a/**"], [], "survey"]);
   assert.deepEqual([rows.b.provides, JSON.parse(rows.b.depends_on), rows.b.tasks_from], ["src/b/api.js exports run()", ["a"], "survey"]);
-  assert.deepEqual([rows.c.provides, JSON.parse(rows.c.depends_on), rows.c.tasks_from], ["nothing", ["b"], "survey"]);
+  assert.deepEqual([rows.c.provides, JSON.parse(rows.c.depends_on), rows.c.tasks_from], ["what c exports", ["b"], "survey"]);
   for (const p of planets(w)) assert.ok(fs.existsSync(path.join(w.dir, p.worktree)), p.worktree);
   assert.deepEqual(pending(w), []);
   assert.equal(w.g.db.get("decisions.byId", { id: drawn.decisionId }).outcome, "approved");

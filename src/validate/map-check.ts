@@ -41,6 +41,8 @@ export type MapCheckInput = {
 const STATUS_LINE = /^MAP:[ \t]*(DRAWN|QUESTIONS)[ \t]*$/;
 const STREAM_HEADER = /^===[ \t]*STREAM[ \t]+(\S+)[ \t]*===$/;
 const FENCE = /^```/;
+/** A `Provides` that promises nothing: right for a stream nobody depends on, a finding for one somebody does. */
+const SAYS_NOTHING = /^(?:nothing|none|n\/a|-)[.!]?$/i;
 /** The makings of a marker anywhere in a line: `===` right before STREAM, END STREAM, OVERVIEW or QUESTIONS. */
 const NEAR_MARKER = /===[ \t]*(?:END[ \t]+STREAM|STREAM|OVERVIEW|QUESTIONS)\b/;
 const FIELD_HEAD = /^(Mission|Territory|Depends on|Provides):[ \t]*(.*)$/i;
@@ -201,6 +203,13 @@ export function mapCheck(parsed: ParsedMap, input: MapCheckInput): string[] {
   }
   const cycle = findCycle(deps);
   if (cycle) findings.push(`dependency cycle: ${cycle.join(" → ")}`);
+
+  // 8. a stream others build on says what they may rely on: its survey and theirs agree on the seam only through this text
+  for (const stream of drawn) {
+    if (!SAYS_NOTHING.test(stream.provides)) continue;
+    const users = drawn.filter((other) => other.id !== stream.id && other.dependsOn.includes(stream.id)).map((other) => other.id);
+    if (users.length > 0) findings.push(`${stream.id}: provides nothing, but ${users.join(", ")} ${users.length === 1 ? "depends" : "depend"} on it: name the paths and functions they may rely on`);
+  }
 
   return findings;
 }
