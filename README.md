@@ -95,7 +95,7 @@ Known limitations of v0.5:
 - No fuel gauge, limiter or rung selector yet; those are planned for v1.
 
 **Stretch, not required for v0:** the real adapters (`claude-sdk`,
-`codex-mcp`) are implemented and exercised only by the opt-in live tests:
+`codex-exec`) are implemented and exercised only by the opt-in live tests:
 `NEXUS_LIVE=1 npm test -- "tests/live/*.test.mjs"` (spends your pool).
 
 **Not yet ported:** `commands/`, `agents/`, `skills/` and `templates/` are

@@ -14,7 +14,7 @@ const OBJECTIVE = [
 test("live: codex implements, fake reviews", { skip: !process.env.NEXUS_LIVE }, async () => {
   const w = await worldWithMoon(
     "happy",
-    (c) => { c.providers = { ...c.providers, codex: { adapter: "codex-mcp", models: {} } }; c.roles = { implement: ["codex"], review: ["fake"] }; },
+    (c) => { c.providers = { ...c.providers, codex: { adapter: "codex-exec", models: {} } }; c.roles = { implement: ["codex"], review: ["fake"] }; },
     (spec) => spec.replace("Add X to thing.", OBJECTIVE).replace(/node run-tests\.mjs/g, "node --test src/lib/thing.test.js"),
   );
   try {

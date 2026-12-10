@@ -7,7 +7,8 @@ import path from "node:path";
 // list must die loudly, never be silently ignored.
 
 export type ProviderConfig = {
-  adapter: "fake" | "claude-sdk" | "codex-mcp";
+  /** `codex-mcp` is the older name of `codex-exec` and flies the same adapter: a config from before 2026-12-09 still opens. */
+  adapter: "fake" | "claude-sdk" | "codex-exec" | "codex-mcp";
   faction?: string;
   weights?: Record<string, string>;
   auth?: "login" | "api_key";
@@ -73,7 +74,7 @@ const OPTIONAL_BLOCKS = new Set(["review_suite", "automation", "roles", "plannin
 // Accepted and validated as plain objects only; contents ignored in v0.
 const FREEFORM_BLOCKS = new Set(["intake", "idle", "gravity"]);
 
-const ADAPTERS = ["fake", "claude-sdk", "codex-mcp"];
+const ADAPTERS = ["fake", "claude-sdk", "codex-exec", "codex-mcp"];
 const POOL_KINDS = ["window", "daily", "per-token", "free"];
 const LEVELS = ["manual", "verdicts", "roundabout", "highways", "autopilot"];
 const PROVIDER_KEYS = ["adapter", "auth", "api_key_env", "models", "tiers", "ratelimit_signal", "pool", "command", "endpoint", "max_budget_usd", "max_turns", "faction", "weights"];
@@ -298,7 +299,7 @@ export const DEFAULT_CONFIG: NexusConfig = {
   providers: {
     fake: { adapter: "fake" },
     codex: {
-      adapter: "codex-mcp",
+      adapter: "codex-exec",
       faction: "openai",
       weights: { sol: "heavy", terra: "standard", luna: "light" },
       tiers: ["sol", "terra", "luna"],
