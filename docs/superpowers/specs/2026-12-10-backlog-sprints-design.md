@@ -119,3 +119,7 @@ Calls made by the designer, for the owner to check; none is the owner's word yet
 6. **After a sprint ends** the scheduler proposes the next one only once the review's backlog proposal has been answered. A discarded sprint proposal stands until the owner asks for another, as a discarded map does.
 7. **Fuel in the review** is tokens per provider, summed from the feed's `usage` events of the sprint's voyages (a new read; no projection). Window readings are not "used" and are left out.
 8. **Hand-made systems** do not count against `max_concurrent_systems`.
+
+## 12. Built in two parts (2026-12-10)
+
+Part 1 (`docs/superpowers/plans/2026-12-10-frontier-expeditions.md`): the records, the commands, expeditions sent by naming prospects, opening from landed code, the scheduler's part, `via`, the `land` request. Part 2, its own plan after part 1 lands: every orchestrator flight (frontier and expedition proposals, the brief, the split, the debrief) and the scheduler proposing the next expedition. One departure in part 1: a `land` request is never resolved `stale` (§11.3), because staleness is read from git and no event marks it; the read shows it as stale instead.
