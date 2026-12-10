@@ -41,7 +41,7 @@ test("004 keeps every row of a schema-3 database and fills a planet's cargo from
   const file = oldSchemaFile(3, (raw) => copyRowsDown(w.g.db.raw, raw, 3));
   const old = new DatabaseSync(file); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); old.close();
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "8");   // 005 to 008 run after it and change none of these rows
+  assert.equal(schemaVersion(db.raw), "9");   // 005 to 009 run after it and change none of these rows
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1), "the migration and the reducers agree byte for byte");
   rebuild(db);
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1), "and a rebuild of the migrated database changes nothing");
@@ -62,9 +62,10 @@ test("004 changes only what it says", () => {
     [...old.prepare("PRAGMA table_info(planets)").all().map((c) => c.name), "cargo_event_id", "cargo_sha", "delivered_event_id", "delivered_sha", "supplied_event_id", "supplied_hq_sha", "tasks_from", "surveyed_event_id", "provides"]);   // 006's two, then 007's
   assert.deepEqual(db.raw.prepare("PRAGMA table_info(moons)").all().map((c) => c.name),
     [...old.prepare("PRAGMA table_info(moons)").all().map((c) => c.name), "reconciles"]);
-  for (const t of ["events", "ships", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  for (const t of ["events", "ships", "verdicts", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  assert.equal(tableSql(db.raw, "decisions").replace(/\s+/g, " "), `${tableSql(old, "decisions").replace(/\s+/g, " ").slice(0, -1)}, via TEXT)`, "decisions gained 009's via and nothing else");
   // systems: 007 adds who draws the system's map and which map was approved
-  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER, shakedown_event_id INTEGER, landing_event_id INTEGER)`);
+  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER, shakedown_event_id INTEGER, landing_event_id INTEGER, prospect_id TEXT)`);
   // automatic indexes are renumbered when a table is rebuilt; 005 adds a table with an index of its own
   const named = (raw) => indexes(raw).filter((i) => i.sql !== null && i.tbl_name !== "ground_stops");
   assert.deepEqual(named(db.raw), named(old));

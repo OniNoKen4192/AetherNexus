@@ -1,7 +1,7 @@
 import type { NexusDb } from "./open.js";
 import { applyEvent, rowToEvent } from "./events.js";
 // delete order respects foreign keys
-export const PROJECTION_TABLES = ["ground_stops", "verdicts", "decisions", "voyages", "moons", "planets", "ships", "systems"] as const;
+export const PROJECTION_TABLES = ["ground_stops", "verdicts", "decisions", "voyages", "moons", "planets", "ships", "expedition_prospects", "expeditions", "prospects", "sectors", "systems"] as const;
 export function rebuild(db: NexusDb): { events: number } {
   return db.transaction(() => {
     for (const t of PROJECTION_TABLES) db.raw.exec(`DELETE FROM ${t}`);

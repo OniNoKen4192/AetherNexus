@@ -31,7 +31,7 @@ test("003 keeps every ship, voyage and verdict of a schema-2 database", async ()
   const file = oldSchemaFile(2, (raw) => copyRowsDown(w.g.db.raw, raw));
   const old = new DatabaseSync(file); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); old.close();
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "8");   // 004 to 008 run after it and change none of these rows
+  assert.equal(schemaVersion(db.raw), "9");   // 004 to 009 run after it and change none of these rows
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1));
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
   assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
@@ -74,9 +74,10 @@ test("003 changes only ships and adds one column to voyages", () => {
   assert.deepEqual(db.raw.prepare("PRAGMA table_info(ships)").all().map((c) => c.name), ["id", "name", "job", "fleet", "faction", "weight", "formation", "status", "voyage_count", "last_event_id"]);
   // voyages, planets and moons are changed again by 004 (tests/db/migration-004.test.mjs); 003's part of voyages is the cargo column
   assert.match(tableSql(db.raw, "voyages"), /cargo TEXT CHECK \(cargo IS NULL OR json_valid\(cargo\)\)/);
-  for (const t of ["events", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  for (const t of ["events", "verdicts", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  assert.equal(tableSql(db.raw, "decisions").replace(/\s+/g, " "), `${tableSql(old, "decisions").replace(/\s+/g, " ").slice(0, -1)}, via TEXT)`, "decisions gained 009's via and nothing else");
   // systems: 007 adds who draws the system's map and which map was approved
-  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER, shakedown_event_id INTEGER, landing_event_id INTEGER)`);
+  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER, shakedown_event_id INTEGER, landing_event_id INTEGER, prospect_id TEXT)`);
   const named = (raw) => indexes(raw).filter((i) => i.sql !== null && i.tbl_name !== "ground_stops");   // automatic indexes are renumbered when a table is rebuilt; 005 adds a table with an index of its own
   assert.deepEqual(named(db.raw), named(old));
   assert.deepEqual(indexes(db.raw).filter((i) => i.tbl_name === "ships").length, indexes(old).filter((i) => i.tbl_name === "ships").length, "ships keeps its primary key and unique name");
@@ -122,7 +123,7 @@ test("a failure in the middle of 003 leaves the database at schema 2 with every 
 test("a fresh database arrives at the newest schema and an already-migrated one is left alone", () => {
   const f = tmpDb(); const a = openDb(f); const sql = tableSql(a.raw, "ships"); a.close();
   const b = openDb(f);
-  assert.equal(schemaVersion(b.raw), "8");
+  assert.equal(schemaVersion(b.raw), "9");
   assert.equal(tableSql(b.raw, "ships"), sql);
   assert.match(migrationSql(3), /legacy-delivery/);
   b.close();

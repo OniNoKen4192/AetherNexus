@@ -8,7 +8,7 @@ import { dumpProjections, rebuild } from "../../dist/db/rebuild.js";
 import { TransitionRefused, nextVoyageStatus } from "../../dist/core/transitions.js";
 import { sendDelivery } from "../../dist/server/commands/delivery.js"; import { sendCustoms } from "../../dist/server/commands/customs.js"; import { dockCargo } from "../../dist/server/commands/dock.js";
 import { idleShip, seedSystem, worldWithMoon } from "../fixtures/world.mjs";
-import { copyRowsDown, holdingTables, indexes, oldSchemaFile, rawDump, schemaVersion, tableSql } from "../fixtures/old-schema.mjs";
+import { copyRowsDown, holdingTables, indexes, oldSchemaFile, rawDump, schemaVersion, tableSql, before009, indexesBefore009 } from "../fixtures/old-schema.mjs";
 
 const pin = (c) => { c.roles = { implement: ["fake"], review: ["fake"] }; };
 const land = async (w, taskId) => { await sendDelivery(w.g, { taskId }); await sendCustoms(w.g, { taskId }); return dockCargo(w.g, { taskId }); };
@@ -36,12 +36,12 @@ test("008 keeps every voyage and verdict row and the log; an old system has no s
   const old = new DatabaseSync(file); const before = rawDump(old); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); const indexesBefore = indexes(old); old.close();
   assert.ok(before.voyages.length >= 2, "there are voyages to carry over"); assert.ok(before.verdicts.length >= 1, "and a verdict that points at one");
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "8");
-  const after = rawDump(db.raw);
+  assert.equal(schemaVersion(db.raw), "9");
+  const after = before009(rawDump(db.raw));   // 009 adds only empty tables and two NULL columns
   for (const s of after.systems) { assert.equal(s.shakedown_event_id, null); assert.equal(s.landing_event_id, null); delete s.shakedown_event_id; delete s.landing_event_id; }
   assert.equal(JSON.stringify(after, null, 1), JSON.stringify(before, null, 1), "every row as it was");
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
-  assert.deepEqual(indexes(db.raw), indexesBefore);
+  assert.deepEqual(indexesBefore009(db.raw), indexesBefore);
   assert.deepEqual(db.raw.prepare("PRAGMA index_list(voyages)").all().map((i) => i.origin), ["pk"], "voyages has its primary key's index and no other");
   assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
   assert.deepEqual(holdingTables(db.raw), []);
@@ -51,14 +51,15 @@ test("008 keeps every voyage and verdict row and the log; an old system has no s
 
 test("008 changes voyages' role list and adds two system columns, and nothing else", () => {
   const old = new DatabaseSync(oldSchemaFile(7)); const db = openDb(oldSchemaFile(7));
-  for (const t of ["events", "planets", "moons", "ships", "verdicts", "decisions", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
-  assert.deepEqual(indexes(db.raw), indexes(old));
+  for (const t of ["events", "planets", "moons", "ships", "verdicts", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  assert.equal(tableSql(db.raw, "decisions").replace(/\s+/g, " "), `${tableSql(old, "decisions").replace(/\s+/g, " ").slice(0, -1)}, via TEXT)`, "decisions gained 009's via and nothing else");
+  assert.deepEqual(indexesBefore009(db.raw), indexes(old));
   const cols = (raw, t) => raw.prepare(`PRAGMA table_info(${t})`).all();
   assert.deepEqual(cols(db.raw, "voyages"), cols(old, "voyages"), "every voyage column as it was");
-  assert.deepEqual(cols(db.raw, "systems").map((c) => c.name), [...cols(old, "systems").map((c) => c.name), "shakedown_event_id", "landing_event_id"]);
+  assert.deepEqual(cols(db.raw, "systems").map((c) => c.name), [...cols(old, "systems").map((c) => c.name), "shakedown_event_id", "landing_event_id", "prospect_id"]);
   const norm = (sql) => sql.replace(/\s+/g, " ");
   assert.equal(norm(tableSql(db.raw, "voyages")), norm(tableSql(old, "voyages")).replace("('implement','review','carry','plan','map')", "('implement','review','carry','plan','map','shakedown')"));
-  assert.equal(norm(tableSql(db.raw, "systems")), `${norm(tableSql(old, "systems")).slice(0, -1)}, shakedown_event_id INTEGER, landing_event_id INTEGER)`);
+  assert.equal(norm(tableSql(db.raw, "systems")), `${norm(tableSql(old, "systems")).slice(0, -1)}, shakedown_event_id INTEGER, landing_event_id INTEGER, prospect_id TEXT)`);
   old.close(); db.close();
 });
 

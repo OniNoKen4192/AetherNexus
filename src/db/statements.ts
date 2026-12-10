@@ -23,7 +23,7 @@ export const STATEMENTS = {
   "stats.upsert": "INSERT INTO query_stats(name, sql, calls, total_ms, max_ms, last_rows, last_ts) VALUES (@name, @sql, 1, @ms, @ms, @rows, @ts) ON CONFLICT(name) DO UPDATE SET calls = calls + 1, total_ms = total_ms + excluded.total_ms, max_ms = MAX(max_ms, excluded.max_ms), last_rows = excluded.last_rows, last_ts = excluded.last_ts",
   "stats.all": "SELECT * FROM query_stats ORDER BY total_ms DESC",
   "stats.clear": "DELETE FROM query_stats",
-  "systems.insert": "INSERT INTO systems(id, kind, title, brief, base_sha, integration_branch, seed, theme, status, created_ts, landed_ts, last_event_id, map_from) VALUES (@id, @kind, @title, @brief, @base_sha, @integration_branch, @seed, @theme, 'open', @created_ts, NULL, @last_event_id, @map_from)",
+  "systems.insert": "INSERT INTO systems(id, kind, title, brief, base_sha, integration_branch, seed, theme, status, created_ts, landed_ts, last_event_id, map_from, prospect_id) VALUES (@id, @kind, @title, @brief, @base_sha, @integration_branch, @seed, @theme, 'open', @created_ts, NULL, @last_event_id, @map_from, @prospect_id)",
   // a map was approved for the system: its planets are assigned from this event
   "systems.setMap": "UPDATE systems SET map_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
   // a shakedown was recorded for the system: what it found is read from this event
@@ -103,9 +103,36 @@ export const STATEMENTS = {
   "decisions.pendingByTarget": "SELECT * FROM decisions WHERE status = 'pending' AND target_id = @target_id ORDER BY id",
   "decisions.byId": "SELECT * FROM decisions WHERE id = @id",
   "decisions.pending": "SELECT * FROM decisions WHERE status = 'pending' ORDER BY opened_ts, id",
-  "decisions.resolve": "UPDATE decisions SET status = 'resolved', outcome = @outcome, human_note = @human_note, resolved_ts = @resolved_ts, last_event_id = @last_event_id WHERE id = @id",
+  "decisions.resolve": "UPDATE decisions SET status = 'resolved', outcome = @outcome, human_note = @human_note, via = @via, resolved_ts = @resolved_ts, last_event_id = @last_event_id WHERE id = @id",
   "stops.insert": "INSERT INTO ground_stops(target_kind, target_id, task_id, note, since_ts, stop_event_id) VALUES (@target_kind, @target_id, @task_id, @note, @since_ts, @stop_event_id)",
   "stops.standing": "SELECT * FROM ground_stops WHERE lifted_event_id IS NULL ORDER BY id",
   "stops.lift": "UPDATE ground_stops SET lifted_event_id = @lifted_event_id WHERE target_kind = @target_kind AND target_id = @target_id AND lifted_event_id IS NULL",
+  // sectors, in the order they were added
+  "sectors.insert": "INSERT INTO sectors(id, title, goal, status, added_ts, last_event_id) VALUES (@id, @title, @goal, 'open', @added_ts, @last_event_id)",
+  "sectors.amend": "UPDATE sectors SET title = COALESCE(@title, title), goal = COALESCE(@goal, goal), last_event_id = @last_event_id WHERE id = @id",
+  "sectors.close": "UPDATE sectors SET status = 'closed', last_event_id = @last_event_id WHERE id = @id",
+  "sectors.all": "SELECT * FROM sectors ORDER BY rowid",
+  "sectors.byId": "SELECT * FROM sectors WHERE id = @id",
+  // a new prospect goes to the end of the frontier
+  "prospects.insert": "INSERT INTO prospects(id, title, purpose, sector_id, builds_on, position, status, system_id, expedition_id, sighted_ts, last_event_id) VALUES (@id, @title, @purpose, @sector_id, @builds_on, (SELECT COALESCE(MAX(position), 0) + 1 FROM prospects), 'sighted', NULL, NULL, @sighted_ts, @last_event_id)",
+  // title, purpose and builds_on are never NULL, so NULL means "leave it"; the sector can be cleared, so it has its own flag
+  "prospects.amend": "UPDATE prospects SET title = COALESCE(@title, title), purpose = COALESCE(@purpose, purpose), builds_on = COALESCE(@builds_on, builds_on), sector_id = CASE WHEN @set_sector = 1 THEN @sector_id ELSE sector_id END, last_event_id = @last_event_id WHERE id = @id",
+  "prospects.drop": "UPDATE prospects SET status = 'dropped', last_event_id = @last_event_id WHERE id = @id",
+  "prospects.setPosition": "UPDATE prospects SET position = @position WHERE id = @id",
+  "prospects.setExpedition": "UPDATE prospects SET expedition_id = @expedition_id, last_event_id = @last_event_id WHERE id = @id",
+  "prospects.setSystem": "UPDATE prospects SET system_id = @system_id, last_event_id = @last_event_id WHERE id = @id",
+  // every prospect, dropped ones too, in the frontier's order
+  "prospects.all": "SELECT * FROM prospects ORDER BY position, id",
+  "prospects.byId": "SELECT * FROM prospects WHERE id = @id",
+  "prospects.bySystem": "SELECT * FROM prospects WHERE system_id = @system_id",
+  "expeditions.insert": "INSERT INTO expeditions(id, status, set_out_ts, returned_ts, via, last_event_id) VALUES (@id, 'out', @set_out_ts, NULL, @via, @last_event_id)",
+  "expeditions.return": "UPDATE expeditions SET status = 'returned', returned_ts = @returned_ts, last_event_id = @last_event_id WHERE id = @id AND status = 'out'",
+  // the expedition that is out; one at a time
+  "expeditions.out": "SELECT * FROM expeditions WHERE status = 'out'",
+  "expeditions.byId": "SELECT * FROM expeditions WHERE id = @id",
+  "expeditions.count": "SELECT COUNT(*) AS n FROM expeditions",
+  "expeditionProspects.insert": "INSERT INTO expedition_prospects(expedition_id, prospect_id, position, put_back_event_id, put_back_note) VALUES (@expedition_id, @prospect_id, @position, NULL, NULL)",
+  "expeditionProspects.putBack": "UPDATE expedition_prospects SET put_back_event_id = @event_id, put_back_note = @note WHERE expedition_id = @expedition_id AND prospect_id = @prospect_id AND put_back_event_id IS NULL",
+  "expeditionProspects.byExpedition": "SELECT * FROM expedition_prospects WHERE expedition_id = @expedition_id ORDER BY position",
 } as const satisfies Record<string, string>;
 export type StatementName = keyof typeof STATEMENTS;
