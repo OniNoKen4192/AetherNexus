@@ -36,7 +36,7 @@ const LOOSE_HEADER = /^[^A-Za-z0-9]*(?:END[ \t]+)?FINDING(?:[ \t]+#?\d+)?[^A-Za-
 const NEAR_STATUS = /SHAKEDOWN:[^A-Za-z0-9]*(?:PASSED|PROBLEMS)\b/i;
 /** A reply's problems are stored and shown: one line of them is kept short, and their number bounded. */
 const MAX_PROBLEMS = 50;
-const shown = (line: string): string => { const t = line.trim(); return t.length > 160 ? `${t.slice(0, 160)}…` : t; };
+const shown = (line: string): string => { const t = line.trim(); return t.length > 160 ? `${t.slice(0, 160)}\u2026` : t; };
 const ORDER: Field[] = ["Severity", "Title", "Where", "What", "Implications", "Ways forward", "Recommended"];
 /** A way forward that says there is none. */
 const NO_WAY = /^(?:none|n\/a|nothing|-)?[.!]?$/i;

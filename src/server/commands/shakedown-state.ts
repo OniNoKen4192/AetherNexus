@@ -154,8 +154,10 @@ export function shakedownView(g: Galaxy, systemId: string): ShakedownView {
 
   if (openStart) {
     const round = roundOf(openStart);
-    const roundEvents = events.filter((event) => event.id >= openStart.id && roundOf(event) === round);
-    const stage = newest(roundEvents, (event) => event.kind === "shakedown.started" || event.kind === "galaxy.taken_in" || event.kind === "suite.ran") ?? openStart;
+    // The whole round counts, not only what follows its newest start: a run that carries a round on (its suite result
+    // still stands) writes a second start, and the round is then at its reading, not at its beginning.
+    const roundEvents = events.filter((event) => roundOf(event) === round);
+    const stage = newest(roundEvents, (event) => event.kind === "galaxy.taken_in" || event.kind === "suite.ran") ?? openStart;
     let hqSha = string(openStart.payload["hq_sha"]); let galaxySha: string | null = null;
     const takenIn = newest(roundEvents, (event) => event.kind === "galaxy.taken_in");
     if (takenIn) { hqSha = string(takenIn.payload["hq_sha"]); galaxySha = string(takenIn.payload["galaxy_sha"]); }
@@ -170,7 +172,7 @@ export function shakedownView(g: Galaxy, systemId: string): ShakedownView {
   }
 
   const closing = newest(events, (event) => event.kind === "system.reviewed" || event.kind === "shakedown.rejected"
-    || (event.kind === "shakedown.stopped" && event.payload["kind"] !== "recalled"));
+    || (event.kind === "shakedown.stopped" && event.payload["kind"] !== "recalled" && event.payload["kind"] !== "deferred"));
   if (!closing) return { ...base, status: refusalText === null ? "ready" : "none", round: 0 };
   const round = roundOf(closing); const p = closing.payload; let view: ShakedownView;
   if (closing.kind === "system.reviewed") {
@@ -185,6 +187,8 @@ export function shakedownView(g: Galaxy, systemId: string): ShakedownView {
     view = { ...base, status: "failed", round, suite: suiteView(events, round), reason: string(p["reason"]) };
   }
   if ((view.status === "passed" || view.status === "problems" || view.status === "suite_failed") && system.status === "open") {
+    // A suite that ran after the record (a later round that was not recorded) is news the record does not hold.
+    if (events.some((event) => event.kind === "suite.ran" && event.id > closing.id)) view.stale = true;
     try { if (g.git.revParse(system.integration_branch) !== view.hq_sha || g.git.revParse(galaxyRef(g)) !== view.galaxy_sha) view.stale = true; }
     catch { view.stale = true; }
   }
