@@ -175,7 +175,9 @@ test("a timed out suite ends its process tree and releases the lock", { timeout:
 test("abort ends a running suite and a pre-aborted signal starts nothing", async (t) => {
   const x = await fixture(t, { "suite.mjs": "import fs from'node:fs';fs.writeFileSync('started','yes');setTimeout(()=>{},60000)\n" });
   const controller = new AbortController();
-  const abortTimer = setTimeout(() => controller.abort(), 300);
+  // Abort once the script has written its file, not after a fixed wait: on a loaded machine the script starts late.
+  const startedFile = path.join(suiteWorktree(x.g, "S12"), "started");
+  const abortTimer = setInterval(() => { if (fs.existsSync(startedFile)) controller.abort(); }, 25);
   const running = runSuite(x.g, { systemId: "S12", sha: x.sha, signal: controller.signal, timeoutMs: 15000 });
   try {
     const result = await running;
@@ -189,7 +191,7 @@ test("abort ends a running suite and a pre-aborted signal starts nothing", async
     assert.equal(fs.existsSync(suiteWorktree(x.g, never)), false);
     assert.equal(fs.statSync(path.join(suiteWorktree(x.g, "S12"), "started")).mtimeMs, before);
   } finally {
-    clearTimeout(abortTimer);
+    clearInterval(abortTimer);
     controller.abort();
     await running;
   }
