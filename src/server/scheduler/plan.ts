@@ -11,7 +11,6 @@ import type { Galaxy } from "../galaxy.js";
 import { chooseProvider, type Capacity } from "../limiter/limiter.js";
 import { pidAlive } from "../lock.js";
 import { mayResend } from "../commands/park.js";
-import { landingUnfinished } from "../commands/landing.js";
 import { shakedownReturned } from "../commands/shakedown.js";
 import { shakedownView } from "../commands/shakedown-state.js";
 import { suiteBusy } from "../suite.js";
@@ -37,7 +36,7 @@ export type PlannedAction = {
     | "survey" | "park_stale_survey" | "recall_stale_survey"
     | "draw_map" | "finish_map" | "fail_stale_map" | "recall_stale_map"
     | "shakedown" | "finish_shakedown" | "fail_stale_shakedown" | "recall_stale_shakedown"
-    | "check_landing" | "finish_landing";
+    | "check_landing";
   taskId: string;
   /** true when this would be the first delivery sent to the moon under its current assignment */
   first: boolean;
@@ -92,10 +91,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   for (const system of g.db.all("systems.all")) {
     const systemId = String(system["id"]);
     if (system["status"] === "landed") {
-      if (atLeast(rung, "verdicts") && landingUnfinished(g, systemId)) {
-        systemCleanupPlanned.push({ action: "finish_landing", taskId: "", first: false, systemId });
-      }
-      continue;
+      continue;   // also a landing whose move was cut short: the owner's next `system land` finishes it, never the scheduler
     }
     const systemPlanets = g.db.all("planets.bySystem", { system_id: systemId });
     const assignedPlanets = systemPlanets.filter((planet) => planet["body_status"] === "assigned");

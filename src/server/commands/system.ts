@@ -10,6 +10,7 @@ import { planetActions, planetState, systemStages, type PlanetAction, type Plane
 import { stopCovering, trafficActions, type StopView, type TrafficAction } from "./traffic.js";
 import type { SurveyView } from "./survey-state.js";
 import { MAP_DECISIONS, mapLine, mapView, pendingSystemTree, type MapView } from "./map-state.js";
+import { landingUnfinished } from "./landing.js";
 import { landingView, shakedownLine, shakedownView, type LandingView, type ShakedownView } from "./shakedown-state.js";
 
 type MoonView = Row & { stopped?: StopView | null; traffic_actions?: TrafficAction[] };
@@ -34,6 +35,7 @@ function actionsForSystem(view: ShakedownView, landing: LandingView): SystemActi
 /** What the owner may do about the system's shakedown and landing now, in this order. */
 export function systemActions(g: Galaxy, systemId: string): SystemAction[] {
   const system = g.db.get<Row>("systems.byId", { id: systemId });
+  if (system?.["status"] === "landed") return landingUnfinished(g, systemId) ? ["land"] : [];   // the move was cut short: landing again finishes it
   if (!system || system["status"] !== "open" || stopCovering(g, { systemId })) return [];
   const landing = landingView(g, systemId);
   return actionsForSystem(shakedownView(g, systemId), landing);
@@ -114,11 +116,12 @@ export function showSystem(g: Galaxy, systemId: string): { system: Row & { stopp
   const shakedown = shakedownView(g, systemId);
   const landing = landingView(g, systemId);
   const shakedown_line = shakedownLine(shakedown, landing);
+  const unfinished = system["status"] === "landed" && landingUnfinished(g, systemId);
   return {
     system: { ...system, stopped, traffic_actions: trafficActions(g, "system", systemId) },
     hq, planets, map, map_actions: mapActions(g, systemId), shakedown, landing,
-    system_actions: system["status"] === "open" && !stopped ? actionsForSystem(shakedown, landing) : [],
-    hq_line: landing.status === "landed" ? shakedown_line! : stopped ? "ground stop" : shakedown_line
+    system_actions: unfinished ? ["land"] : system["status"] === "open" && !stopped ? actionsForSystem(shakedown, landing) : [],
+    hq_line: unfinished ? "landing on record, the branch has not moved: land again" : landing.status === "landed" ? shakedown_line! : stopped ? "ground stop" : shakedown_line
       ?? (assigned.length === 0 || halfAssigned ? mapLine(map) : `${hq.delivered} of ${hq.streams} streams delivered`),
   };
 }

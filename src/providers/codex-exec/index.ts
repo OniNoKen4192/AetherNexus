@@ -1,6 +1,7 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { ProviderConfig } from "../../config/schema.js";
+import { program } from "../../core/programs.js";
 import { parseImplementReport, parseMapReport, parseReviewReport, parseShakedownReport, parseSurveyReport } from "../adapter.js";
 import type { AgentEvent, ErrorClass, Job, DispatchCtx, ProviderAdapter } from "../adapter.js";
 import { codexSessionsRoot, readCodexFuel } from "./fuel.js";
@@ -94,7 +95,7 @@ function parsePorcelainZ(out: string): string[] {
 
 function changedPaths(cwd: string): string[] {
   // The ONE direct git call outside src/core/git.ts: it is read-only (status), and Codex runs out-of-process so its writes cannot be observed any other way.
-  return parsePorcelainZ(execFileSync("git", ["-C", cwd, "status", "--porcelain", "-z", "--untracked-files=all"], { encoding: "utf8" }));
+  return parsePorcelainZ(execFileSync(program("git"), ["-C", cwd, "status", "--porcelain", "-z", "--untracked-files=all"], { encoding: "utf8" }));
 }
 
 const realRun: RunCodex = (args, { cwd, prompt, onStderr }) => {
@@ -118,7 +119,7 @@ const realRun: RunCodex = (args, { cwd, prompt, onStderr }) => {
     kill(): void {
       if (child.exitCode !== null || child.pid === undefined) return;
       // The shell is the child on Windows and Codex is its grandchild: end the whole tree.
-      if (win) execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => {});
+      if (win) execFile(program("taskkill"), ["/pid", String(child.pid), "/T", "/F"], () => {});
       else child.kill("SIGTERM");
     },
   };

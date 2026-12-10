@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { program } from "../core/programs.js";
 
 /**
  * The hosting service a landing by pull request goes through. One implementation: GitHub's `gh` command, which uses the
@@ -28,7 +29,7 @@ function failure(error: unknown): string {
 
 function runGh(args: string[], cwd?: string, input?: string): string {
   try {
-    return execFileSync("gh", args, { ...(cwd !== undefined ? { cwd } : {}), ...(input !== undefined ? { input } : {}), encoding: "utf8", timeout: TIMEOUT_MS, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    return execFileSync(program("gh"), args, { ...(cwd !== undefined ? { cwd } : {}), ...(input !== undefined ? { input } : {}), encoding: "utf8", timeout: TIMEOUT_MS, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
   } catch (error) { throw new Error(failure(error)); }
 }
 

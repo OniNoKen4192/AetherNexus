@@ -12,7 +12,7 @@ import { createVoyageRunner } from "../../dist/server/http/runner.js";
 import { runShakedown } from "../../dist/server/commands/shakedown.js";
 import { landSystem } from "../../dist/server/commands/landing.js";
 import { assignPlanet } from "../../dist/server/commands/assign.js";
-import { createSystem } from "../../dist/server/commands/system.js";
+import { createSystem, showSystem } from "../../dist/server/commands/system.js";
 import { sendTransfer } from "../../dist/server/commands/transfer.js";
 import { resumeTraffic, stopTraffic } from "../../dist/server/commands/traffic.js";
 import { setAutomationLevel } from "../../dist/server/commands/config.js";
@@ -333,10 +333,12 @@ test("11d a pull request that cannot be read is reported once and asked after ag
   } finally { if (run) await close(run); w.cleanup(); }
 });
 
-test("11e a landing on record is finished by the loop and never at manual", async () => {
+test("11e a landing on record whose branch has not moved is the owner's to finish, at every rung", async () => {
   const w = await deliveredWorld(); let run; try {
     scriptShakedown(w, w.systemId, shakedownReply()); assert.equal((await runShakedown(w.g, { systemId: w.systemId })).outcome, "passed"); const hq = heads(w).hq; const main = heads(w).galaxy; assert.notEqual(hq, main);
-    ev(w, "system.landed", { via: "merge", branch: "main", hq_sha: hq, head_before: main, head_after: hq, overruled: [], removed: [] }); assert.deepEqual(planWithHolds(w.g, ctx("manual")), { actions: [], holds: [] }); for (const rung of ["verdicts", "roundabout", "highways"]) assert.deepEqual(planWithHolds(w.g, ctx(rung)).actions, [S("finish_landing", w.systemId)]);
-    setAutomationLevel(w.g, { level: "verdicts" }); run = await startScheduler(w); assert.equal(w.g.git.revParse("main"), hq); assert.equal(events(w).filter((e) => e.kind === "scheduler.acted" && e.payload.action === "finish_landing").length, 1); run.scheduler.wake(); await run.scheduler.settled(); assert.equal(events(w).filter((e) => e.kind === "scheduler.acted" && e.payload.action === "finish_landing").length, 1); assert.deepEqual(planWithHolds(w.g, ctx("highways")), { actions: [], holds: [] }); assert.equal(events(w).filter((e) => e.kind === "system.landed").length, 1);
+    ev(w, "system.landed", { via: "merge", branch: "main", hq_sha: hq, head_before: main, head_after: hq, overruled: [], removed: [] }); for (const rung of ["manual", "verdicts", "roundabout", "highways"]) assert.deepEqual(planWithHolds(w.g, ctx(rung)), { actions: [], holds: [] }, rung);
+    setAutomationLevel(w.g, { level: "highways" }); run = await startScheduler(w); run.scheduler.wake(); await run.scheduler.settled(); assert.equal(w.g.git.revParse("main"), main, "the scheduler leaves the owner's branch alone");
+    const shown = showSystem(w.g, w.systemId); assert.deepEqual([shown.hq_line, shown.system_actions], ["landing on record, the branch has not moved: land again", ["land"]]);
+    assert.equal((await landSystem(w.g, { systemId: w.systemId })).outcome, "landed"); assert.equal(w.g.git.revParse("main"), hq); assert.deepEqual(showSystem(w.g, w.systemId).system_actions, []); assert.equal(events(w).filter((e) => e.kind === "system.landed").length, 1);
   } finally { if (run) await close(run); w.cleanup(); }
 });

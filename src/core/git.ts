@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { program } from "./programs.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { normalizePath } from "../validate/match.js";
 
@@ -197,7 +198,7 @@ export class Git {
     this.refuse(args, cwd, exception);
     const t0 = performance.now();
     try {
-      const out = execFileSync("git", ["-c", "core.quotepath=false", "-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: Git.childEnv(this.ceiling), maxBuffer: 512 * 1024 * 1024 });
+      const out = execFileSync(program("git"), ["-c", "core.quotepath=false", "-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: Git.childEnv(this.ceiling), maxBuffer: 512 * 1024 * 1024 });
       this.emit({ args, cwd, ms: performance.now() - t0, ok: true });
       return out;
     } catch (err) {

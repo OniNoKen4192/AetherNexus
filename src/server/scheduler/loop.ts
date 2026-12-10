@@ -16,7 +16,7 @@ import { followEvents } from "../follow.js";
 import type { Galaxy } from "../galaxy.js";
 import type { VoyageRunner } from "../http/runner.js";
 import { effectiveRung, planWithHolds, type Hold, type PlanCtx, type PlannedAction } from "./plan.js";
-import { checkLanding, landSystem } from "../commands/landing.js";
+import { checkLanding } from "../commands/landing.js";
 import { failStaleShakedown, recallStaleShakedown, runShakedown } from "../commands/shakedown.js";
 import { landingSettings } from "../../config/schema.js";
 
@@ -113,12 +113,6 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     if (a.action === "finish_map") { approveMap(g, { systemId: a.systemId! }); return true; }
     if (a.action === "fail_stale_shakedown") { failStaleShakedown(g, { systemId: a.systemId! }); return true; }
     if (a.action === "recall_stale_shakedown") { recallStaleShakedown(g, { systemId: a.systemId! }); return true; }
-    if (a.action === "finish_landing") {
-      const system = g.db.get("systems.byId", { id: a.systemId! });
-      if (system?.["status"] !== "landed") return false;
-      await landSystem(g, { systemId: a.systemId! });
-      return true;
-    }
     if (a.action === "check_landing") {
       const systemId = a.systemId!;
       const now = g.now();
@@ -294,9 +288,7 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
               ? `the scheduler could not finish the shakedown of ${systemId}: ${messageOf(error)}`
               : action.action === "fail_stale_shakedown" || action.action === "recall_stale_shakedown"
                 ? `the scheduler could not end the shakedown of ${systemId}: ${messageOf(error)}`
-                : action.action === "finish_landing"
-                  ? `the scheduler could not finish the landing of ${systemId}: ${messageOf(error)}`
-                  : action.action === "draw_map"
+                : action.action === "draw_map"
             ? `the scheduler could not draw the map of ${systemId}: ${messageOf(error)}`
             : action.action === "finish_map"
               ? `the scheduler could not finish assigning the map of ${systemId}: ${messageOf(error)}`

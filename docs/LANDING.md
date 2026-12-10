@@ -39,7 +39,7 @@ A landed system is finished: nothing more is sent, docked, carried, surveyed, dr
 
 ### By merge (the default)
 
-The galaxy's branch is moved forward to Fleet HQ's head, and only forward: because stage 1 took the galaxy in, the move is always a fast-forward. Your decision is put on record first, then the branch moves; if the move is cut short, landing the system again finishes it. When the galaxy's branch is checked out in your folder, the folder moves with it. The landing is refused, before anything is recorded, when the galaxy has commits Fleet HQ does not hold, when you have uncommitted changes to a file the landing changes, or when your folder holds an untracked file that differs from the one the landing brings. Untracked files that are identical to what lands (the spec files a survey wrote) are removed first and come back tracked.
+The galaxy's branch is moved forward to Fleet HQ's head, and only forward: because stage 1 took the galaxy in, the move is always a fast-forward. Your decision is put on record first, then the branch moves; if the move is cut short, the system says so and landing it again finishes it. The scheduler never does that for you, at any rung. When the galaxy's branch is checked out in your folder, the folder moves with it. The landing is refused, before anything is recorded, when the galaxy has commits Fleet HQ does not hold, when you have uncommitted changes to a file the landing changes, or when your folder holds an untracked file that differs from the one the landing brings. Untracked files that are identical to what lands (the spec files a survey wrote) are removed first and come back tracked.
 
 ### By pull request
 

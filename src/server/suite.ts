@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { shakedownSettings } from "../config/schema.js";
+import { program } from "../core/programs.js";
 import { Refusal } from "./errors.js";
 import type { Galaxy } from "./galaxy.js";
 import { pidAlive } from "./lock.js";
@@ -104,7 +105,7 @@ function endProcessTree(child: ChildProcess): void {
   if (child.pid === undefined) return;
   try {
     if (process.platform === "win32") {
-      const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+      const killer = spawn(program("taskkill"), ["/PID", String(child.pid), "/T", "/F"], {
         stdio: "ignore", windowsHide: true,
       });
       killer.on("error", () => undefined);
