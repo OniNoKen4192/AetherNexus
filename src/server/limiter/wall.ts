@@ -7,7 +7,8 @@ import { poolReadings } from "./pool.js";
 
 /**
  * The voyage that hit the wall flew for a moon (`taskId`), for a planet (`planetId`, a survey ship) or for a system
- * (`systemId`, a drawing of its map): exactly one. A drawing has no ship, so `shipId` is given for the other two only.
+ * (`systemId`, a drawing of its map or a shakedown's reading): exactly one. Neither has a ship, so `shipId` is given
+ * for the other two only.
  */
 type EndOutOfFuelParams = {
   taskId?: string;
@@ -47,15 +48,15 @@ export function endOutOfFuel(g: Galaxy, p: EndOutOfFuelParams): { parked: boolea
     if (!g.db.get("systems.byId", { id: systemId })) throw new Refusal(`system '${systemId}' does not exist`);
     const scope = { system_id: systemId };
     append(g.db, { kind: "fuel.exhausted", ...scope, voyage_id: p.voyageId, provider: p.provider, payload: exhausted });
-    // The second hit in a row: the system's drawing before this one, on the same provider, also ended at the wall.
-    const previous = g.db.all<{ id: string; status: string; provider: string }>("voyages.mapBySystem", { system_id: systemId })
+    // The second hit in a row: the system's voyage of this role before this one, on the same provider, also ended at the wall.
+    const previous = g.db.all<{ id: string; status: string; provider: string }>(p.role === "shakedown" ? "voyages.shakedownBySystem" : "voyages.mapBySystem", { system_id: systemId })
       .filter((voyage) => voyage.id !== p.voyageId && voyage.provider === p.provider)
       .at(-1);
     if (previous?.status === "out_of_fuel") {
       appendAll(g.db, () => systemFailEvents(g, { systemId, voyageId: p.voyageId, reason: "rate_limited", details: p.details, decisionKind: "rate_limited" }));
       return { parked: true, until };
     }
-    // The voyage ends and nothing else is recorded: the map is drawn after the reset.
+    // The voyage ends and nothing else is recorded: the map is drawn, or the shakedown read, after the reset.
     append(g.db, { kind: "voyage.out_of_fuel", ...scope, voyage_id: p.voyageId, payload: { reason: "out_of_fuel", details: p.details } });
     return { parked: false, until };
   }

@@ -176,7 +176,7 @@ Because Fleet HQ contains the galaxy, the landing only moves the galaxy's branch
 - **Files the pipeline left in the owner's folder.** An untracked file in the main tree that the landing would add (a survey's specs and overviews) stops git's fast-forward. Before the fast-forward the server compares each such file with the one landing: those with the same content (compared as git would store them, so line endings do not count) are removed and come back tracked and unchanged with the merge; if any differs, the landing is refused with the list and nothing is touched. The owner's folder ends with the same files and contents it had. **(check)**
 - If it is not checked out, the branch is moved without touching any working folder.
 - `system.landed` is written first with `via: "merge"`, both shas and the overruled findings; the reducer sets the system `landed` with `landed_ts`. Then the branch moves. A crash between the two is finished by the next `system land` (the branch is moved if it is still at the recorded sha). **(call: the order follows `map.approved`, the owner's decision on record first)**
-- **Voyages flying in other systems** must not ask the main-tree question because of a landing. `system.landed` records the HEAD before and after; the main-tree check in `dispatch.ts` treats a HEAD that equals the `after` of any `system.landed` as expected, whenever that event was written (a voyage launched between the event and the branch move, or before a crash-finished move, is covered), and treats the paths of the landed diff as it treats `tree.written` paths. **(check)**
+- **Voyages flying in other systems** must not ask the main-tree question because of a landing. `system.landed` records the HEAD before and after. The main-tree check in `dispatch.ts` excuses a HEAD move only when recorded landings by merge lead from the HEAD the voyage found to the HEAD it sees on return, each starting where the one before ended, whenever those events were written (a voyage launched between the event and the branch move, or before a crash-finished move, is covered). A return to an older landing's commit, a move past a landing, and a pull of a landing made by pull request still ask. Of a landing's files only its `removed` copies are excused, and only as gone: a landed file that shows in the status was written by someone else. **(check; tightened 2026-12-10 after the build's review: the first wording, "equals the `after` of any `system.landed`" plus the landed diff's paths, excused a reset to an old landing and a stray write over any landed file)**
 - Nothing is pushed. Pushing the galaxy stays the owner's.
 
 ### 6.2 By pull request (`landing.via: "pull_request"`)
@@ -272,7 +272,7 @@ Added after a reviewer read the draft as a builder, each marked **(check)** abov
 10. **The orchestrator reads in the suite's worktree**, not Fleet HQ's, and reads only what the landing would add.
 11. **The suite command is `shakedown.suite_command`**, falling back to `commands.test`; `review_suite` cannot hold it alone.
 12. **Running the shakedown again is refused only by a pending main-tree question** (and any decision kind it does not answer).
-13. **A landing excuses a HEAD move for any voyage**, whenever the voyage was launched.
+13. **A landing by merge excuses its own HEAD move for any voyage**, whenever the voyage was launched, and nothing else: see §6.
 
 ## 15. Done when
 
