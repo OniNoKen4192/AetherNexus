@@ -6,7 +6,7 @@ import { createClaudeAdapter } from "./claude-sdk/index.js";
 
 function placeholder(id: string): ProviderAdapter {
   return {
-    id, roles: ["implement", "review", "plan", "map"],
+    id, roles: ["implement", "review", "plan", "map", "shakedown"],
     dispatch(): never { throw new Error(`adapter '${id}' not implemented yet`); },
     classify() { return "unknown"; },
   };

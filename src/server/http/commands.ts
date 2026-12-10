@@ -71,7 +71,7 @@ const COMMANDS: Record<string, Definition> = {
     return parkStaleMoon(g, i as Parameters<typeof parkStaleMoon>[1]);
   } },
   "fleet.retire": { fields: { shipId: s(), reason: s() }, run: (g, _r, i) => { retireShip(g, i as Parameters<typeof retireShip>[1]); return { retired: true }; } },
-  "config.roles": { fields: { role: s(false, ["implement", "review", "plan", "map"]), order: strings() }, run: (g, _r, i) => setRoleOrder(g, i as Parameters<typeof setRoleOrder>[1]) },
+  "config.roles": { fields: { role: s(false, ["implement", "review", "plan", "map", "shakedown"]), order: strings() }, run: (g, _r, i) => setRoleOrder(g, i as Parameters<typeof setRoleOrder>[1]) },
   "config.automation": { fields: { level: s() }, run: (g, _r, i) => setAutomationLevel(g, i as Parameters<typeof setAutomationLevel>[1]) },
   "decision.answer": { fields: { decisionId: { type: "integer" }, answer: s(false, ["mine", "not_mine"]) }, run: (g, _r, i) => answerQuestion(g, i as Parameters<typeof answerQuestion>[1]) },
 };
