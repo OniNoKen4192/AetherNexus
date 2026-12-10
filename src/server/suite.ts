@@ -21,7 +21,10 @@ type StopReason = "timeout" | "abort";
 type CommandResult = { exitCode: number | null; timedOut: boolean; aborted: boolean; tail: string };
 
 const MAX_OUTPUT_BYTES = 256 * 1024;
+const MAX_OUTPUT_CHUNKS = 256;
 const MAX_TAIL_CHARS = 60_000;
+const DRAIN_GRACE_MS = 3_000;
+const STOP_GRACE_MS = 10_000;
 
 export function suiteWorktree(g: Galaxy, systemId: string): string {
   return path.join(g.paths.worktrees, systemId, "shakedown");
@@ -60,7 +63,13 @@ function acquireSuiteLock(g: Galaxy, systemId: string): { started: string; relea
         started,
         release: () => {
           const held = readLock(file);
-          if (held?.pid === process.pid && held.started === started) fs.rmSync(file, { force: true });
+          if (held?.pid === process.pid && held.started === started) {
+            try {
+              fs.rmSync(file, { force: true, maxRetries: 3, retryDelay: 100 });
+            } catch {
+              // A lock cleanup failure must not replace the suite result.
+            }
+          }
         },
       };
     } catch (error) {
@@ -115,11 +124,14 @@ function runCommand(command: string, cwd: string, tailLines: number, remainingMs
   }
 
   return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
+    const chunks: Array<Buffer | undefined> = [];
+    let chunkStart = 0;
     let bytes = 0;
     let reason: StopReason | null = null;
     let spawnError: Error | null = null;
     let settled = false;
+    let drainTimer: NodeJS.Timeout | undefined;
+    let stopTimer: NodeJS.Timeout | undefined;
     const child = spawn(command, {
       shell: true, cwd, env: commandEnvironment(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
       ...(process.platform === "win32" ? {} : { detached: true }),
@@ -129,6 +141,7 @@ function runCommand(command: string, cwd: string, tailLines: number, remainingMs
       let buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
       if (buffer.length >= MAX_OUTPUT_BYTES) {
         chunks.length = 0;
+        chunkStart = 0;
         buffer = buffer.subarray(buffer.length - MAX_OUTPUT_BYTES);
         chunks.push(buffer);
         bytes = buffer.length;
@@ -136,44 +149,74 @@ function runCommand(command: string, cwd: string, tailLines: number, remainingMs
       }
       chunks.push(buffer);
       bytes += buffer.length;
-      while (bytes > MAX_OUTPUT_BYTES && chunks.length > 0) {
-        const first = chunks[0];
+      while (bytes > MAX_OUTPUT_BYTES && chunkStart < chunks.length) {
+        const first = chunks[chunkStart];
         if (first === undefined) break;
         const excess = bytes - MAX_OUTPUT_BYTES;
         if (first.length <= excess) {
-          chunks.shift();
+          chunks[chunkStart] = undefined;
+          chunkStart++;
           bytes -= first.length;
         } else {
-          chunks[0] = first.subarray(excess);
+          chunks[chunkStart] = first.subarray(excess);
           bytes -= excess;
         }
+      }
+      if (chunks.length - chunkStart > MAX_OUTPUT_CHUNKS || chunkStart >= MAX_OUTPUT_CHUNKS) {
+        const held = chunks.slice(chunkStart).filter((chunk): chunk is Buffer => chunk !== undefined);
+        const compacted = Buffer.concat(held, bytes);
+        chunks.length = 0;
+        chunkStart = 0;
+        chunks.push(compacted);
       }
     };
     child.stdout?.on("data", append);
     child.stderr?.on("data", append);
+    child.stdout?.on("error", () => undefined);
+    child.stderr?.on("error", () => undefined);
 
-    const stop = (next: StopReason): void => {
-      if (reason !== null || settled) return;
-      reason = next;
-      endProcessTree(child);
-    };
-    const onAbort = (): void => stop("abort");
-    signal?.addEventListener("abort", onAbort, { once: true });
-    const timer = setTimeout(() => stop("timeout"), Math.max(0, remainingMs));
-
-    child.on("error", (error) => { spawnError = error; });
-    child.on("close", (code) => {
-      settled = true;
+    const cleanup = (destroyPipes: boolean): void => {
       clearTimeout(timer);
+      if (drainTimer !== undefined) clearTimeout(drainTimer);
+      if (stopTimer !== undefined) clearTimeout(stopTimer);
       signal?.removeEventListener("abort", onAbort);
-      const tail = spawnError === null ? finishTail(chunks, tailLines) : spawnError.message;
+      if (destroyPipes) {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }
+    };
+    const finish = (code: number | null, destroyPipes: boolean): void => {
+      if (settled) return;
+      settled = true;
+      cleanup(destroyPipes);
+      const held = chunks.slice(chunkStart).filter((chunk): chunk is Buffer => chunk !== undefined);
+      const tail = spawnError === null ? finishTail(held, tailLines) : spawnError.message;
       resolve({
         exitCode: reason === null && spawnError === null ? code : null,
         timedOut: reason === "timeout",
         aborted: reason === "abort",
         tail,
       });
+    };
+
+    const stop = (next: StopReason): void => {
+      if (reason !== null || settled) return;
+      reason = next;
+      endProcessTree(child);
+      stopTimer = setTimeout(() => finish(null, true), STOP_GRACE_MS);
+    };
+    const onAbort = (): void => stop("abort");
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => stop("timeout"), Math.max(0, remainingMs));
+
+    child.on("error", (error) => { spawnError = error; });
+    child.on("exit", (code) => {
+      if (settled || reason !== null) return;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      drainTimer = setTimeout(() => finish(code, true), DRAIN_GRACE_MS);
     });
+    child.on("close", (code) => finish(code, false));
   });
 }
 

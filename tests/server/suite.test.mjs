@@ -3,7 +3,22 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { makeGalaxy } from "../helpers.mjs";
+import { Refusal } from "../../dist/server/errors.js";
 import { runSuite, suiteBusy, suiteWorktree } from "../../dist/server/suite.js";
+
+const markerSuite = "import fs from 'node:fs';fs.writeFileSync('marker','yes');console.log('suite output')\n";
+
+async function endPidFile(file) {
+  if (!fs.existsSync(file)) return;
+  const pid = Number(fs.readFileSync(file, "utf8"));
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  try { process.kill(pid, "SIGKILL"); } catch {}
+  const limit = Date.now() + 5000;
+  while (Date.now() < limit) {
+    try { process.kill(pid, 0); } catch { return; }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 
 async function fixture(t, files, shakedown = {}) {
   const made = await makeGalaxy((c) => {
@@ -30,6 +45,50 @@ test("a suite exiting 3 fails with exit code 3", async (t) => {
   assert.equal(result.passed, false); assert.equal(result.exitCode, 3);
 });
 
+test("a suite that exits and leaves a process holding its output returns its result", async (t) => {
+  const script = "import{spawn}from'node:child_process';import fs from'node:fs';const c=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'inherit',detached:true,windowsHide:true});fs.writeFileSync('child.pid',String(c.pid));c.unref();console.log('suite done');process.exit(0)";
+  const x = await fixture(t, { "suite.mjs": script });
+  const running = runSuite(x.g, { systemId: "F1", sha: x.sha, timeoutMs: 60000 });
+  let timer;
+  try {
+    const result = await Promise.race([
+      running,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("runSuite was still pending 20000 ms after the start")), 20000); }),
+    ]);
+    assert.equal(result.exitCode, 0); assert.equal(result.passed, true);
+    assert.equal(result.timedOut, false); assert.equal(result.aborted, false);
+    assert.match(result.tail, /suite done/);
+    assert.equal(suiteBusy(x.g), null);
+    assert.equal(fs.existsSync(path.join(x.g.paths.stateDir, "suite.json")), false);
+  } finally {
+    clearTimeout(timer);
+    await endPidFile(path.join(suiteWorktree(x.g, "F1"), "child.pid"));
+    await running;
+  }
+});
+
+test("a failing suite that exits and leaves a process holding its output returns its result", async (t) => {
+  const script = "import{spawn}from'node:child_process';import fs from'node:fs';const c=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'inherit',detached:true,windowsHide:true});fs.writeFileSync('child.pid',String(c.pid));c.unref();console.log('suite done');process.exit(4)";
+  const x = await fixture(t, { "suite.mjs": script });
+  const running = runSuite(x.g, { systemId: "F2", sha: x.sha, timeoutMs: 60000 });
+  let timer;
+  try {
+    const result = await Promise.race([
+      running,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("runSuite was still pending 20000 ms after the start")), 20000); }),
+    ]);
+    assert.equal(result.exitCode, 4); assert.equal(result.passed, false);
+    assert.equal(result.timedOut, false); assert.equal(result.aborted, false);
+    assert.match(result.tail, /suite done/);
+    assert.equal(suiteBusy(x.g), null);
+    assert.equal(fs.existsSync(path.join(x.g.paths.stateDir, "suite.json")), false);
+  } finally {
+    clearTimeout(timer);
+    await endPidFile(path.join(suiteWorktree(x.g, "F2"), "child.pid"));
+    await running;
+  }
+});
+
 test("the tail combines stdout and stderr and keeps the configured last lines", async (t) => {
   const script = "for(let i=1;i<=20;i++) console.log(`line ${i}`); setTimeout(()=>process.stderr.write('stderr last\\n'),20)\n";
   const x = await fixture(t, { "suite.mjs": script }, { suite_tail_lines: 5 });
@@ -51,7 +110,7 @@ test("invalid UTF-8 is decoded leniently", async (t) => {
 
 test("a failing setup is returned and the suite does not start", async (t) => {
   const x = await fixture(t, {
-    "setup.mjs": "process.exit(2)\n", "suite.mjs": "require('node:fs').writeFileSync('marker','yes')\n",
+    "setup.mjs": "process.exit(2)\n", "suite.mjs": markerSuite,
   }, { setup_command: "node setup.mjs" });
   const result = await runSuite(x.g, { systemId: "S6", sha: x.sha });
   assert.equal(result.command, "node setup.mjs"); assert.equal(result.exitCode, 2); assert.equal(result.passed, false);
@@ -59,9 +118,10 @@ test("a failing setup is returned and the suite does not start", async (t) => {
 });
 
 test("a passing setup is followed by the suite and its output is excluded", async (t) => {
-  const x = await fixture(t, { "setup.mjs": "console.log('setup output')\n", "suite.mjs": "console.log('suite output')\n" }, { setup_command: "node setup.mjs" });
+  const x = await fixture(t, { "setup.mjs": "console.log('setup output')\n", "suite.mjs": markerSuite }, { setup_command: "node setup.mjs" });
   const result = await runSuite(x.g, { systemId: "S7", sha: x.sha });
   assert.equal(result.passed, true); assert.equal(result.tail, "suite output");
+  assert.equal(fs.existsSync(path.join(suiteWorktree(x.g, "S7"), "marker")), true);
 });
 
 test("the suite runs at the exact sha in its dedicated worktree", async (t) => {
@@ -95,25 +155,43 @@ test("the child receives a cleaned environment and preserves other variables", a
 test("a timed out suite ends its process tree and releases the lock", { timeout: 15_000 }, async (t) => {
   const script = "import{spawn}from'node:child_process';import fs from'node:fs';const c=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{detached:false});fs.writeFileSync('child.pid',String(c.pid));setTimeout(()=>{},60000)\n";
   const x = await fixture(t, { "suite.mjs": script });
-  const result = await runSuite(x.g, { systemId: "S11", sha: x.sha, timeoutMs: 1000 });
-  assert.equal(result.timedOut, true); assert.equal(result.passed, false); assert.equal(result.exitCode, null);
-  const pid = Number(fs.readFileSync(path.join(suiteWorktree(x.g, "S11"), "child.pid"), "utf8"));
-  const limit = Date.now() + 5000; let alive = true;
-  while (alive && Date.now() < limit) { try { process.kill(pid, 0); await new Promise(r => setTimeout(r, 50)); } catch { alive = false; } }
-  assert.equal(alive, false);
-  x.write("suite.mjs", "console.log('now passes')\n"); x.git("add", "suite.mjs"); x.git("commit", "-qm", "passing suite");
-  assert.equal((await runSuite(x.g, { systemId: "S11", sha: x.g.git.headSha() })).passed, true);
+  const pidFile = path.join(suiteWorktree(x.g, "S11"), "child.pid");
+  try {
+    const result = await runSuite(x.g, { systemId: "S11", sha: x.sha, timeoutMs: 1000 });
+    assert.equal(result.timedOut, true); assert.equal(result.passed, false); assert.equal(result.exitCode, null);
+    assert.equal(suiteBusy(x.g), null); assert.equal(fs.existsSync(path.join(x.g.paths.stateDir, "suite.json")), false);
+    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    const limit = Date.now() + 5000; let alive = true;
+    while (alive && Date.now() < limit) { try { process.kill(pid, 0); await new Promise(r => setTimeout(r, 50)); } catch { alive = false; } }
+    assert.equal(alive, false);
+    x.write("suite.mjs", "console.log('now passes')\n"); x.git("add", "suite.mjs"); x.git("commit", "-qm", "passing suite");
+    assert.equal((await runSuite(x.g, { systemId: "S11", sha: x.g.git.headSha() })).passed, true);
+  } finally {
+    await endPidFile(pidFile);
+  }
 });
 
 test("abort ends a running suite and a pre-aborted signal starts nothing", async (t) => {
   const x = await fixture(t, { "suite.mjs": "import fs from'node:fs';fs.writeFileSync('started','yes');setTimeout(()=>{},60000)\n" });
-  const controller = new AbortController(); setTimeout(() => controller.abort(), 300);
-  const result = await runSuite(x.g, { systemId: "S12", sha: x.sha, signal: controller.signal });
-  assert.equal(result.aborted, true); assert.equal(result.timedOut, false); assert.equal(result.passed, false);
-  const pre = new AbortController(); pre.abort();
-  const before = fs.statSync(path.join(suiteWorktree(x.g, "S12"), "started")).mtimeMs;
-  const result2 = await runSuite(x.g, { systemId: "S12", sha: x.sha, signal: pre.signal });
-  assert.equal(result2.aborted, true); assert.equal(fs.statSync(path.join(suiteWorktree(x.g, "S12"), "started")).mtimeMs, before);
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 300);
+  const running = runSuite(x.g, { systemId: "S12", sha: x.sha, signal: controller.signal, timeoutMs: 15000 });
+  try {
+    const result = await running;
+    assert.equal(result.aborted, true); assert.equal(result.timedOut, false); assert.equal(result.passed, false);
+    const pre = new AbortController(); pre.abort();
+    const before = fs.statSync(path.join(suiteWorktree(x.g, "S12"), "started")).mtimeMs;
+    const never = "S12-never";
+    const result2 = await runSuite(x.g, { systemId: never, sha: x.sha, signal: pre.signal });
+    assert.equal(result2.aborted, true); assert.equal(result2.timedOut, false);
+    assert.equal(result2.passed, false); assert.equal(result2.exitCode, null);
+    assert.equal(fs.existsSync(suiteWorktree(x.g, never)), false);
+    assert.equal(fs.statSync(path.join(suiteWorktree(x.g, "S12"), "started")).mtimeMs, before);
+  } finally {
+    clearTimeout(abortTimer);
+    controller.abort();
+    await running;
+  }
 });
 
 test("the galaxy lock reports the holder, refuses another suite, and is always released", async (t) => {
@@ -121,13 +199,21 @@ test("the galaxy lock reports the holder, refuses another suite, and is always r
   const controller = new AbortController();
   const running = runSuite(x.g, { systemId: "S13", sha: x.sha, signal: controller.signal });
   const lock = path.join(x.g.paths.stateDir, "suite.json");
-  while (!fs.existsSync(lock)) await new Promise(r => setTimeout(r, 10));
-  assert.deepEqual(suiteBusy(x.g), { systemId: "S13" });
-  await assert.rejects(runSuite(x.g, { systemId: "other", sha: x.sha }), { message: "the suite of system S13 is running; one suite runs at a time" });
-  controller.abort(); await running;
-  assert.equal(suiteBusy(x.g), null); assert.equal(fs.existsSync(lock), false);
-  x.write("suite.mjs", "process.exit(4)\n"); x.git("add", "suite.mjs"); x.git("commit", "-qm", "failure");
-  await runSuite(x.g, { systemId: "S13", sha: x.g.git.headSha() }); assert.equal(fs.existsSync(lock), false);
+  const refusal = (error) => error instanceof Refusal && error.message === "the suite of system S13 is running; one suite runs at a time";
+  try {
+    while (!fs.existsSync(lock)) await new Promise(r => setTimeout(r, 10));
+    assert.deepEqual(suiteBusy(x.g), { systemId: "S13" });
+    await assert.rejects(runSuite(x.g, { systemId: "S13", sha: x.sha }), refusal);
+    await assert.rejects(runSuite(x.g, { systemId: "other", sha: x.sha }), refusal);
+    controller.abort(); await running;
+    assert.equal(suiteBusy(x.g), null); assert.equal(fs.existsSync(lock), false);
+    x.write("suite.mjs", "process.exit(4)\n"); x.git("add", "suite.mjs"); x.git("commit", "-qm", "failure");
+    await runSuite(x.g, { systemId: "S13", sha: x.g.git.headSha() });
+    assert.equal(suiteBusy(x.g), null); assert.equal(fs.existsSync(lock), false);
+  } finally {
+    controller.abort();
+    await running;
+  }
 });
 
 test("dead and malformed lock files are taken over", async (t) => {
