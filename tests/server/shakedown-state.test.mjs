@@ -102,7 +102,7 @@ test("2.8 refusal rule 8: a system cut from a branch the galaxy does not hold is
     const { planetId } = assignPlanet(w.g, { systemId, streamId: "o", mission: "outside", territory: [], dependsOn: [], byHand: true });
     append(w.g.db, { kind: "planet.delivered", system_id: systemId, planet_id: planetId, payload: { planet_sha: w.g.git.revParse(`system/${systemId}/integration`) } });
     w.git("switch", "main"); assert.equal(w.g.git.isAncestor(baseSha, w.g.git.revParse("main")), false);
-    const view = shakedownView(w.g, systemId); assert.equal(view.refusal, `system ${systemId} was cut from a commit the galaxy (main) does not hold: merge that branch into main first`); assert.equal(view.status, "none"); assert.deepEqual(systemActions(w.g, systemId), []); stable(w);
+    const view = shakedownView(w.g, systemId); assert.equal(view.refusal, `system ${systemId} was cut from a commit the galaxy (main) does not hold: merge that branch into main first`); assert.equal(view.status, "none"); assert.deepEqual(systemActions(w.g, systemId), []); assert.deepEqual(showSystem(w.g, systemId).system_actions, []); stable(w);
   } finally { w.cleanup(); }
 });
 test("2.8b refusal rule 8: git failing to answer refuses", async () => {
@@ -117,7 +117,7 @@ test("2.9 refusal rule 9: a ground stop refuses with its message", async () => {
   } finally { w.cleanup(); }
 });
 test("2.10 refusal rule 10: a shakedown under way refuses", async () => {
-  const w = await world(); try { started(w, 1, process.pid); const view = shakedownView(w.g, w.systemId); assert.equal(view.refusal, `a shakedown of system ${w.systemId} is under way`); assert.equal(view.status, "taking_in"); assert.deepEqual(systemActions(w.g, w.systemId), []); stable(w); } finally { w.cleanup(); }
+  const w = await world(); try { started(w, 1, process.pid); const view = shakedownView(w.g, w.systemId); assert.equal(view.refusal, `a shakedown of system ${w.systemId} is under way`); assert.equal(view.status, "taking_in"); assert.deepEqual(systemActions(w.g, w.systemId), []); assert.deepEqual(showSystem(w.g, w.systemId).system_actions, []); stable(w); } finally { w.cleanup(); }
 });
 test("2.11 refusal rule 11: an open landing refuses", async () => {
   const w = await world(); try { event(w, "landing.opened", { number: 7, url: "https://example/7", remote: "origin", branch: "main", head_sha: "h", overruled: [], note: "" });
@@ -143,7 +143,7 @@ test("5. an open round advances through taking in, suite, and reading", async ()
     const galaxy = takenIn(w); view = shakedownView(w.g, w.systemId); assert.deepEqual([view.status, view.hq_sha, view.galaxy_sha, shakedownLine(view, landingView(w.g, w.systemId))], ["suite", galaxy.payload.hq_sha, galaxy.payload.galaxy_sha, "shakedown: running the suite"]);
     suite(w); view = shakedownView(w.g, w.systemId); assert.deepEqual([view.status, view.provider, view.voyage_id, shakedownLine(view, landingView(w.g, w.systemId))], ["reading", null, null, "shakedown: the orchestrator is reading"]);
     append(w.g.db, { kind: "voyage.launched", system_id: w.systemId, voyage_id: "shake-1", provider: "fake", payload: { role: "shakedown", round: 1, provider: "fake", owner_pid: 2147483646 } });
-    view = shakedownView(w.g, w.systemId); assert.equal(view.provider, "fake"); assert.equal(view.voyage_id, "shake-1"); assert.deepEqual(view.suite, { passed: true, exit_code: 0, duration_ms: 12, timed_out: false, command: "npm test", tail: "tail" }); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown: the orchestrator is reading (fake)"); stable(w);
+    view = shakedownView(w.g, w.systemId); assert.equal(view.status, "reading"); assert.equal(view.provider, "fake"); assert.equal(view.voyage_id, "shake-1"); assert.deepEqual(view.suite, { passed: true, exit_code: 0, duration_ms: 12, timed_out: false, command: "npm test", tail: "tail" }); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown: the orchestrator is reading (fake)"); stable(w);
   } finally { w.cleanup(); }
 });
 
@@ -160,28 +160,28 @@ test("6. recorded results expose findings, suite lines, and landing actions", as
 });
 
 test("6b. one blocking finding reads 1 blocking problem", async () => {
-  const w = await world(); try { reviewed(w, "problems", 1, [finding(1), finding(2, "note")]); const view = shakedownView(w.g, w.systemId); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown found 1 blocking problem"); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown", "land_anyway"]); stable(w); } finally { w.cleanup(); }
+  const w = await world(); try { reviewed(w, "problems", 1, [finding(1), finding(2, "note")]); const view = shakedownView(w.g, w.systemId); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown found 1 blocking problem"); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown", "land_anyway"]); assert.deepEqual(showSystem(w.g, w.systemId).system_actions, ["shakedown", "land_anyway"]); stable(w); } finally { w.cleanup(); }
 });
 
 test("7a. a recorded pass is not stale while both heads are where it recorded them", async () => {
-  const w = await world(); try { reviewed(w); const view = shakedownView(w.g, w.systemId); assert.equal(view.stale, false); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown passed: ready to land"); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown", "land"]); stable(w);
+  const w = await world(); try { reviewed(w); const view = shakedownView(w.g, w.systemId); assert.equal(view.stale, false); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown passed: ready to land"); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown", "land"]); assert.deepEqual(showSystem(w.g, w.systemId).system_actions, ["shakedown", "land"]); stable(w);
   } finally { w.cleanup(); }
 });
 test("7b. a new commit on the Fleet HQ branch alone makes a recorded pass stale", async () => {
   const w = await world(); try { const record = reviewed(w); const hq = `system/${w.systemId}/integration`; const before = w.g.git.revParse(hq); const next = w.git("commit-tree", "-m", "hq moves", "-p", before, `${before}^{tree}`); w.git("branch", "-f", hq, next); assert.equal(w.g.git.revParse("main"), record.payload.galaxy_sha);
-    const view = shakedownView(w.g, w.systemId); assert.equal(view.stale, true); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown passed: ready to land (stale: run the shakedown again)"); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown"]); stable(w);
+    const view = shakedownView(w.g, w.systemId); assert.equal(view.stale, true); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown passed: ready to land (stale: run the shakedown again)"); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown"]); assert.deepEqual(showSystem(w.g, w.systemId).system_actions, ["shakedown"]); stable(w);
   } finally { w.cleanup(); }
 });
 test("7c. a new commit on the galaxy branch alone makes a recorded pass stale", async () => {
   const w = await world(); try { const record = reviewed(w); w.write("galaxy.txt", "galaxy moves\n"); w.git("add", "galaxy.txt"); w.git("commit", "-qm", "galaxy moves"); assert.equal(w.g.git.revParse(`system/${w.systemId}/integration`), record.payload.hq_sha);
-    const view = shakedownView(w.g, w.systemId); assert.equal(view.stale, true); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown passed: ready to land (stale: run the shakedown again)"); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown"]); stable(w);
+    const view = shakedownView(w.g, w.systemId); assert.equal(view.stale, true); assert.equal(shakedownLine(view, landingView(w.g, w.systemId)), "shakedown passed: ready to land (stale: run the shakedown again)"); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown"]); assert.deepEqual(showSystem(w.g, w.systemId).system_actions, ["shakedown"]); stable(w);
   } finally { w.cleanup(); }
 });
 test("7d. a recorded pass is stale when the galaxy cannot be resolved", async () => {
   const w = await worldWithStreams([stream("a")], (config) => { config.landing = { via: "pull_request", branch: "missing", remote: "origin" }; }); try {
     append(w.g.db, { kind: "planet.delivered", system_id: w.systemId, planet_id: w.planetOf("a"), payload: { planet_sha: "sha" } });
     event(w, "system.reviewed", { round: 1, voyage_id: "shake-1", hq_sha: w.g.git.revParse(`system/${w.systemId}/integration`), galaxy_sha: "missing", result: "passed", overview: "round 1", findings: [] });
-    const view = shakedownView(w.g, w.systemId); assert.equal(view.stale, true); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown"]); stable(w);
+    const view = shakedownView(w.g, w.systemId); assert.equal(view.stale, true); assert.deepEqual(systemActions(w.g, w.systemId), ["shakedown"]); assert.deepEqual(showSystem(w.g, w.systemId).system_actions, ["shakedown"]); stable(w);
   } finally { w.cleanup(); }
 });
 
@@ -232,6 +232,8 @@ test("14. clearShakedownTrouble returns events without appending them", async ()
     append(w.g.db, { kind: "decision.opened", system_id: w.systemId, planet_id: w.planetOf("a"), payload: { kind: "rate_limited", target_kind: "planet", target_id: w.planetOf("a"), reasoning: "planet" } });
     const before = w.g.db.all("events.all").length; const events = clearShakedownTrouble(w.g, w.systemId, "again"); assert.equal(w.g.db.all("events.all").length, before);
     const ids = w.g.db.all("decisions.pendingByTarget", { target_id: w.systemId }).filter((decision) => decision.target_kind === "system" && decision.kind !== "main_tree_changed").map((decision) => decision.id).sort((a, b) => a - b);
+    assert.equal(ids.length, 4);
+    assert.deepEqual(events.map((item) => item.kind), ["voyage.superseded", "decision.resolved", "decision.resolved", "decision.resolved", "decision.resolved"]);
     assert.deepEqual(events, [{ kind: "voyage.superseded", system_id: w.systemId, voyage_id: "shake", payload: {} }, ...ids.map((decision_id) => ({ kind: "decision.resolved", system_id: w.systemId, payload: { decision_id, outcome: "again" } }))]); stable(w);
   } finally { w.cleanup(); }
 });
