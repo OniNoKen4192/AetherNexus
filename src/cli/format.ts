@@ -79,7 +79,7 @@ export function shakedownLines(systemId: string, result: ShakedownResult): strin
       const tail = result.suite.tail.replace(/\r\n?/g, "\n").split("\n").slice(-20);
       return [`shakedown: the suite failed for ${systemId} (${ending})`, ...tail];
     }
-    case "galaxy_conflict": return [`the galaxy conflicts with Fleet HQ: ${result.files.length} ${result.files.length === 1 ? "file" : "files"}`, ...result.files.map((file) => `  - ${file.path} (${file.kind})`), "a decision is open on the system"];
+    case "galaxy_conflict": return [`the galaxy conflicts with Fleet HQ: ${result.files.length} ${result.files.length === 1 ? "file" : "files"}`, ...result.files.map((file) => `  - ${file.path} (${file.kind.replaceAll("_", " ")})`), "a decision is open on the system"];
     case "rejected": return ["shakedown rejected:", ...result.findings.map((finding) => `  - ${finding}`), ...(result.decision ? ["a decision is open on the system"] : [])];
     case "failed": return [`the shakedown failed: ${reasonWord(result.reason)}`];
     case "recalled": return [`recalled: ${reasonWord(result.reason)}`];

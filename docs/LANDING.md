@@ -7,7 +7,7 @@ A system's work gathers at Fleet HQ, its integration branch, as each stream's tr
 `nexus shakedown run <system-id>` (or `Run shakedown` on the Bridge) may run once every stream has delivered, every task is docked or cancelled, nothing is in flight in the system and no decision is open on it. It has three stages:
 
 1. **Fleet HQ takes in the galaxy.** The galaxy's branch is merged into Fleet HQ, so what is tried is what `main` will hold. If the two conflict, nothing is merged and a decision opens on the system (see "A galaxy conflict" below).
-2. **The suite runs once**, in a worktree of its own (`.nexus/worktrees/<system-id>/shakedown`), at exactly the commit stage 1 produced. One suite runs at a time on the machine, whatever the number of systems.
+2. **The suite runs once**, in a worktree of its own (`.nexus/worktrees/<system-id>/shakedown`), at exactly the commit stage 1 produced. One suite runs at a time in a galaxy, whatever the number of systems (two galaxies on one machine do not wait for each other).
 3. **The orchestrator reads the system** at that commit, with the suite's result in hand, and reports findings. Each finding is `blocking` or a `note`, and says where it is, what is wrong, what follows from it and the ways forward.
 
 The result is one of three:

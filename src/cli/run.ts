@@ -277,7 +277,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "system land": {
       const systemId = need(rest[0], "<system-id>");
       if (o.overrule && !o.note) throw new Refusal("give --note with --overrule");
-      const r = await landSystem(g, { systemId, ...(o.overrule ? { overrule: true, note: o.note } : {}) });
+      const r = await landSystem(g, { systemId, ...(o.overrule ? { overrule: true } : {}), ...(o.note ? { note: o.note } : {}) });
       out(r, () => landingLines(r).join("\n"));
       if (r.outcome === "closed") process.exitCode = 2;
       return;

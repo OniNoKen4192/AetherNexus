@@ -152,12 +152,13 @@ test("the child receives a cleaned environment and preserves other variables", a
   }
 });
 
-test("a timed out suite ends its process tree and releases the lock", { timeout: 15_000 }, async (t) => {
+test("a timed out suite ends its process tree and releases the lock", { timeout: 30_000 }, async (t) => {
   const script = "import{spawn}from'node:child_process';import fs from'node:fs';const c=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{detached:false});fs.writeFileSync('child.pid',String(c.pid));setTimeout(()=>{},60000)\n";
   const x = await fixture(t, { "suite.mjs": script });
   const pidFile = path.join(suiteWorktree(x.g, "S11"), "child.pid");
   try {
-    const result = await runSuite(x.g, { systemId: "S11", sha: x.sha, timeoutMs: 1000 });
+    // 4 s, not 1: under the full suite's load the script needs more than a second to start its child and write the pid.
+    const result = await runSuite(x.g, { systemId: "S11", sha: x.sha, timeoutMs: 4000 });
     assert.equal(result.timedOut, true); assert.equal(result.passed, false); assert.equal(result.exitCode, null);
     assert.equal(suiteBusy(x.g), null); assert.equal(fs.existsSync(path.join(x.g.paths.stateDir, "suite.json")), false);
     const pid = Number(fs.readFileSync(pidFile, "utf8"));

@@ -17,7 +17,8 @@ import { approveMap, drawMap } from "../../dist/server/commands/map.js";
 import { runShakedown } from "../../dist/server/commands/shakedown.js";
 import { landingView, shakedownView } from "../../dist/server/commands/shakedown-state.js";
 import { sendSurvey } from "../../dist/server/commands/survey.js";
-import { showSystem } from "../../dist/server/commands/system.js";
+import { createSystem, showSystem } from "../../dist/server/commands/system.js";
+import { runVoyage } from "../../dist/server/dispatch.js";
 import { hqWorktree, sendSupplies, sendTransfer } from "../../dist/server/commands/transfer.js";
 import { resumeTraffic, stopTraffic } from "../../dist/server/commands/traffic.js";
 
@@ -260,5 +261,20 @@ test("a landed system refuses work; lifting a stop is not refused", async () => 
   stopTraffic(w.g, { target: "system", id: w.systemId });
   assert.doesNotThrow(() => resumeTraffic(w.g, { target: "system", id: w.systemId }));
   assert.deepEqual([shakedownView(w.g, w.systemId).refusal, showSystem(w.g, w.systemId).system_actions], [`system ${w.systemId} has landed`, []]);
+  finish(w);
+});
+
+test("a drawing flying in another system while this one lands is not asked about the landing's move of HEAD", async () => {
+  const w = await passedWorld();
+  const other = createSystem(w.g, { slug: "other", title: "Other", brief: "fixture", seed: 2 }).systemId;
+  const hq = hqHead(w); let landed = null;
+  w.g.adapters.fake = { id: "fake", roles: ["implement", "review", "plan", "map", "shakedown"], classify: () => "unknown", dispatch: async function* () {
+    landed = await land(w);
+    yield { kind: "done", ts: new Date().toISOString(), data: { report: { status: "DRAWN", raw: "MAP: DRAWN\n" } } };
+  } };
+  const out = await runVoyage(w.g, { role: "map", systemId: other, provider: "fake", worktree: w.dir, touch: [], recallPollMs: 20, job: { role: "map", specPath: "", specText: "", prompt: "", round: 1 } });
+  assert.equal(landed?.outcome, "landed"); assert.equal(w.git("rev-parse", "HEAD"), hq, "HEAD moved during the flight");
+  assert.ok(out.done, "the drawing came back");
+  assert.deepEqual(w.g.db.all("decisions.pending").map((d) => d.kind), [], "no main-tree question");
   finish(w);
 });
