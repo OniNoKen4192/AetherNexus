@@ -13,8 +13,11 @@ export const planetReducers: Record<string, Reducer> = {
   },
   // The owner changed what the planet is for or where it may work. The event carries the whole resulting values.
   "planet.amended": (db, ev) => {
-    const p = ev.payload as { mission: string; territory: string[]; tasks_from: string };
+    const p = ev.payload as { mission: string; territory: string[]; tasks_from: string; depends_on?: string[]; provides?: string | null };
     db.run("planets.amend", { id: ev.planet_id!, mission: p.mission, territory: JSON.stringify(p.territory), tasks_from: p.tasks_from, last_event_id: ev.id });
+    // Present only when the owner changed them: an amend from before 2026-12-09 says nothing about either.
+    if (p.depends_on !== undefined) db.run("planets.amendDependsOn", { id: ev.planet_id!, depends_on: JSON.stringify(p.depends_on) });
+    if (p.provides !== undefined) db.run("planets.amendProvides", { id: ev.planet_id!, provides: p.provides });
   },
   // A survey charted the planet's moons. A planet is surveyed once.
   "planet.surveyed": (db, ev) => {

@@ -31,7 +31,7 @@ const boolean = (optional = false): Field => ({ type: "boolean", ...(optional ? 
 const COMMANDS: Record<string, Definition> = {
   "system.create": { fields: { slug: s(), title: s(), brief: s(), kind: s(true, ["feature", "bug"]), seed: { type: "integer", optional: true }, byHand: boolean(true) }, run: (g, _r, i) => createSystem(g, i as Parameters<typeof createSystem>[1]) },
   "planet.assign": { fields: { systemId: s(), streamId: s(), mission: s(), territory: strings(), dependsOn: strings(true), provides: s(true), planetName: s(true), byHand: boolean(true) }, run: (g, _r, i) => assignPlanet(g, i as Parameters<typeof assignPlanet>[1]) },
-  "planet.amend": { fields: { planetId: s(), mission: s(true), territory: strings(true), tasksFrom: s(true, ["survey", "hand"]) }, run: (g, _r, i) => amendPlanet(g, i as Parameters<typeof amendPlanet>[1]) },
+  "planet.amend": { fields: { planetId: s(), mission: s(true), territory: strings(true), dependsOn: strings(true), provides: s(true), tasksFrom: s(true, ["survey", "hand"]) }, run: (g, _r, i) => amendPlanet(g, i as Parameters<typeof amendPlanet>[1]) },
   "moon.assign": { fields: { planetId: s(), specPath: s(), moonName: s(true) }, run: (g, _r, i) => {
     const target = path.resolve(g.repoRoot, i["specPath"] as string);
     const rel = path.relative(path.resolve(g.repoRoot), target);

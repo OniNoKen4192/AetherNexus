@@ -50,6 +50,8 @@ export const STATEMENTS = {
   "ships.release": "UPDATE ships SET status = 'idle', voyage_count = voyage_count + @inc, last_event_id = @last_event_id WHERE id = @id",
   "planets.assign": "UPDATE planets SET body_status = 'assigned', stream_id = @stream_id, mission = @mission, territory = @territory, depends_on = @depends_on, branch = @branch, worktree = @worktree, tasks_from = @tasks_from, provides = @provides, status = 'open', last_event_id = @last_event_id WHERE id = @id",
   "planets.amend": "UPDATE planets SET mission = @mission, territory = @territory, tasks_from = @tasks_from, last_event_id = @last_event_id WHERE id = @id",
+  "planets.amendDependsOn": "UPDATE planets SET depends_on = @depends_on WHERE id = @id",
+  "planets.amendProvides": "UPDATE planets SET provides = @provides WHERE id = @id",
   "planets.setSurveyed": "UPDATE planets SET surveyed_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
   "planets.byStream": "SELECT * FROM planets WHERE system_id = @system_id AND stream_id = @stream_id",
   "planets.setCargo": "UPDATE planets SET cargo_event_id = @event_id, cargo_sha = @sha, last_event_id = @event_id WHERE id = @id",

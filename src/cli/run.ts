@@ -36,8 +36,9 @@ const USAGE = `usage: nexus [--json] <command>
   init [--force]
   system create <slug> --title <t> (--brief <file> | --brief-text <text>) [--kind feature|bug] [--seed <n>] [--by-hand]
   system show <system-id>
-  planet assign <system-id> --stream <id> [--mission <m>] [--territory <glob>]... [--depends-on <stream>]... [--provides <text>] [--planet <name>] [--by-hand]
-  planet amend <planet-id> [--mission <m>] [--territory <glob>]... [--by-survey | --by-hand]
+  planet assign <system-id> --stream <id> [--mission <m> | --mission-file <path>] [--territory <glob>]... [--depends-on <stream>]... [--provides <text>] [--planet <name>] [--by-hand]
+  planet amend <planet-id> [--mission <m> | --mission-file <path>] [--territory <glob>]... [--depends-on <stream>]... [--provides <text>] [--by-survey | --by-hand]
+      (--depends-on replaces the list; --depends-on none clears it)
   moon assign <planet-id> <spec-path> [--moon <name>]
   delivery send <task-id> [--provider <p>] [--override] [--refuel] [--quiet]
   customs send <task-id> [--provider <p>] [--override] [--quiet]
@@ -127,7 +128,7 @@ function parse(argv: string[]) {
       options: {
         json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
-        stream: { type: "string" }, mission: { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
+        stream: { type: "string" }, mission: { type: "string" }, "mission-file": { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
         provider: { type: "string" }, note: { type: "string" }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
       },
     });
@@ -138,6 +139,18 @@ type Opts = ReturnType<typeof parse>["values"];
 function need(v: string | undefined, what: string): string {
   if (v === undefined || v === "") throw new Refusal(`missing ${what}`);
   return v;
+}
+
+/** A planet's mission from the command line: the text itself, or a file's (a long mission does not survive a shell's quoting). */
+function missionOf(o: Opts): string | undefined {
+  if (o["mission-file"] === undefined) return o.mission;
+  if (o.mission !== undefined) throw new Refusal("give at most one of --mission or --mission-file");
+  let text: string;
+  try { text = fs.readFileSync(path.resolve(o["mission-file"]), "utf8"); }
+  catch (e) { throw new Refusal(`cannot read the mission file '${o["mission-file"]}': ${(e as Error).message}`); }
+  text = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+  if (text === "") throw new Refusal(`the mission file '${o["mission-file"]}' is empty`);
+  return text;
 }
 
 function transferMessage(result: TransferResult, kind: "transfer" | "supplies", planetName: string): string {
@@ -256,13 +269,15 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       return out(r, () => [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines(r)].join("\n"));
     }
     case "planet assign": {
-      const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: o.mission ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.provides !== undefined ? { provides: o.provides } : {}), ...(o.planet ? { planetName: o.planet } : {}), ...(o["by-hand"] ? { byHand: true } : {}) });
+      const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: missionOf(o) ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.provides !== undefined ? { provides: o.provides } : {}), ...(o.planet ? { planetName: o.planet } : {}), ...(o["by-hand"] ? { byHand: true } : {}) });
       return out(r, () => `assigned planet ${r.planetId} on ${r.branch}${r.discovered ? " (discovered)" : ""}`);
     }
     case "planet amend": {
       if (o["by-hand"] && o["by-survey"]) throw new Refusal("give at most one of --by-survey or --by-hand");
-      const r = amendPlanet(g, { planetId: need(rest[0], "<planet-id>"), ...(o.mission !== undefined ? { mission: o.mission } : {}), ...(o.territory !== undefined ? { territory: o.territory } : {}), ...(o["by-hand"] ? { tasksFrom: "hand" as const } : o["by-survey"] ? { tasksFrom: "survey" as const } : {}) });
-      return out(r, () => `amended planet ${r.planetId}: tasks by ${r.tasksFrom}, territory ${r.territory.length ? r.territory.join(", ") : "(none)"}`);
+      const mission = missionOf(o);
+      const dependsOn = o["depends-on"] === undefined ? undefined : o["depends-on"].filter((stream) => stream.toLowerCase() !== "none");
+      const r = amendPlanet(g, { planetId: need(rest[0], "<planet-id>"), ...(mission !== undefined ? { mission } : {}), ...(o.territory !== undefined ? { territory: o.territory } : {}), ...(dependsOn !== undefined ? { dependsOn } : {}), ...(o.provides !== undefined ? { provides: o.provides } : {}), ...(o["by-hand"] ? { tasksFrom: "hand" as const } : o["by-survey"] ? { tasksFrom: "survey" as const } : {}) });
+      return out(r, () => `amended planet ${r.planetId}: tasks by ${r.tasksFrom}, territory ${r.territory.length ? r.territory.join(", ") : "(none)"}, depends on ${r.dependsOn.length ? r.dependsOn.join(", ") : "nothing"}`);
     }
     case "moon assign": {
       const r = assignMoon(g, { planetId: need(rest[0], "<planet-id>"), specPath: need(rest[1], "<spec-path>"), ...(o.moon ? { moonName: o.moon } : {}) });
