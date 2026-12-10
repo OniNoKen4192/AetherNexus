@@ -5,11 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { parseMapReport } from "../../dist/providers/adapter.js";
 import { createClaudeAdapter } from "../../dist/providers/claude-sdk/index.js";
-import { buildCodexArgs, createCodexAdapter } from "../../dist/providers/codex-mcp/index.js";
+import { buildCodexArgs, createCodexAdapter } from "../../dist/providers/codex-exec/index.js";
 import { createFakeAdapter } from "../../dist/providers/fake/index.js";
 import { buildAdapters } from "../../dist/providers/index.js";
 import { parseMap } from "../../dist/validate/map-check.js";
 import { makeRepo } from "../helpers.mjs";
+import { codexRun } from "../fixtures/codex-run.mjs";
 
 const scripts = path.join(process.cwd(), "tests", "fixtures", "scripts");
 const mapJob = (extra = {}) => ({ voyageId: "v", role: "map", specPath: "", specText: "", prompt: "MAP OF SYSTEM: nexus\n", round: 1, ...extra });
@@ -49,31 +50,20 @@ test("Claude review retains Bash in its tool list for map support", async () => 
 });
 
 test("Codex map args are read-only, use only the job model, and ignore a previous session", () => {
-  const schema = { properties: { prompt: {}, cwd: {}, sandbox: {}, "approval-policy": {}, model: {}, threadId: {} } };
-  const config = { adapter: "codex-mcp", models: { sol: "x", default: "y" } };
+  const config = { adapter: "codex-exec", models: { sol: "x", default: "y" } };
   const job = mapJob({ model: "m1", specText: "- **Model hint**: sol", previousSessionId: "old" });
-  const args = buildCodexArgs(job, ctx("/map-root"), schema, config);
-  assert.equal(args.sandbox, "read-only");
-  assert.equal(args.model, "m1");
-  assert.equal(args.prompt, job.prompt);
-  assert.equal(args.cwd, "/map-root");
-  assert.equal("threadId" in args, false);
-  assert.equal("model" in buildCodexArgs({ ...job, model: undefined }, ctx(), schema, config), false);
+  assert.deepEqual(buildCodexArgs(job, config), ["exec", "--json", "-c", "sandbox_mode=read-only", "-c", "approval_policy=never", "-m", "m1", "-"]);
+  assert.equal(buildCodexArgs({ ...job, model: undefined }, config).includes("-m"), false);
 });
 
-test("Codex map dispatch uses codex, parses questions, and emits no file changes", async () => {
+test("Codex map dispatch starts a new session, parses questions, and emits no file changes", async () => {
   const repo = makeRepo();
-  const calls = [];
-  const client = {
-    async connect() {},
-    async listTools() { return { tools: [{ name: "codex", inputSchema: { properties: { prompt: {}, cwd: {}, sandbox: {}, "approval-policy": {} } } }] }; },
-    async callTool(call) { calls.push(call); return { content: [{ type: "text", text: "MAP: QUESTIONS\ncheck this" }] }; },
-    async close() {},
-  };
+  const s = codexRun({ reply: "MAP: QUESTIONS\ncheck this" });
   try {
     repo.write("uncommitted.txt", "dirty\n");
-    const events = await collect(createCodexAdapter("codex", { adapter: "codex-mcp" }, { makeClient: async () => client }).dispatch(mapJob({ previousSessionId: "old" }), ctx(repo.dir)));
-    assert.equal(calls[0].name, "codex");
+    const job = mapJob({ previousSessionId: "old" });
+    const events = await collect(createCodexAdapter("codex", { adapter: "codex-exec" }, { run: s.run }).dispatch(job, ctx(repo.dir)));
+    assert.equal(s.calls[0].args[1], "--json"); assert.equal(s.calls[0].cwd, repo.dir); assert.equal(s.calls[0].prompt, job.prompt);
     assert.equal(events.some((event) => event.kind === "file_changed"), false);
     assert.equal(events.find((event) => event.kind === "done").data.report.status, "QUESTIONS");
   } finally { repo.cleanup(); }
@@ -121,7 +111,7 @@ test("fake map follows a round redirect for a second drawing", async () => {
 
 test("all configured provider adapters list the map role", () => {
   const config = { providers: {
-    fake: { adapter: "fake" }, claude: { adapter: "claude-sdk", auth: "login" }, codex: { adapter: "codex-mcp" },
+    fake: { adapter: "fake" }, claude: { adapter: "claude-sdk", auth: "login" }, codex: { adapter: "codex-exec" },
   } };
   for (const adapter of Object.values(buildAdapters(config, { scriptsDir: scripts }))) assert.ok(adapter.roles.includes("map"), adapter.id);
 });

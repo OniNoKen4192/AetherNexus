@@ -5,10 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { parseSurveyReport } from "../../dist/providers/adapter.js";
 import { createClaudeAdapter } from "../../dist/providers/claude-sdk/index.js";
-import { buildCodexArgs, createCodexAdapter } from "../../dist/providers/codex-mcp/index.js";
+import { buildCodexArgs, createCodexAdapter } from "../../dist/providers/codex-exec/index.js";
 import { createFakeAdapter } from "../../dist/providers/fake/index.js";
 import { buildAdapters } from "../../dist/providers/index.js";
 import { makeRepo } from "../helpers.mjs";
+import { codexRun } from "../fixtures/codex-run.mjs";
 
 const scripts = path.join(process.cwd(), "tests", "fixtures", "scripts");
 const planJob = (extra = {}) => ({ voyageId: "v", role: "plan", specPath: "", specText: "", prompt: "SURVEY OF STREAM: b\n", round: 1, ...extra });
@@ -45,24 +46,16 @@ test("Claude review retains Bash in its tool list", async () => {
 });
 
 test("Codex plan args are read-only, use only the job model, and ignore a previous session", () => {
-  const schema = { properties: { prompt: {}, cwd: {}, sandbox: {}, "approval-policy": {}, model: {}, threadId: {} } };
-  const config = { adapter: "codex-mcp", models: { sol: "x", default: "y" } };
+  const config = { adapter: "codex-exec", models: { sol: "x", default: "y" } };
   const job = planJob({ model: "m1", specText: "- **Model hint**: sol", previousSessionId: "old" });
-  const args = buildCodexArgs(job, ctx("/survey-root"), schema, config);
-  assert.equal(args.sandbox, "read-only"); assert.equal(args.model, "m1"); assert.equal(args.cwd, "/survey-root"); assert.equal("threadId" in args, false);
-  assert.equal("model" in buildCodexArgs({ ...job, model: undefined }, ctx(), schema, config), false);
+  assert.deepEqual(buildCodexArgs(job, config), ["exec", "--json", "-c", "sandbox_mode=read-only", "-c", "approval_policy=never", "-m", "m1", "-"]);
+  assert.equal(buildCodexArgs({ ...job, model: undefined }, config).includes("-m"), false);
 });
 
 test("Codex plan dispatch parses concerns and emits no file changes", async () => {
-  const calls = [];
-  const client = {
-    async connect() {},
-    async listTools() { return { tools: [{ name: "codex", inputSchema: { properties: { prompt: {}, cwd: {}, sandbox: {}, "approval-policy": {} } } }] }; },
-    async callTool(call) { calls.push(call); return { content: [{ type: "text", text: "SURVEY: CONCERNS\ncheck this" }] }; },
-    async close() {},
-  };
-  const events = await collect(createCodexAdapter("codex", { adapter: "codex-mcp" }, { makeClient: async () => client }).dispatch(planJob({ previousSessionId: "old" }), ctx()));
-  assert.equal(calls[0].name, "codex");
+  const s = codexRun({ reply: "SURVEY: CONCERNS\ncheck this" });
+  const events = await collect(createCodexAdapter("codex", { adapter: "codex-exec" }, { run: s.run }).dispatch(planJob({ previousSessionId: "old" }), ctx()));
+  assert.equal(s.calls[0].args[1], "--json", "a survey starts a new session, never a resume");
   assert.equal(events.some((event) => event.kind === "file_changed"), false);
   assert.equal(events.at(-1).data.report.status, "CONCERNS");
 });
@@ -96,7 +89,7 @@ test("fake plan follows a round redirect", async () => {
 
 test("all adapters built from config list the plan role", () => {
   const config = { providers: {
-    fake: { adapter: "fake" }, claude: { adapter: "claude-sdk", auth: "login" }, codex: { adapter: "codex-mcp" }, placeholder: { adapter: "future" },
+    fake: { adapter: "fake" }, claude: { adapter: "claude-sdk", auth: "login" }, codex: { adapter: "codex-exec" }, older: { adapter: "codex-mcp" }, placeholder: { adapter: "future" },
   } };
   for (const adapter of Object.values(buildAdapters(config, { scriptsDir: scripts }))) assert.ok(adapter.roles.includes("plan"), adapter.id);
 });
@@ -121,16 +114,10 @@ test("fake plan prefers the stream script over a default survey script in the sa
 test("Codex plan emits no file_changed in a repository with uncommitted files", async () => {
   const repo = makeRepo();
   const sessionsRoot = fs.mkdtempSync(path.join(os.tmpdir(), "codex-sessions-"));
-  const replies = ["VERDICT: APPROVE\nok", "SURVEY: CONCERNS\ncheck this"];
-  const client = {
-    async connect() {},
-    async listTools() { return { tools: [{ name: "codex", inputSchema: { properties: { prompt: {}, cwd: {}, sandbox: {}, "approval-policy": {} } } }] }; },
-    async callTool() { return { content: [{ type: "text", text: replies.shift() }] }; },
-    async close() {},
-  };
+  const s = codexRun({ reply: "VERDICT: APPROVE\nok" }, { reply: "SURVEY: CONCERNS\ncheck this" });
   try {
     repo.write("uncommitted.txt", "dirty\n");
-    const adapter = createCodexAdapter("codex", { adapter: "codex-mcp" }, { makeClient: async () => client, sessionsRoot });
+    const adapter = createCodexAdapter("codex", { adapter: "codex-exec" }, { run: s.run, sessionsRoot });
     const reviewEvents = await collect(adapter.dispatch({ ...planJob(), role: "review" }, ctx(repo.dir)));
     assert.ok(reviewEvents.some((event) => event.kind === "file_changed" && event.data.path === "uncommitted.txt"));
     const planEvents = await collect(adapter.dispatch(planJob(), ctx(repo.dir)));

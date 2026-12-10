@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import path from "node:path";
-import { codexSessionsRoot, readCodexFuel } from "../../dist/providers/codex-mcp/fuel.js";
+import { codexSessionsRoot, readCodexFuel } from "../../dist/providers/codex-exec/fuel.js";
 
 const fixtureRoot = path.join(process.cwd(), "tests", "fixtures", "codex-sessions");
 const fixtureId = "01a1e11a-deaf-7e60-a634-bf3cc2f96ec0";

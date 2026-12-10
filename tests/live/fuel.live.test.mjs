@@ -43,27 +43,12 @@ test("live: fuel readings from the Claude SDK", { skip: !live, timeout: 300_000 
   } finally { repo.cleanup(); }
 });
 
-test("live: fuel readings from codex mcp-server", { skip: !live, timeout: 300_000 }, async () => {
-  const { createCodexAdapter } = await import("../../dist/providers/codex-mcp/index.js");
-  const { codexSessionsRoot } = await import("../../dist/providers/codex-mcp/fuel.js");
-  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
-  const notifications = {}; const notifiedLimits = [];
-  const findLimits = (v, depth = 0) => { if (!v || typeof v !== "object" || depth > 6) return; if (v.rate_limits && typeof v.rate_limits === "object") notifiedLimits.push(v.rate_limits); for (const k of Object.keys(v)) findLimits(v[k], depth + 1); };
-  const makeClient = async (cwd) => {
-    const transport = new StdioClientTransport({ command: "codex", args: ["mcp-server"], cwd, stderr: "pipe" });
-    transport.stderr?.on("data", () => {});
-    const client = new Client({ name: "nexus", version: "0.1.0" });
-    client.fallbackNotificationHandler = async (n) => {
-      const inner = n?.params?.msg?.type; const key = inner ? `${n.method} / ${inner}` : String(n?.method);
-      notifications[key] = (notifications[key] ?? 0) + 1; findLimits(n?.params);
-    };
-    await client.connect(transport);
-    return client;
-  };
+test("live: fuel readings from codex exec", { skip: !live, timeout: 300_000 }, async () => {
+  const { createCodexAdapter } = await import("../../dist/providers/codex-exec/index.js");
+  const { codexSessionsRoot } = await import("../../dist/providers/codex-exec/fuel.js");
   const repo = makeRepo();
   try {
-    const adapter = createCodexAdapter("codex", { adapter: "codex-mcp", models: { default: "gpt-5.6-luna" } }, { makeClient });
+    const adapter = createCodexAdapter("codex", { adapter: "codex-exec", models: { default: "gpt-5.6-luna" } });
     const events = await collect(adapter, job(), repo.dir);
     const done = events.find((e) => e.kind === "done");
     const threadId = done?.data?.session_id;
@@ -71,8 +56,6 @@ test("live: fuel readings from codex mcp-server", { skip: !live, timeout: 300_00
     say("codex thread id reported", !!threadId);
     say("codex fuel events", events.filter((e) => e.kind === "fuel").map((e) => e.data));
     say("codex errors", events.filter((e) => e.kind === "error").map((e) => ({ classification: e.data.classification, message: String(e.data.message).slice(0, 200) })));
-    say("codex notification kinds", notifications);
-    say("codex rate_limits seen in notifications", notifiedLimits.slice(-2));
     // The session log of the thread this call created: print only its rate_limits snapshots (numbers), never its text.
     if (threadId && /^[A-Za-z0-9_-]+$/.test(threadId)) {
       const root = codexSessionsRoot(process.env); const found = [];
