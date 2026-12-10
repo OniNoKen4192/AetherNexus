@@ -38,11 +38,7 @@ export function systemActions(g: Galaxy, systemId: string): SystemAction[] {
   return actionsForSystem(shakedownView(g, systemId), landing);
 }
 
-/** Refuse the one operation shared by commands that cannot act on landed systems. */
-export function refuseIfLanded(g: Galaxy, systemId: string): void {
-  const system = g.db.get<Row>("systems.byId", { id: systemId });
-  if (system?.["status"] === "landed") throw new Refusal(`system ${systemId} has landed`);
-}
+export { refuseIfLanded } from "./landed.js";
 
 /** What a person may do about the system's map right now, in this order: draw_map, redraw_map, approve_map, discard_map. */
 export function mapActions(g: Galaxy, systemId: string): MapAction[] {

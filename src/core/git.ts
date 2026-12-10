@@ -7,7 +7,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { normalizePath } from "../validate/match.js";
 
 export class GitRefusal extends Error {
-  constructor(public readonly args: string[], reason: string) {
+  constructor(public readonly args: string[], public readonly reason: string) {
     super(`git refusal: ${reason} (${args.join(" ")})`);
   }
 }
@@ -408,9 +408,20 @@ export class Git {
     }
     for (const [folded, theirs] of blobs) {
       if (tracked.has(folded) || seen.has(folded)) continue;
-      if (fs.lstatSync(path.join(this.repoRoot, ...theirs.path.split("/")), { throwIfNoEntry: false }) !== undefined) different.push(theirs.path);
+      // Something of the owner's where the landing needs a folder (a file named like one of the file's folders) stops
+      // git as surely as a file at the path itself.
+      const parts = theirs.path.split("/"); let blocked: string | null = null;
+      for (let depth = 1; depth < parts.length && blocked === null; depth++) {
+        let stat: fs.Stats | undefined;
+        try { stat = fs.lstatSync(path.join(this.repoRoot, ...parts.slice(0, depth)), { throwIfNoEntry: false }); } catch { stat = undefined; }
+        if (stat !== undefined && !stat.isDirectory()) blocked = parts.slice(0, depth).join("/");
+      }
+      if (blocked !== null) { different.push(blocked); continue; }
+      let there: fs.Stats | undefined;
+      try { there = fs.lstatSync(path.join(this.repoRoot, ...parts), { throwIfNoEntry: false }); } catch { there = undefined; }
+      if (there !== undefined) different.push(theirs.path);
     }
-    return { same, different: different.sort() };
+    return { same, different: [...new Set(different)].sort() };
   }
   /**
    * Delete exactly these files of the main tree, so that a landing which brings the same content back tracked is not
@@ -447,6 +458,19 @@ export class Git {
    * while any worktree is rebasing or bisecting this branch.
    */
   landFastForward(branch: string, sha: string): { before: string; after: string; inMainTree: boolean } {
+    const { before, after, inMainTree } = this.landingCheck(branch, sha);
+    if (before === after) return { before, after, inMainTree };
+    if (inMainTree) this.#exec(["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", after], this.repoRoot, "land");
+    else this.run(["update-ref", "-m", "nexus: land", `refs/heads/${branch}`, after, before]);
+    return { before, after, inMainTree };
+  }
+  /**
+   * Everything `landFastForward` would refuse, asked without moving anything, so that a landing is put on record only
+   * when the move can follow. Also refuses when the branch is checked out in the main tree and the owner has
+   * uncommitted changes, staged or not, to a file the landing changes. That is a little stricter than git, which lets
+   * a staged change pass when it is exactly what lands; the refusal says what to do.
+   */
+  landingCheck(branch: string, sha: string): { before: string; after: string; inMainTree: boolean } {
     const args = ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", sha];
     if (!plainName(branch)) throw new GitRefusal(args, `'${branch}' is not a branch name`);
     if (!this.branchExists(branch)) throw new GitRefusal(args, `there is no branch '${branch}'`);
@@ -468,13 +492,14 @@ export class Git {
     if (inMainTree) {
       const { different } = this.landingBlockers(after);
       if (different.length > 0) throw new GitRefusal(args, `the main tree has files of its own where the landing brings others: ${different.slice(0, 10).join(", ")}${different.length > 10 ? `, and ${different.length - 10} more` : ""}`);
-      this.#exec(["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", after], this.repoRoot, "land");
+      const landing = new Set(this.diffPaths(this.repoRoot, `${before}..${after}`));
+      const theirs = this.diffPaths(this.repoRoot, "HEAD").filter((file) => landing.has(file));
+      if (theirs.length > 0) throw new GitRefusal(args, `your uncommitted changes to ${theirs.slice(0, 10).join(", ")}${theirs.length > 10 ? `, and ${theirs.length - 10} more` : ""} would be overwritten by the landing: commit or stash them first`);
       return { before, after, inMainTree };
     }
     // Checked out in some other worktree, moving the ref would leave that folder behind its own branch.
     const elsewhere = this.run(["worktree", "list", "--porcelain"]).split(/\r?\n/).includes(`branch refs/heads/${branch}`);
     if (elsewhere) throw new GitRefusal(args, `'${branch}' is checked out in another worktree`);
-    this.run(["update-ref", "-m", "nexus: land", `refs/heads/${branch}`, after, before]);
     return { before, after, inMainTree };
   }
   /** Push exactly `refs/heads/<branch>` to a remote this repository names, never with force and with no tag: the one

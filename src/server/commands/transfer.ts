@@ -9,6 +9,7 @@ import { pidAlive } from "../lock.js";
 import { pendingTreeDecision } from "./decision.js";
 import { planetActions, planetState, type PlanetAction, type PlanetState } from "./planets.js";
 import { conflictsInARow, ensureReconciliation, finishReconciliation, RECONCILE_CAP } from "./reconcile.js";
+import { refuseIfPlanetLanded } from "./landed.js";
 import { refuseIfStopped } from "./traffic.js";
 
 /** Fleet HQ's own fleet and faction: its ships carry between a planet and Fleet HQ, fly no model and burn no fuel. */
@@ -70,6 +71,7 @@ function whyNot(g: Galaxy, planet: PlanetRow, state: PlanetState, action: Planet
 function carry(g: Galaxy, planetId: string, to: TransferDirection): TransferResult {
   const action: PlanetAction = to === "hq" ? "transfer" : "supply";
   planetState(g, planetId);   // refuses an unknown or a barren planet
+  refuseIfPlanetLanded(g, planetId);
   // An open voyage may finish under a stop. Every other carry is refused before recovery can write anything.
   const voyages = g.db.all<VoyageRow>("voyages.carryByPlanet", { planet_id: planetId });
   const open = voyages.filter((v) => v.status === "launched" || v.status === "working").at(-1);

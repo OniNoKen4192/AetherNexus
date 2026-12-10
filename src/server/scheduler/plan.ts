@@ -82,6 +82,8 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   const candidates: Candidate[] = [];
   for (const system of g.db.all("systems.all")) {
     const systemId = String(system["id"]);
+    // A landed system is finished: nothing is planned there.
+    if (system["status"] === "landed") continue;
     const systemPlanets = g.db.all("planets.bySystem", { system_id: systemId });
     const view = mapView(g, systemId);
     const systemStop = stopCovering(g, { systemId });

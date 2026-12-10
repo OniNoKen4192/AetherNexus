@@ -5,6 +5,7 @@ import { discoverMoon, discoverPlanet } from "../../core/bodies.js";
 import { SAFE_ID, idError, parseSpec, hashSpec } from "../../validate/spec.js";
 import { attentionMatches } from "../../validate/attention.js";
 import { normalizePath } from "../../validate/match.js";
+import { refuseIfLanded } from "./landed.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { dependencyCycle } from "./planets.js";
@@ -19,6 +20,7 @@ type MoonRow = { id: string; name: string; orbit_index: number; body_status: str
 export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: string; mission: string; territory: string[]; dependsOn?: string[]; planetName?: string; byHand?: boolean; provides?: string; /** set only by the approval of a map: the stream is one of the approved map's */ fromMap?: true }): { planetId: string; branch: string; worktree: string; discovered: boolean } {
   const system = g.db.get<SystemRow>("systems.byId", { id: input.systemId });
   if (!system) throw new Refusal(`system '${input.systemId}' does not exist`);
+  refuseIfLanded(g, input.systemId);
   if (!SAFE_ID.test(input.streamId)) throw new Refusal(idError(input.streamId));
 
   let planet: PlanetRow | undefined; let discovered = false;
@@ -85,6 +87,7 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
  */
 export function amendPlanet(g: Galaxy, input: { planetId: string; mission?: string; territory?: string[]; dependsOn?: string[]; provides?: string; tasksFrom?: "survey" | "hand" }): { planetId: string; mission: string; territory: string[]; dependsOn: string[]; provides: string | null; tasksFrom: "survey" | "hand" } {
   const before = g.db.get<PlanetRow>("planets.byId", { id: input.planetId });
+  refuseIfLanded(g, before?.system_id);
   const files = before && input.territory !== undefined ? trackedAtHq(g, before.system_id) : [];
   let result: { planetId: string; mission: string; territory: string[]; dependsOn: string[]; provides: string | null; tasksFrom: "survey" | "hand" } | undefined;
   appendAll(g.db, () => {
@@ -134,6 +137,7 @@ export function amendPlanet(g: Galaxy, input: { planetId: string; mission?: stri
 export function assignMoon(g: Galaxy, input: { planetId: string; specPath: string; moonName?: string; /** Set by the server for a reconciliation task: the turned-back voyage it answers. */ reconciles?: { voyage_id: string; hq_sha: string; files: { path: string; kind: string }[] } }): { moonId: string; taskId: string; discovered: boolean; attention: Record<string, string[]> } {
   const planet = g.db.get<PlanetRow>("planets.byId", { id: input.planetId });
   if (!planet) throw new Refusal(`planet '${input.planetId}' does not exist`);
+  refuseIfLanded(g, planet.system_id);
   if (planet.body_status !== "assigned") throw new Refusal(`planet '${planet.name}' has no stream assigned yet`);
   const system = g.db.get<SystemRow>("systems.byId", { id: planet.system_id })!;
 

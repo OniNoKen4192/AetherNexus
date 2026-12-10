@@ -10,6 +10,7 @@ import { loadMoon, loadPlanet, moonScope, parkVoyage } from "../dispatch.js";
 import type { AuditReport } from "../../validate/audit.js";
 import { requireTreeAnswered } from "./decision.js";
 import { auditTask, BaselineTampered } from "./delivery.js";
+import { refuseIfPlanetLanded } from "./landed.js";
 import { refuseIfStopped } from "./traffic.js";
 
 type VoyageRow = { id: string; ship_id: string; status: string; provider: string };
@@ -23,6 +24,7 @@ function specTitle(text: string, taskId: string): string {
 
 export function dockCargo(g: Galaxy, input: { taskId: string }): { mergeSha: string | null; planetBranch: string; moonStatus: "merged" | "adrift" } {
   const { taskId } = input;
+  refuseIfPlanetLanded(g, g.db.get<{ planet_id: string }>("moons.byTask", { task_id: taskId })?.planet_id);
   requireTreeAnswered(g, taskId);
   const moon = loadMoon(g, taskId);
   const finishing = moon.status === "merged";   // resuming a dock that crashed after moon.merged

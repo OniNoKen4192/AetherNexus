@@ -96,6 +96,11 @@ function refusal(g: Galaxy, system: SystemRow, planets: PlanetRow[], openStart: 
   const delivered = assigned.filter((planet) => planet.delivered_event_id !== null).length;
   if (delivered !== assigned.length) return `${delivered} of ${assigned.length} streams delivered: every stream delivers before the shakedown`;
   for (const planet of assigned) if (planetState(g, planet.id).holdsCargo) return `${planet.stream_id ?? ""} holds cargo that has not reached Fleet HQ`;
+  // A task that was assigned and neither docked nor cancelled is work the system still owes.
+  for (const planet of assigned) {
+    const owed = g.db.all<{ task_id: string | null; body_status: string }>("moons.byPlanet", { planet_id: planet.id }).find((moon) => moon.body_status === "assigned" && moon.task_id !== null);
+    if (owed) return `task ${owed.task_id} is not docked or cancelled: every task is settled before the shakedown`;
+  }
   for (const planet of assigned) {
     const carrying = g.db.all<VoyageRow>("voyages.carryByPlanet", { planet_id: planet.id }).some((voyage) => voyage.status === "launched" || voyage.status === "working");
     if (carrying) return `a transfer is under way at ${planet.stream_id ?? ""}`;

@@ -68,6 +68,7 @@ export function surveyRefusal(g: Galaxy, planetId: string): string | null {
   const planet = g.db.get<PlanetRow>("planets.byId", { id: planetId });
   if (!planet) return `planet '${planetId}' does not exist`;
   if (planet.body_status === "barren" || !planet.stream_id) return `planet '${planet.name}' has no stream assigned`;
+  if (g.db.get<{ status: string }>("systems.byId", { id: planet.system_id })?.status === "landed") return `system ${planet.system_id} has landed`;
   const stop = stopCovering(g, { systemId: planet.system_id, planetId });
   if (stop) return stopMessage(g, stop);
   const view = surveyView(g, planetId);
