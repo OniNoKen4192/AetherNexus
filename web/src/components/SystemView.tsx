@@ -13,6 +13,7 @@ import { GroundStop } from "./GroundStop";
 import { PlanetSurvey } from "./PlanetSurvey";
 import { asMap } from "../map";
 import { SystemMap } from "./SystemMap";
+import { Shakedown } from "./Shakedown";
 
 const text = (value: unknown): string => typeof value === "string" ? value : "";
 const strings = (value: unknown): string[] => Array.isArray(value)
@@ -128,6 +129,7 @@ export function SystemView({ b }: { b: Bridge }) {
             <GroundStop b={b} target="system" id={systemId} actions={trafficActionsOf(selected)} />
           </div>
           {systemMap !== null ? <SystemMap key={systemId} b={b} system={selected} map={systemMap} /> : headquarters !== null && <div className="system-hq">{headquarters}</div>}
+          <Shakedown key={systemId} b={b} system={selected} />
           {groupByStage(selected.planets).map((group) => <div className="system-stage" key={group.label}>
             <h3>{group.label}</h3>
             {group.planets.map((planet) => <Planet b={b} planet={planet} systemId={systemId} failures={failures} staged={true} key={text(planet["id"])} />)}
