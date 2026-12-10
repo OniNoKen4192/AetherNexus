@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProviderConfig } from "../../config/schema.js";
-import { parseImplementReport, parseMapReport, parseReviewReport, parseSurveyReport } from "../adapter.js";
+import { parseImplementReport, parseMapReport, parseReviewReport, parseShakedownReport, parseSurveyReport } from "../adapter.js";
 import type { AgentEvent, ErrorClass, Job, DispatchCtx, ProviderAdapter, Role } from "../adapter.js";
 import { makeBashGitGate, makeTouchGate, WRITE_TOOLS } from "./gate-hook.js";
 
@@ -19,6 +19,7 @@ const TOOLS: Record<Role, string[]> = {
   review: ["Read", "Grep", "Glob", "Bash"],
   plan: ["Read", "Grep", "Glob"],
   map: ["Read", "Grep", "Glob"],
+  shakedown: ["Read", "Grep", "Glob", "Bash"],
 };
 
 const ts = (): string => new Date().toISOString();
@@ -97,7 +98,7 @@ export function mapMessage(m: SDKMessage, role: Role): AgentEvent[] {
       const u: AgentEvent = { kind: "usage", ts: ts(), data: { ...(usage?.input_tokens !== undefined ? { input_tokens: usage.input_tokens } : {}), ...(usage?.output_tokens !== undefined ? { output_tokens: usage.output_tokens } : {}), ...(typeof msg["total_cost_usd"] === "number" ? { cost_usd: msg["total_cost_usd"] } : {}) } };
       if (msg.subtype === "success") {
         const raw = String(msg["result"] ?? "");
-        const report = role === "review" ? parseReviewReport(raw) : role === "plan" ? parseSurveyReport(raw) : role === "map" ? parseMapReport(raw) : parseImplementReport(raw);
+        const report = role === "review" ? parseReviewReport(raw) : role === "plan" ? parseSurveyReport(raw) : role === "map" ? parseMapReport(raw) : role === "shakedown" ? parseShakedownReport(raw) : parseImplementReport(raw);
         return [u, { kind: "done", ts: ts(), data: { report, session_id: String(msg["session_id"]) } }];
       }
       const errors = Array.isArray(msg["errors"]) ? (msg["errors"] as unknown[]).map(String) : [];
@@ -137,7 +138,7 @@ type Q = AsyncIterable<SDKMessage> & { interrupt?: () => Promise<void> | void };
 export function createClaudeAdapter(id: string, cfg: ProviderConfig, deps: { query?: QueryFn } = {}): ProviderAdapter {
   const run = deps.query ?? sdkQuery;
   return {
-    id, roles: ["implement", "review", "plan", "map"],
+    id, roles: ["implement", "review", "plan", "map", "shakedown"],
     classify,
     async completeText(prompt, { model, signal }) {
       signal.throwIfAborted();
@@ -174,7 +175,7 @@ export function createClaudeAdapter(id: string, cfg: ProviderConfig, deps: { que
         cwd: ctx.cwd, env: built.env, strictMcpConfig: true, settingSources: ["project"], permissionMode: "dontAsk",
         tools: TOOLS[job.role], allowedTools: TOOLS[job.role], maxTurns: cfg.max_turns ?? 60,
         ...(cfg.max_budget_usd ? { maxBudgetUsd: cfg.max_budget_usd } : {}),
-        ...(job.previousSessionId ? { resume: job.previousSessionId } : {}),
+        ...(job.role !== "shakedown" && job.previousSessionId ? { resume: job.previousSessionId } : {}),
         ...(model !== undefined ? { model } : {}),
         hooks: { PreToolUse: [
           { matcher: "Write|Edit|MultiEdit|NotebookEdit", hooks: [makeTouchGate(ctx.touch, ctx.cwd)] },

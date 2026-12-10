@@ -1,0 +1,8 @@
+{
+  "name": "shakedown",
+  "role": "shakedown",
+  "steps": [
+    { "usage": { "input_tokens": 10, "output_tokens": 20 } },
+    { "done": { "shakedown": "SHAKEDOWN: PASSED\n\n=== OVERVIEW ===\nThe streams of {{system}} fit together and the suite is green." } }
+  ]
+}
