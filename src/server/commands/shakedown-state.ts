@@ -109,10 +109,17 @@ function refusal(g: Galaxy, system: SystemRow, planets: PlanetRow[], openStart: 
   if (decision) return decision.kind === "main_tree_changed" ? `a main-tree question is open on system ${id}: answer it first`
     : `a decision is open on system ${id} (${reasonWord(decision.kind)}): answer it first`;
   const ref = galaxyRef(g);
+  let head: string | null = null;
   try {
-    const head = g.git.revParse(ref);
-    if (!g.git.isAncestor(system.base_sha, head)) return `system ${id} was cut from a commit the galaxy (${ref}) does not hold: merge that branch into ${ref} first`;
+    head = g.git.revParse(ref);
   } catch { /* A missing galaxy ref is handled by the shakedown itself. */ }
+  if (head !== null) {
+    let holds = false;
+    try {
+      holds = g.git.isAncestor(system.base_sha, head);
+    } catch { /* A failed ancestry check refuses below. */ }
+    if (!holds) return `system ${id} was cut from a commit the galaxy (${ref}) does not hold: merge that branch into ${ref} first`;
+  }
   const stop = stopCovering(g, { systemId: id });
   if (stop) return stopMessage(g, stop);
   if (openStart) {
