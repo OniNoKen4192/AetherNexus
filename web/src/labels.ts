@@ -17,12 +17,15 @@ export const WORDS: Record<"moon" | "voyage" | "ship" | "role" | "reason", Recor
   },
   voyage: { working: "in flight", cleared: "cleared customs", superseded: "stood down" },
   ship: { idle: "in port", assigned: "on a voyage" },
-  role: { implement: "delivery", review: "customs", carry: "transfer", plan: "survey" },
+  role: { implement: "delivery", review: "customs", carry: "transfer", plan: "survey", shakedown: "shakedown" },
   reason: {
     carryover_violations: "contraband in the cargo",
     baseline_tampered: "raided by pirates",
     rate_limited: "out of fuel twice in a row",
     approve_map: "map awaiting approval",
+    galaxy_conflict: "the galaxy conflicts with Fleet HQ",
+    shakedown_rejected: "shakedown rejected",
+    shakedown_failed: "shakedown failed",
   },
 };
 
@@ -35,7 +38,7 @@ export function statusText(status: string): string {
 
 /** "docked" means one thing: cargo was taken in at its destination. A customs, survey or map voyage carries none, so when it is back it has "returned". */
 export function voyageStatusText(status: string, role: string): string {
-  if (status === "docked" && (role === "review" || role === "plan" || role === "map")) return "returned";
+  if (status === "docked" && (role === "review" || role === "plan" || role === "map" || role === "shakedown")) return "returned";
   return word(WORDS.voyage, status);
 }
 

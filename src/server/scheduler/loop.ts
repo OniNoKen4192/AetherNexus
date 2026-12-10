@@ -16,6 +16,9 @@ import { followEvents } from "../follow.js";
 import type { Galaxy } from "../galaxy.js";
 import type { VoyageRunner } from "../http/runner.js";
 import { effectiveRung, planWithHolds, type Hold, type PlanCtx, type PlannedAction } from "./plan.js";
+import { checkLanding } from "../commands/landing.js";
+import { failStaleShakedown, recallStaleShakedown, runShakedown } from "../commands/shakedown.js";
+import { landingSettings } from "../../config/schema.js";
 
 export type Scheduler = {
   /** Ask for a pass. Calls during a pass coalesce into one further pass. */
@@ -51,6 +54,9 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   const failedPlanets = new Map<string, string>();
   /** One reported failure per unchanged system map database state. */
   const failedSystems = new Map<string, string>();
+  /** Last pull-request ask and last unchanged failure are separate from the system retry memo. */
+  const landingPolled = new Map<string, number>();
+  const landingNotices = new Map<string, string>();
   let stopped = false;
   let again = false;
   let current: Promise<void> | undefined;
@@ -78,11 +84,16 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   };
   const systemStateKey = (systemId: string): string => {
     const newest = g.db.all("voyages.mapBySystem", { system_id: systemId }).at(-1);
+    const newestShakedown = g.db.all("voyages.shakedownBySystem", { system_id: systemId }).at(-1);
     const mapEvents = g.db.all("events.mapBySystem", { system_id: systemId }).length;
+    const shakedownEvents = g.db.all("events.shakedownBySystem", { system_id: systemId }).length;
+    const system = g.db.get("systems.byId", { id: systemId });
     const pending = g.db.all("decisions.pendingByTarget", { target_id: systemId }).length;
     const assigned = g.db.all("planets.bySystem", { system_id: systemId })
       .filter((planet) => planet["body_status"] === "assigned").length;
-    return [newest?.["id"] ?? null, newest?.["status"] ?? null, mapEvents, pending, assigned,
+    return [newest?.["id"] ?? null, newest?.["status"] ?? null, mapEvents,
+      newestShakedown?.["id"] ?? null, newestShakedown?.["status"] ?? null, shakedownEvents,
+      system?.["status"] ?? null, system?.["landing_event_id"] ?? null, pending, assigned,
       stopCovering(g, { systemId }) !== null].join("\n");
   };
   /** A notice for the Bridge that is not about one moon's attempt. The same text is not repeated pass after pass. */
@@ -92,14 +103,42 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     runner.report({ taskId: "scheduler", message });
   };
 
-  async function execute(a: PlannedAction): Promise<void> {
-    if (a.action === "transfer") { sendTransfer(g, { planetId: a.planetId! }); return; }
-    if (a.action === "supply") { sendSupplies(g, { planetId: a.planetId! }); return; }
-    if (a.action === "park_stale_survey") { parkStaleSurvey(g, { planetId: a.planetId! }); return; }
-    if (a.action === "recall_stale_survey") { recallStaleSurvey(g, { planetId: a.planetId! }); return; }
-    if (a.action === "fail_stale_map") { failStaleMap(g, { systemId: a.systemId! }); return; }
-    if (a.action === "recall_stale_map") { recallStaleMap(g, { systemId: a.systemId! }); return; }
-    if (a.action === "finish_map") { approveMap(g, { systemId: a.systemId! }); return; }
+  async function execute(a: PlannedAction): Promise<boolean> {
+    if (a.action === "transfer") { sendTransfer(g, { planetId: a.planetId! }); return true; }
+    if (a.action === "supply") { sendSupplies(g, { planetId: a.planetId! }); return true; }
+    if (a.action === "park_stale_survey") { parkStaleSurvey(g, { planetId: a.planetId! }); return true; }
+    if (a.action === "recall_stale_survey") { recallStaleSurvey(g, { planetId: a.planetId! }); return true; }
+    if (a.action === "fail_stale_map") { failStaleMap(g, { systemId: a.systemId! }); return true; }
+    if (a.action === "recall_stale_map") { recallStaleMap(g, { systemId: a.systemId! }); return true; }
+    if (a.action === "finish_map") { approveMap(g, { systemId: a.systemId! }); return true; }
+    if (a.action === "fail_stale_shakedown") { failStaleShakedown(g, { systemId: a.systemId! }); return true; }
+    if (a.action === "recall_stale_shakedown") { recallStaleShakedown(g, { systemId: a.systemId! }); return true; }
+    if (a.action === "check_landing") {
+      const systemId = a.systemId!;
+      const now = g.now();
+      const previous = landingPolled.get(systemId);
+      if (previous !== undefined && now - previous < landingSettings(g.config).pollMs) return false;
+      landingPolled.set(systemId, now);
+      const result = checkLanding(g, systemId);
+      landingNotices.delete(systemId);
+      return result?.outcome === "landed" || result?.outcome === "closed";
+    }
+    if (a.action === "shakedown" || a.action === "finish_shakedown") {
+      const systemId = a.systemId!;
+      busy.add(systemId);
+      try {
+        await runner.start(systemId, ({ signal, onLaunched }) => runShakedown(g, {
+          systemId, signal, onStarted: (round) => onLaunched(`${systemId}/shakedown/${round}`),
+        }).finally(() => {
+          busy.delete(systemId);
+          wake();
+        }));
+      } catch (error) {
+        busy.delete(systemId);
+        throw error;
+      }
+      return true;
+    }
     if (a.action === "draw_map") {
       const systemId = a.systemId!;
       busy.add(systemId);
@@ -112,7 +151,7 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
         busy.delete(systemId);
         throw error;
       }
-      return;
+      return true;
     }
     if (a.action === "survey") {
       const planetId = a.planetId!;
@@ -126,13 +165,13 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
         busy.delete(planetId);
         throw error;
       }
-      return;
+      return true;
     }
-    if (a.action === "dock") { dockCargo(g, { taskId: a.taskId }); return; }
-    if (a.action === "park_stale") { parkStaleMoon(g, { taskId: a.taskId, reason: "the voyage's process is gone", details: "parked by the scheduler: the voyage's process is gone" }); return; }
-    if (a.action === "recall_stale") { recallStaleMoon(g, { taskId: a.taskId }); return; }
-    if (a.action === "record_verdict") { recordVerdict(g, { taskId: a.taskId }); return; }
-    if (a.action === "resend") { resendDelivery(g, { taskId: a.taskId }); return; }
+    if (a.action === "dock") { dockCargo(g, { taskId: a.taskId }); return true; }
+    if (a.action === "park_stale") { parkStaleMoon(g, { taskId: a.taskId, reason: "the voyage's process is gone", details: "parked by the scheduler: the voyage's process is gone" }); return true; }
+    if (a.action === "recall_stale") { recallStaleMoon(g, { taskId: a.taskId }); return true; }
+    if (a.action === "record_verdict") { recordVerdict(g, { taskId: a.taskId }); return true; }
+    if (a.action === "resend") { resendDelivery(g, { taskId: a.taskId }); return true; }
     // No provider is passed: the command asks the limiter again and records a reroute or a refuel itself. The plan's
     // provider and model are a forecast; only its permission to refuel is handed on.
     const send: (input: { taskId: string; signal: AbortSignal; onLaunched: (voyageId: string) => void }) => Promise<unknown> =
@@ -149,6 +188,7 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
       busy.delete(a.taskId);
       throw error;
     }
+    return true;
   }
 
   /**
@@ -162,14 +202,14 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
         .filter((e) => e.system_id === hold.systemId && e.planet_id == null);
       for (let i = events.length - 1; i >= 0; i--) {
         const e = events[i]!;
-        if (e.kind === "voyage.launched" && e.payload["role"] === "map") break;
-        if (e.kind !== "limiter.held" || e.payload["system_id"] !== hold.systemId || e.payload["role"] !== "map") continue;
+        if (e.kind === "voyage.launched" && e.payload["role"] === hold.role) break;
+        if (e.kind !== "limiter.held" || e.payload["system_id"] !== hold.systemId || e.payload["role"] !== hold.role) continue;
         if (e.payload["provider"] === hold.provider && e.payload["reason"] === hold.reason && e.payload["until"] === hold.until) return;
         break;
       }
       append(g.db, {
         kind: "limiter.held", system_id: hold.systemId,
-        payload: { system_id: hold.systemId, role: "map", provider: hold.provider, reason: hold.reason,
+        payload: { system_id: hold.systemId, role: hold.role, provider: hold.provider, reason: hold.reason,
           ...(hold.until !== undefined ? { until: hold.until } : {}) },
       });
       return;
@@ -223,18 +263,32 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
         if (failedSystems.get(failureKey) === stateKey) continue;
         failedSystems.delete(failureKey);
         try {
-          await execute(action);
-          append(g.db, {
-            kind: "scheduler.acted", system_id: systemId,
-            payload: { action: action.action, system_id: systemId, rung: effectiveRung(g.config.automation.level) },
-          });
+          const acted = await execute(action);
+          if (acted) append(g.db, {
+              kind: "scheduler.acted", system_id: systemId,
+              payload: { action: action.action, system_id: systemId, rung: effectiveRung(g.config.automation.level) },
+            });
         } catch (error) {
+          if (action.action === "check_landing") {
+            const message = `the scheduler could not ask after the pull request of ${systemId}: ${messageOf(error)}`;
+            if (landingNotices.get(systemId) !== message) {
+              landingNotices.set(systemId, message);
+              runner.report({ taskId: systemId, message });
+            }
+            continue;
+          }
           let stillPlanned: boolean;
           try { stillPlanned = planWithHolds(g, ctx()).actions.some((a) => a.action === action.action && a.systemId === systemId); }
           catch { stillPlanned = false; }
           if (!stillPlanned) continue;
           failedSystems.set(failureKey, systemStateKey(systemId));
-          const message = action.action === "draw_map"
+          const message = action.action === "shakedown"
+            ? `the scheduler could not run the shakedown of ${systemId}: ${messageOf(error)}`
+            : action.action === "finish_shakedown"
+              ? `the scheduler could not finish the shakedown of ${systemId}: ${messageOf(error)}`
+              : action.action === "fail_stale_shakedown" || action.action === "recall_stale_shakedown"
+                ? `the scheduler could not end the shakedown of ${systemId}: ${messageOf(error)}`
+                : action.action === "draw_map"
             ? `the scheduler could not draw the map of ${systemId}: ${messageOf(error)}`
             : action.action === "finish_map"
               ? `the scheduler could not finish assigning the map of ${systemId}: ${messageOf(error)}`

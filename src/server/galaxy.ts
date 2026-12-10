@@ -10,10 +10,13 @@ import { unknownWeights } from "../core/weight.js";
 import { buildAdapters } from "../providers/index.js";
 import type { ProviderAdapter } from "../providers/adapter.js";
 import { Refusal } from "./errors.js";
+import { ghHosting, refusingHosting, type Hosting } from "./hosting.js";
 
 export type Galaxy = {
   repoRoot: string; config: NexusConfig; db: NexusDb; git: Git; adapters: Record<string, ProviderAdapter>;
   catalogue: Catalogue;
+  /** Where a landing by pull request goes. Under the tests' guard it refuses, so no test opens a real pull request. */
+  hosting: Hosting;
   now: () => number;
   paths: { nexusDir: string; dbFile: string; stateDir: string; worktrees: string; specs: string; plans: string };
   close(): void;
@@ -48,5 +51,6 @@ export function openGalaxy(repoRoot: string, opts: { scriptsDir?: string } = {})
   const db = openDb(paths.dbFile, { stats: config.db.stats });
   const git = new Git(repoRoot);
   const adapters = buildAdapters(config, { scriptsDir: opts.scriptsDir ?? defaultScriptsDir(repoRoot) });
-  return { repoRoot, config, catalogue, db, git, adapters, now: () => Date.now(), paths, close: () => db.close() };
+  const hosting = process.env["NEXUS_NO_REAL_ADAPTERS"] ? refusingHosting("NEXUS_NO_REAL_ADAPTERS is set: a test opens and reads no real pull request") : ghHosting();
+  return { repoRoot, config, catalogue, db, git, adapters, hosting, now: () => Date.now(), paths, close: () => db.close() };
 }

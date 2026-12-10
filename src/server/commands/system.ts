@@ -10,6 +10,8 @@ import { planetActions, planetState, systemStages, type PlanetAction, type Plane
 import { stopCovering, trafficActions, type StopView, type TrafficAction } from "./traffic.js";
 import type { SurveyView } from "./survey-state.js";
 import { MAP_DECISIONS, mapLine, mapView, pendingSystemTree, type MapView } from "./map-state.js";
+import { landingUnfinished } from "./landing.js";
+import { landingView, shakedownLine, shakedownView, type LandingView, type ShakedownView } from "./shakedown-state.js";
 
 type MoonView = Row & { stopped?: StopView | null; traffic_actions?: TrafficAction[] };
 export type PlanetView = Row & { moons: MoonView[] } & (
@@ -18,6 +20,28 @@ export type PlanetView = Row & { moons: MoonView[] } & (
 );
 export type HqView = { delivered: number; streams: number };
 export type MapAction = "draw_map" | "redraw_map" | "approve_map" | "discard_map";
+/** `check_landing`: a pull request is open; landing again asks after it. */
+export type SystemAction = "shakedown" | "land" | "land_anyway" | "check_landing";
+
+function actionsForSystem(view: ShakedownView, landing: LandingView): SystemAction[] {
+  if (landing.status === "awaiting_merge") return ["check_landing"];
+  const actions: SystemAction[] = [];
+  if (view.refusal === null) actions.push("shakedown");
+  if (view.status === "passed" && !view.stale) actions.push("land");
+  if (view.status === "problems" && !view.stale) actions.push("land_anyway");
+  return actions;
+}
+
+/** What the owner may do about the system's shakedown and landing now, in this order. */
+export function systemActions(g: Galaxy, systemId: string): SystemAction[] {
+  const system = g.db.get<Row>("systems.byId", { id: systemId });
+  if (system?.["status"] === "landed") return landingUnfinished(g, systemId) ? ["land"] : [];   // the move was cut short: landing again finishes it
+  if (!system || system["status"] !== "open" || stopCovering(g, { systemId })) return [];
+  const landing = landingView(g, systemId);
+  return actionsForSystem(shakedownView(g, systemId), landing);
+}
+
+export { refuseIfLanded } from "./landed.js";
 
 /** What a person may do about the system's map right now, in this order: draw_map, redraw_map, approve_map, discard_map. */
 export function mapActions(g: Galaxy, systemId: string): MapAction[] {
@@ -64,7 +88,7 @@ export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" 
   return { systemId, baseSha, planets: gen.planets.length, moons: gen.planets.reduce((n, p) => n + p.moons.length, 0) };
 }
 
-export function showSystem(g: Galaxy, systemId: string): { system: Row & { stopped: StopView | null; traffic_actions: TrafficAction[] }; hq: HqView; planets: PlanetView[]; map: MapView; map_actions: MapAction[]; hq_line: string } {
+export function showSystem(g: Galaxy, systemId: string): { system: Row & { stopped: StopView | null; traffic_actions: TrafficAction[] }; hq: HqView; planets: PlanetView[]; map: MapView; map_actions: MapAction[]; shakedown: ShakedownView; landing: LandingView; system_actions: SystemAction[]; hq_line: string } {
   const system = g.db.get("systems.byId", { id: systemId });
   if (!system) throw new Refusal(`system '${systemId}' does not exist`);
   const stages = new Map(systemStages(g, systemId).map((entry) => [entry.planetId, entry]));
@@ -89,9 +113,15 @@ export function showSystem(g: Galaxy, systemId: string): { system: Row & { stopp
   const map = mapView(g, systemId);
   const halfAssigned = map.status === "approved" && map.assigned < map.streams.length;
   const stopped = stopCovering(g, { systemId });
+  const shakedown = shakedownView(g, systemId);
+  const landing = landingView(g, systemId);
+  const shakedown_line = shakedownLine(shakedown, landing);
+  const unfinished = system["status"] === "landed" && landingUnfinished(g, systemId);
   return {
     system: { ...system, stopped, traffic_actions: trafficActions(g, "system", systemId) },
-    hq, planets, map, map_actions: mapActions(g, systemId),
-    hq_line: stopped ? "ground stop" : assigned.length === 0 || halfAssigned ? mapLine(map) : `${hq.delivered} of ${hq.streams} streams delivered`,
+    hq, planets, map, map_actions: mapActions(g, systemId), shakedown, landing,
+    system_actions: unfinished ? ["land"] : system["status"] === "open" && !stopped ? actionsForSystem(shakedown, landing) : [],
+    hq_line: unfinished ? "landing on record, the branch has not moved: land again" : landing.status === "landed" ? shakedown_line! : stopped ? "ground stop" : shakedown_line
+      ?? (assigned.length === 0 || halfAssigned ? mapLine(map) : `${hq.delivered} of ${hq.streams} streams delivered`),
   };
 }

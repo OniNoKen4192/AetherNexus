@@ -11,6 +11,9 @@ import type { Galaxy } from "../galaxy.js";
 import { chooseProvider, type Capacity } from "../limiter/limiter.js";
 import { pidAlive } from "../lock.js";
 import { mayResend } from "../commands/park.js";
+import { shakedownReturned } from "../commands/shakedown.js";
+import { shakedownView } from "../commands/shakedown-state.js";
+import { suiteBusy } from "../suite.js";
 
 export type Rung = "manual" | "verdicts" | "roundabout" | "highways";
 
@@ -31,7 +34,9 @@ export function atLeast(rung: Rung, floor: Rung): boolean {
 export type PlannedAction = {
   action: "dock" | "park_stale" | "recall_stale" | "record_verdict" | "inspect" | "send" | "resend" | "transfer" | "supply"
     | "survey" | "park_stale_survey" | "recall_stale_survey"
-    | "draw_map" | "finish_map" | "fail_stale_map" | "recall_stale_map";
+    | "draw_map" | "finish_map" | "fail_stale_map" | "recall_stale_map"
+    | "shakedown" | "finish_shakedown" | "fail_stale_shakedown" | "recall_stale_shakedown"
+    | "check_landing";
   taskId: string;
   /** true when this would be the first delivery sent to the moon under its current assignment */
   first: boolean;
@@ -43,12 +48,12 @@ export type PlannedAction = {
   refuel?: true;
   /** Present only for a planet action: the planet the ship flies for. */
   planetId?: string;
-  /** Present only for a map action: the system whose map it is. */
+  /** Present only for a system action. */
   systemId?: string;
 };
 
 export type Hold = { taskId: string; role: Role; provider: string; reason: "dry" | "low"; until?: string; planetId?: string;
-  /** Present only for a drawing waiting on fuel (role "map", taskId ""). */
+  /** Present only for a system action waiting on fuel (role "map" or "shakedown", taskId ""). */
   systemId?: string };
 
 export type PlanCtx = {
@@ -74,17 +79,51 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   if (rung === "manual") return { actions: [], holds: [] };
 
   const planetPlanned: PlannedAction[] = [];
+  const systemCleanupPlanned: PlannedAction[] = [];
   const staleMapPlanned: PlannedAction[] = [];
   const finishMapPlanned: PlannedAction[] = [];
   const mapCandidates: { systemId: string; needsFlight: boolean }[] = [];
   const staleSurveyPlanned: PlannedAction[] = [];
   const surveyCandidates: { planetId: string; needsFlight: boolean }[] = [];
   const candidates: Candidate[] = [];
+  const shakedownCandidates: { action: "shakedown" | "finish_shakedown"; systemId: string }[] = [];
+  let liveShakedown = false;
   for (const system of g.db.all("systems.all")) {
     const systemId = String(system["id"]);
+    if (system["status"] === "landed") {
+      continue;   // also a landing whose move was cut short: the owner's next `system land` finishes it, never the scheduler
+    }
     const systemPlanets = g.db.all("planets.bySystem", { system_id: systemId });
-    const view = mapView(g, systemId);
+    const assignedPlanets = systemPlanets.filter((planet) => planet["body_status"] === "assigned");
+    const awaitingMerge = system["status"] === "open" && system["landing_event_id"] !== null;
     const systemStop = stopCovering(g, { systemId });
+    const pendingSystem = g.db.all("decisions.pendingByTarget", { target_id: systemId });
+    const shake = assignedPlanets.length > 0 ? shakedownView(g, systemId) : null;
+    const openShake = shake !== null && (shake.status === "taking_in" || shake.status === "suite" || shake.status === "reading");
+    const liveOwner = openShake && shake.owner_pid !== null && pidAlive(shake.owner_pid, shake.started_ts);
+    if (liveOwner) liveShakedown = true;
+
+    if (awaitingMerge) {
+      if (atLeast(rung, "verdicts")) systemCleanupPlanned.push({ action: "check_landing", taskId: "", first: false, systemId });
+    } else if (atLeast(rung, "verdicts") && openShake && shake.owner_pid !== null && !liveOwner) {
+      if (shakedownReturned(g, systemId)) {
+        if (!pendingSystem.some((decision) => decision["kind"] === "main_tree_changed")) {
+          systemCleanupPlanned.push({ action: "finish_shakedown", taskId: "", first: false, systemId });
+        }
+      } else if (systemStop) {
+        systemCleanupPlanned.push({ action: "recall_stale_shakedown", taskId: "", first: false, systemId });
+      } else if (shake.status === "reading" && shake.voyage_id !== null) {
+        systemCleanupPlanned.push({ action: "fail_stale_shakedown", taskId: "", first: false, systemId });
+      } else {
+        shakedownCandidates.push({ action: "finish_shakedown", systemId });
+      }
+    } else if (rung === "highways" && system["status"] === "open" && shake !== null
+      && !ctx.busy?.has(systemId) && shake.refusal === null && pendingSystem.length === 0 && !systemStop
+      && (shake.status === "ready" || shake.status === "rejected" || shake.status === "failed"
+        || ((shake.status === "passed" || shake.status === "problems" || shake.status === "suite_failed") && shake.stale))) {
+      shakedownCandidates.push({ action: "shakedown", systemId });
+    }
+    const view = mapView(g, systemId);
     if (atLeast(rung, "verdicts") && view.status === "drawing" && view.stale) {
       staleMapPlanned.push({ action: systemStop ? "recall_stale_map" : "fail_stale_map", taskId: "", first: false, systemId });
     } else if (atLeast(rung, "verdicts") && view.status === "approved" && view.assigned < view.streams.length) {
@@ -92,7 +131,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
     } else if (atLeast(rung, "highways") && !ctx.busy?.has(systemId) && view.map_from === "orchestrator"
       && !systemPlanets.some((planet) => planet["body_status"] === "assigned")
       && String(system["brief"] ?? "").trim().length > 0
-      && g.db.all("decisions.pendingByTarget", { target_id: systemId }).length === 0
+      && pendingSystem.length === 0
       && !view.discarded && !systemStop) {
       if (view.unrecorded && view.status !== "drawing") mapCandidates.push({ systemId, needsFlight: false });
       else if (view.status === "none" || (view.status === "rejected" && view.rejectionsInARow === 1)) mapCandidates.push({ systemId, needsFlight: true });
@@ -110,7 +149,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
           if (state.survey.status === "in_flight" && state.survey.stale) {
             staleSurveyPlanned.push({ action: "park_stale_survey", taskId: "", first: false, planetId });
           }
-          if (atLeast(rung, "roundabout") && !ctx.busy?.has(planetId)) {
+          if (!awaitingMerge && atLeast(rung, "roundabout") && !ctx.busy?.has(planetId)) {
             const actions = planetActions(g, planetId);
             if (actions.includes("survey") && g.db.all("decisions.pendingByTarget", { target_id: planetId }).length === 0) {
               if (state.survey.unrecorded) surveyCandidates.push({ planetId, needsFlight: false });
@@ -127,7 +166,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
             const owner = Number(launched?.payload["owner_pid"]);
             actions = owner !== ctx.ownPid && pidAlive(owner, launched?.ts) ? [] : newest["direction"] === "hq" ? ["transfer"] : newest["direction"] === "planet" ? ["supply"] : [];
           } else actions = planetActions(g, planetId);
-          for (const action of actions) if (action === "transfer" || action === "supply") planetPlanned.push({ action, taskId: "", first: false, planetId });
+          for (const action of actions) if ((action === "transfer" && !awaitingMerge) || action === "supply") planetPlanned.push({ action, taskId: "", first: false, planetId });
         }
       }
       for (const row of g.db.all("moons.byPlanet", { planet_id: planet["id"] })) {
@@ -171,6 +210,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
           }
         }
 
+        if (awaitingMerge && (action === "send" || action === "resend")) action = undefined;
         if (action) candidates.push({ action, taskId, first: action === "send" && first, assignmentId: moon.assignment_id, tier: moon.tier });
       }
     }
@@ -188,7 +228,7 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
   const actions: PlannedAction[] = [...planetPlanned];
   const holds: Hold[] = [];
 
-  actions.push(...staleMapPlanned, ...finishMapPlanned);
+  actions.push(...systemCleanupPlanned, ...staleMapPlanned, ...finishMapPlanned);
   for (const candidate of mapCandidates) {
     if (!candidate.needsFlight) {
       actions.push({ action: "draw_map", taskId: "", first: false, systemId: candidate.systemId });
@@ -237,6 +277,17 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
       planned.refuel = true;
     } else if (choice.reroutedFrom) planned.provider = choice.provider;
     actions.push(planned);
+  }
+
+  if (!liveShakedown && suiteBusy(g) === null && shakedownCandidates.length > 0) {
+    const candidate = shakedownCandidates[0]!;
+    const choice = chooseProvider(g, { role: "shakedown", tier: null, mayRefuel: false, capacity });
+    if (choice.kind === "held") {
+      holds.push({ taskId: "", role: "shakedown", systemId: candidate.systemId, provider: choice.provider, reason: choice.reason,
+        ...(choice.until !== undefined ? { until: choice.until } : {}) });
+    } else if (choice.kind === "fly") {
+      actions.push({ action: candidate.action, taskId: "", first: false, systemId: candidate.systemId });
+    }
   }
 
   return { actions, holds };

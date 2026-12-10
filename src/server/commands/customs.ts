@@ -10,6 +10,7 @@ import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { chooseProvider } from "../limiter/limiter.js";
 import { requireTreeAnswered } from "./decision.js";
+import { refuseIfPlanetLanded } from "./landed.js";
 import { refuseIfStopped } from "./traffic.js";
 import { loadMoon, moonScope, parkEvents, recordTreeWrite, promptPath, moonTouch, renderPrompt, runVoyage, type MoonRow } from "../dispatch.js";
 
@@ -28,6 +29,7 @@ export async function sendCustoms(
   g: Galaxy, input: { taskId: string; provider?: string; override?: boolean; onEvent?: (e: AgentEvent) => void; reviewScript?: string; signal?: AbortSignal; onLaunched?: (voyageId: string) => void },
 ): Promise<{ voyageId: string; verdict: ReviewReport | null; moonStatus: MoonStatus }> {
   const { taskId } = input;
+  refuseIfPlanetLanded(g, g.db.get<{ planet_id: string }>("moons.byTask", { task_id: taskId })?.planet_id);
   requireTreeAnswered(g, taskId);
   const moon = loadMoon(g, taskId);
   refuseIfStopped(g, { moonId: moon.id });

@@ -17,6 +17,8 @@ import { sendSupplies, sendTransfer, type TransferResult } from "../server/comma
 import { replyMoon, cancelDelivery, retireShip, parkStaleMoon, recoverStrandedShips } from "../server/commands/park.js";
 import { sendSurvey, type SurveyResult } from "../server/commands/survey.js";
 import { approveMap, discardMap, drawMap, redrawMap, showMap, type MapResult } from "../server/commands/map.js";
+import { runShakedown, showShakedown } from "../server/commands/shakedown.js";
+import { landSystem } from "../server/commands/landing.js";
 import { setAutomationLevel } from "../server/commands/config.js";
 import { status, events, fleet } from "../server/commands/query.js";
 import { resumeTraffic, stopCovering, stopMessage, stopTraffic, type StopKind, type StopView } from "../server/commands/traffic.js";
@@ -29,13 +31,15 @@ import { resolveTarget } from "../validate/tokenize.js";
 import { followEvents } from "../server/follow.js";
 import { startServer } from "../server/http/server.js";
 import type { AgentEvent } from "../providers/adapter.js";
-import { eventsTable, fleetTable, moonStatusWord, statusTable, table, waterfallLines } from "./format.js";
+import { append } from "../db/events.js";
+import { eventsTable, fleetTable, landingLines, moonStatusWord, shakedownLines, statusTable, table, waterfallLines } from "./format.js";
 
 const USAGE = `usage: nexus [--json] <command>
 
   init [--force]
   system create <slug> --title <t> (--brief <file> | --brief-text <text>) [--kind feature|bug] [--seed <n>] [--by-hand]
   system show <system-id>
+  system land <system-id> [--overrule --note <text>]
   planet assign <system-id> --stream <id> [--mission <m> | --mission-file <path>] [--territory <glob>]... [--depends-on <stream>]... [--provides <text>] [--planet <name>] [--by-hand]
   planet amend <planet-id> [--mission <m> | --mission-file <path>] [--territory <glob>]... [--depends-on <stream>]... [--provides <text>] [--by-survey | --by-hand]
       (--depends-on replaces the list; --depends-on none clears it)
@@ -46,6 +50,8 @@ const USAGE = `usage: nexus [--json] <command>
   map draw <system-id> [--provider <p>] [--override] [--quiet]
   map redraw <system-id> --note <text> [--provider <p>] [--override] [--quiet]
   map show <system-id> [--out <path>]
+  shakedown run <system-id> [--provider <p>] [--override] [--quiet]
+  shakedown show <system-id> [--out <path>]
   map approve <system-id> [--file <path>]
   map discard <system-id>
   verdict record <task-id>                 record a verdict customs brought back before a crash; nothing flies
@@ -126,7 +132,7 @@ function parse(argv: string[]) {
     return parseArgs({
       args: argv, allowPositionals: true, strict: true,
       options: {
-        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
+        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, overrule: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, "mission-file": { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
         provider: { type: "string" }, note: { type: "string" }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
@@ -176,7 +182,7 @@ async function run(argv: string[]): Promise<void> {
     out(r, () => `initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`);
     return;
   }
-  if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "verdict", "cargo", "transfer", "supplies", "traffic", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
+  if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
 
   const g = openGalaxy(process.cwd(), process.env["NEXUS_FAKE_SCRIPTS"] ? { scriptsDir: process.env["NEXUS_FAKE_SCRIPTS"] } : {});
   try {
@@ -268,6 +274,14 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       const stops = status(g, String(r.system["id"])).stops;
       return out(r, () => [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines(r)].join("\n"));
     }
+    case "system land": {
+      const systemId = need(rest[0], "<system-id>");
+      if (o.overrule && !o.note) throw new Refusal("give --note with --overrule");
+      const r = await landSystem(g, { systemId, ...(o.overrule ? { overrule: true } : {}), ...(o.note ? { note: o.note } : {}) });
+      out(r, () => landingLines(r).join("\n"));
+      if (r.outcome === "closed") process.exitCode = 2;
+      return;
+    }
     case "planet assign": {
       const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: missionOf(o) ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.provides !== undefined ? { provides: o.provides } : {}), ...(o.planet ? { planetName: o.planet } : {}), ...(o["by-hand"] ? { byHand: true } : {}) });
       return out(r, () => `assigned planet ${r.planetId} on ${r.branch}${r.discovered ? " (discovered)" : ""}`);
@@ -324,6 +338,27 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
         const target = need(o.out, "--out");
         fs.writeFileSync(target, text, "utf8");
         return out({ path: target }, () => `map written to ${target}`);
+      }
+      return out({ text }, () => text);
+    }
+    case "shakedown run": {
+      if (o.refuel) throw new Refusal("a shakedown never refuels");
+      const systemId = need(rest[0], "<system-id>");
+      const r = await interruptible((signal) => runShakedown(g, { systemId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}), signal }));
+      out(r.value, () => shakedownLines(systemId, r.value).join("\n"));
+      if (r.value.outcome === "failed") process.exitCode = 1;
+      else if (r.value.outcome !== "passed") process.exitCode = 2;
+      return;
+    }
+    case "shakedown show": {
+      const text = showShakedown(g, need(rest[0], "<system-id>"));
+      if (o.out !== undefined) {
+        const target = need(o.out, "--out");
+        const absolute = path.resolve(target);
+        const relative = path.relative(path.resolve(g.repoRoot), absolute);
+        if (relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) append(g.db, { kind: "tree.written", payload: { paths: [relative.replaceAll("\\", "/")] } });
+        fs.writeFileSync(target, text, "utf8");
+        return out({ path: target }, () => `shakedown written to ${target}`);
       }
       return out({ text }, () => text);
     }

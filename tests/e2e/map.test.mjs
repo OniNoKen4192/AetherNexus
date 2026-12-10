@@ -64,11 +64,14 @@ test("highways: the brief becomes a map, the owner approves once, and the system
 
     const done = await system(x);
     assert.equal(done.map.status, "approved");
-    assert.equal(done.hq_line, "2 of 2 streams delivered");
+    // At `highways` the shakedown starts by itself once both have delivered (tests/e2e/landing.test.mjs follows it),
+    // so Fleet HQ's line may already be a shakedown stage: the count is read from `hq`.
+    assert.deepEqual([done.hq.delivered, done.hq.streams], [2, 2]);
     for (const taskId of ["a.01", "b.01", "b.02"]) assert.equal(moon(x, taskId).status, "merged", taskId);
     for (const rel of ["src/a/a.01.js", "src/b/b.01.js", "src/b/b.02.js"]) assert.ok(fs.existsSync(hqFile(x, rel)), `Fleet HQ holds ${rel}`);
     assert.equal(x.w.g.git.headSha(), head, "the main tree's HEAD never moved");
-    assert.deepEqual(kind(x, "decision.opened").map((e) => e.payload.kind), ["approve_map"], "the owner was asked one thing");
+    const SHAKEDOWN_DECISIONS = ["shakedown_rejected", "shakedown_failed", "galaxy_conflict"];
+    assert.deepEqual(kind(x, "decision.opened").map((e) => e.payload.kind).filter((k) => !SHAKEDOWN_DECISIONS.includes(k)), ["approve_map"], "the owner was asked one thing on the way to Fleet HQ");
     assert.equal(mapLaunches(x).length, 1);
     await finish(x);
   } finally { await x.close(); }

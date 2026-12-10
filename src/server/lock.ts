@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { program } from "../core/programs.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,7 +17,7 @@ export function processStartedAt(pid: number): number | null {
   let started: number | null = null;
   try {
     const out = process.platform === "win32"
-      ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", timeout: 10_000, windowsHide: true })
+      ? spawnSync(program("powershell"), ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", timeout: 10_000, windowsHide: true })
       : spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 10_000, env: { ...process.env, LC_ALL: "C" } });
     const parsed = Date.parse((out.stdout ?? "").trim());
     if (out.status === 0 && Number.isFinite(parsed)) started = parsed;

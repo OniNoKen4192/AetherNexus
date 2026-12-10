@@ -30,11 +30,11 @@ test("007 keeps every voyage row and its indexes; an old system has no map_from"
   const old = new DatabaseSync(file); const before = rawDump(old); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); const indexesBefore = indexes(old); old.close();
   assert.ok(before.voyages.length >= 2, "there are voyages to carry over"); assert.ok(before.verdicts.length >= 1, "and a verdict that points at one");
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "7");
+  assert.equal(schemaVersion(db.raw), "8");
   const after = rawDump(db.raw);
   for (const v of after.voyages) { assert.equal(v.system_id, null); delete v.system_id; }
   for (const p of after.planets) { assert.equal(p.provides, null); delete p.provides; }
-  for (const s of after.systems) { assert.equal(s.map_from, null); assert.equal(s.map_event_id, null); delete s.map_from; delete s.map_event_id; }
+  for (const s of after.systems) { assert.equal(s.map_from, null); assert.equal(s.map_event_id, null); delete s.map_from; delete s.map_event_id; delete s.shakedown_event_id; delete s.landing_event_id; }   // 008's last two
   assert.equal(JSON.stringify(after, null, 1), JSON.stringify(before, null, 1), "every row as it was");
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
   assert.deepEqual(indexes(db.raw), indexesBefore);
@@ -53,7 +53,7 @@ test("007 changes voyages, planets and systems, and nothing else", () => {
   const names = (raw, t) => cols(raw, t).map((c) => c.name);
   assert.deepEqual(names(db.raw, "voyages"), [...names(old, "voyages"), "system_id"]);
   assert.deepEqual(names(db.raw, "planets"), [...names(old, "planets"), "provides"]);
-  assert.deepEqual(names(db.raw, "systems"), [...names(old, "systems"), "map_from", "map_event_id"]);
+  assert.deepEqual(names(db.raw, "systems"), [...names(old, "systems"), "map_from", "map_event_id", "shakedown_event_id", "landing_event_id"]);
   // every column voyages had keeps its type and its NOT NULL, except ship_id, which may now be NULL
   const was = new Map(cols(old, "voyages").map((c) => [c.name, c]));
   for (const c of cols(db.raw, "voyages")) {
@@ -67,7 +67,7 @@ test("007 changes voyages, planets and systems, and nothing else", () => {
   const norm = (sql) => sql.replace(/\s+/g, " ");
   assert.equal(norm(tableSql(db.raw, "voyages")),
     norm(tableSql(old, "voyages")).replace("ship_id TEXT NOT NULL REFERENCES ships(id)", "ship_id TEXT REFERENCES ships(id)")
-      .replace("('implement','review','carry','plan')", "('implement','review','carry','plan','map')")
+      .replace("('implement','review','carry','plan')", "('implement','review','carry','plan','map','shakedown')")   // 'shakedown' is 008's
       .replace("direction IN ('hq','planet')))", "direction IN ('hq','planet')), system_id TEXT REFERENCES systems(id))"));
   old.close(); db.close();
 });

@@ -128,7 +128,7 @@ export function parkEvents(g: Galaxy, p: { taskId: string; voyageId: string; shi
 }
 
 type PlanetTargetRow = { id: string; system_id: string; name: string; body_status: string; stream_id: string | null };
-type PlanVoyageRow = { id: string; status: string; provider: string; report: string | null };
+type PlanVoyageRow = { id: string; status: string; provider: string; role: string; report: string | null };
 
 /**
  * A survey ship in trouble: the voyage and the ship go adrift and a decision opens on the planet. The planet's own row is
@@ -154,19 +154,23 @@ export function planetParkEvents(g: Galaxy, p: { planetId: string; voyageId: str
 type SystemTargetRow = { id: string; title: string | null };
 
 /**
- * A drawing of a map that failed: the voyage ends (its stored status is adrift) and a decision opens on the system. There
- * is no ship to set adrift and the system's own row is not touched. Write the events in one transaction.
+ * A drawing of a map that failed, or the orchestrator's reading for a shakedown: the voyage ends (its stored status is
+ * adrift) and a decision opens on the system. There is no ship to set adrift and the system's own row is not touched.
+ * Which of the two it was is read from the voyage's role. Write the events in one transaction.
  */
-export function systemFailEvents(g: Galaxy, p: { systemId: string; voyageId: string; reason: string; details?: string; decisionKind?: "map_failed" | "rate_limited" }): NexusEvent[] {
+export function systemFailEvents(g: Galaxy, p: { systemId: string; voyageId: string; reason: string; details?: string; decisionKind?: "map_failed" | "shakedown_failed" | "rate_limited" }): NexusEvent[] {
   const system = g.db.get<SystemTargetRow>("systems.byId", { id: p.systemId });
   if (!system) throw new Refusal(`system '${p.systemId}' does not exist`);
   const scope = { system_id: system.id };
-  const kind = p.decisionKind ?? "map_failed";
+  const voyage = g.db.get<PlanVoyageRow>("voyages.byId", { id: p.voyageId });
+  const shakedown = voyage?.role === "shakedown" || p.decisionKind === "shakedown_failed";
+  const kind = p.decisionKind ?? (shakedown ? "shakedown_failed" : "map_failed");
   const name = system.title || system.id;
-  const provider = g.db.get<PlanVoyageRow>("voyages.byId", { id: p.voyageId })?.provider ?? "its provider";
+  const provider = voyage?.provider ?? "its provider";
+  const [what, reply] = shakedown ? [`the shakedown of ${name}`, "Running it again is the reply."] : [`the drawing of the map of ${name}`, "Drawing it again is the reply."];
   const reasoning = kind === "rate_limited"
-    ? `the drawing of the map of ${name} hit the ${provider} wall twice in a row (${p.voyageId}). Drawing it again is the reply.`
-    : `the drawing of the map of ${name} failed (${p.voyageId}): ${p.reason}${p.details ? ` — ${p.details}` : ""}. Drawing it again is the reply.`;
+    ? `${what} hit the ${provider} wall twice in a row (${p.voyageId}). ${reply}`
+    : `${what} failed (${p.voyageId}): ${p.reason}${p.details ? ` — ${p.details}` : ""}. ${reply}`;
   return [
     { kind: "voyage.adrift", ...scope, voyage_id: p.voyageId, payload: { reason: p.reason, ...(p.details !== undefined ? { details: p.details } : {}) } },
     { kind: "decision.opened", ...scope, payload: { kind, target_kind: "system", target_id: system.id, reasoning } },
@@ -261,10 +265,10 @@ function mainTreeSnapshot(g: Galaxy): { head: string; status: string[] } {
 export function runVoyage(g: Galaxy, input: VoyageInput & { systemId: string }): Promise<DrawingOutcome>;
 export function runVoyage(g: Galaxy, input: VoyageInput & { systemId?: undefined }): Promise<DispatchOutcome>;
 export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<DispatchOutcome | DrawingOutcome> {
-  // A survey flies for a planet, a drawing of a map for a system, a delivery and customs for a moon: the role and the
-  // target must agree, and a voyage has exactly one target.
+  // A survey flies for a planet, a drawing of a map and a shakedown's reading for a system, a delivery and customs for
+  // a moon: the role and the target must agree, and a voyage has exactly one target.
   const given = [input.taskId !== undefined ? "moon" : null, input.planetId !== undefined ? "planet" : null, input.systemId !== undefined ? "system" : null].filter((kind) => kind !== null);
-  const wanted = input.role === "plan" ? "planet" : input.role === "map" ? "system" : "moon";
+  const wanted = input.role === "plan" ? "planet" : input.role === "map" || input.role === "shakedown" ? "system" : "moon";
   if (given.length !== 1 || given[0] !== wanted) throw new Error(`${/^[aeiou]/.test(input.role) ? "an" : "a"} '${input.role}' voyage cannot fly for ${given.length === 1 ? `a ${given[0]}` : given.length === 0 ? "nothing" : `a ${given.join(" and a ")}`}`);
   const target = input.systemId !== undefined ? systemTarget(g, input.systemId) : input.planetId !== undefined ? planetTarget(g, input.planetId) : moonTarget(g, input.taskId!);
   const scope = target.scope;
@@ -389,8 +393,29 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
   for (const row of g.db.all("events.kindSince", { kind: "tree.written", id: launchedRow.id })) {
     for (const p of (rowToEvent(row).payload["paths"] as string[] | undefined) ?? []) own.add(p);
   }
-  const appeared = after.status.filter((p) => !was.has(p) && !own.has(p)), vanished = before.status.filter((p) => !now.has(p) && !own.has(p));
-  if (after.head !== before.head || appeared.length > 0 || vanished.length > 0) {
+  // A landing by merge is the system's own move of HEAD, on the owner's word. Only that move is excused: HEAD must have
+  // gone from where this voyage found it to where it stands now through recorded landings, each starting where the one
+  // before ended. A return to an older landing's commit, a move past one, and a pull of a landing made on the hosting
+  // service all still ask. Of a landing's files only the untracked copies it took out of the way are its own, and only
+  // as gone: a landed file that shows in the status was written by someone else.
+  const tookAway = new Set<string>();
+  let headMoved = after.head !== before.head;
+  {
+    const landings = g.db.all("events.kindSince", { kind: "system.landed", id: 0 }).map((row) => rowToEvent(row).payload)
+      .filter((landed) => landed["via"] === "merge" && typeof landed["head_before"] === "string" && typeof landed["head_after"] === "string" && landed["head_before"] !== landed["head_after"]);
+    let at = before.head;
+    for (let step = 0; step <= landings.length; step++) {
+      const next = landings.filter((landed) => landed["head_before"] === at).at(-1);
+      if (next === undefined) break;
+      // A landing that starts here has been recorded: its copies may go whether or not the branch has moved yet.
+      for (const p of (next["removed"] as string[] | undefined) ?? []) tookAway.add(p);
+      if (at === after.head) break;
+      at = next["head_after"] as string;
+      if (at === after.head) { headMoved = false; break; }
+    }
+  }
+  const appeared = after.status.filter((p) => !was.has(p) && !own.has(p)), vanished = before.status.filter((p) => !now.has(p) && !own.has(p) && !tookAway.has(p));
+  if (headMoved || appeared.length > 0 || vanished.length > 0) {
     append(g.db, {
       kind: "decision.opened", ...scope,
       payload: { kind: "main_tree_changed", ...target.decision, reasoning: JSON.stringify({ voyage_id: voyageId, head_before: before.head, head_after: after.head, appeared, vanished }) },

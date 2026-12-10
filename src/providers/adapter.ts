@@ -1,10 +1,11 @@
-export type Role = "implement" | "review" | "plan" | "map";
+export type Role = "implement" | "review" | "plan" | "map" | "shakedown";
 export type AgentEventKind = "text" | "tool_use" | "tool_result" | "file_changed" | "usage" | "fuel" | "done" | "error";
 export type ErrorClass = "rate_limited" | "capacity" | "backend_failure" | "unknown";
 export type ImplementReport = { status: "IMPLEMENTED" | "IMPLEMENTED_WITH_DEVIATIONS" | "BLOCKED" | "BACKEND_FAILURE" | "RATE_LIMITED"; files_changed?: string[]; test_output?: string; deviations?: string; blocked_reason?: string; raw: string };
 export type ReviewReport = { verdict: "APPROVE" | "FIX" | "REJECT"; reasoning: string; delta_spec?: string; raw: string };
 export type SurveyReport = { status: "CHARTED" | "CONCERNS" | null; raw: string };
 export type MapReport = { status: "DRAWN" | "QUESTIONS" | null; raw: string };
+export type ShakedownReport = { status: "PASSED" | "PROBLEMS" | null; raw: string };
 export type AgentEvent =
   | { kind: "text"; ts: string; data: { text: string } }
   | { kind: "tool_use"; ts: string; data: { name: string; input: unknown; id?: string } }
@@ -12,7 +13,7 @@ export type AgentEvent =
   | { kind: "file_changed"; ts: string; data: { path: string } }
   | { kind: "usage"; ts: string; data: { input_tokens?: number; output_tokens?: number; cost_usd?: number } }
   | { kind: "fuel"; ts: string; data: { window: string; used: number; resets_at?: string; model_family?: string } }
-  | { kind: "done"; ts: string; data: { report: ImplementReport | ReviewReport | SurveyReport | MapReport; session_id?: string } }
+  | { kind: "done"; ts: string; data: { report: ImplementReport | ReviewReport | SurveyReport | MapReport | ShakedownReport; session_id?: string } }
   | { kind: "error"; ts: string; data: { classification: ErrorClass; message: string; raw?: unknown; resets_at?: string; model_family?: string } };
 export type Job = { voyageId: string; role: Role; specPath: string; specText: string; prompt: string; round: number; deltaSpec?: string; auditJson?: string; previousSessionId?: string; model?: string };
 export type DispatchCtx = { cwd: string; touch: string[]; timeoutMs: number; signal: AbortSignal };
@@ -67,5 +68,12 @@ export function parseSurveyReport(text: string): SurveyReport {
  *  after the colon and at the line end; CRLF counts as a line end). None -> null. `raw` is the input, unchanged. */
 export function parseMapReport(text: string): MapReport {
   const status = /^MAP:[ \t]*(DRAWN|QUESTIONS)[ \t]*\r?$/m.exec(text)?.[1] as MapReport["status"] | undefined;
+  return { status: status ?? null, raw: text };
+}
+
+/** The status of a shakedown reply: the first line that is exactly `SHAKEDOWN: PASSED` or `SHAKEDOWN: PROBLEMS` (spaces or
+ *  tabs allowed after the colon and at the line end; CRLF counts as a line end). None -> null. `raw` is the input, unchanged. */
+export function parseShakedownReport(text: string): ShakedownReport {
+  const status = /^SHAKEDOWN:[ \t]*(PASSED|PROBLEMS)[ \t]*\r?$/m.exec(text)?.[1] as ShakedownReport["status"] | undefined;
   return { status: status ?? null, raw: text };
 }

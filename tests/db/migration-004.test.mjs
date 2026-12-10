@@ -33,7 +33,7 @@ test("004 keeps every row of a schema-3 database and fills a planet's cargo from
   const w = await worldWithMoon("happy", pin);
   const { mergeSha } = await land(w, "T1");
   const before = rawDump(w.g.db.raw);
-  const expected = { ...before, planets: before.planets.map((p) => ({ ...p, tasks_from: null })), systems: before.systems.map((s) => ({ ...s, map_from: null })) };
+  const expected = { ...before, planets: before.planets.map((p) => ({ ...p, tasks_from: null })), systems: before.systems.map((s) => ({ ...s, map_from: null, map_event_id: null, shakedown_event_id: null, landing_event_id: null })) };
   for (const t of ["moons", "voyages", "verdicts", "ships", "planets", "systems"]) assert.ok(before[t].length > 0, `${t} has rows`);
   const merged = w.g.db.raw.prepare("SELECT id FROM events WHERE kind = 'moon.merged'").get().id;
   assert.deepEqual([planet(w.g.db, w.planetId).cargo_event_id, planet(w.g.db, w.planetId).cargo_sha], [merged, mergeSha], "today's reducer records the cargo");
@@ -41,7 +41,7 @@ test("004 keeps every row of a schema-3 database and fills a planet's cargo from
   const file = oldSchemaFile(3, (raw) => copyRowsDown(w.g.db.raw, raw, 3));
   const old = new DatabaseSync(file); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); old.close();
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "7");   // 005 to 007 run after it and change none of these rows
+  assert.equal(schemaVersion(db.raw), "8");   // 005 to 008 run after it and change none of these rows
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1), "the migration and the reducers agree byte for byte");
   rebuild(db);
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1), "and a rebuild of the migrated database changes nothing");
@@ -64,7 +64,7 @@ test("004 changes only what it says", () => {
     [...old.prepare("PRAGMA table_info(moons)").all().map((c) => c.name), "reconciles"]);
   for (const t of ["events", "ships", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
   // systems: 007 adds who draws the system's map and which map was approved
-  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER)`);
+  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER, shakedown_event_id INTEGER, landing_event_id INTEGER)`);
   // automatic indexes are renumbered when a table is rebuilt; 005 adds a table with an index of its own
   const named = (raw) => indexes(raw).filter((i) => i.sql !== null && i.tbl_name !== "ground_stops");
   assert.deepEqual(named(db.raw), named(old));

@@ -22,7 +22,7 @@ test("reorders providers on disk and the next launch uses the new first provider
   try {
     const beforeEntries = nexusEntries(w);
     assert.deepEqual(setRoleOrder(w.g, { role: "implement", order: ["fake2", "fake"] }), {
-      roles: { implement: ["fake2", "fake"], review: ["fake"], plan: ["fake"], map: ["fake"] },
+      roles: { implement: ["fake2", "fake"], review: ["fake"], plan: ["fake"], map: ["fake"], shakedown: ["fake"] },
     });
     assert.deepEqual(JSON.parse(configText(w)).roles.implement, ["fake2", "fake"]);
     assert.deepEqual(nexusEntries(w), beforeEntries, "successful call left a temp file");
@@ -111,6 +111,7 @@ test("an absent roles block is filled from normalized defaults", async () => {
       review: expected,
       plan: expected,
       map: expected,
+      shakedown: expected,
     });
   } finally { w.cleanup(); }
 });

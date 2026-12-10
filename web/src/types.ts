@@ -26,6 +26,26 @@ export type MapView = {
   edited: boolean; assigned: number; map_from: "orchestrator" | "hand";
 };
 export type MapAction = "draw_map" | "redraw_map" | "approve_map" | "discard_map";
+export type Finding = {
+  n: number; severity: "blocking" | "note" | null; title: string; where: string[];
+  what: string; implications: string; waysForward: string[]; recommended: string;
+};
+export type SuiteView = {
+  passed: boolean; exit_code: number | null; duration_ms: number; timed_out: boolean;
+  command: string; tail: string;
+};
+export type ShakedownView = {
+  status: "none" | "ready" | "taking_in" | "suite" | "reading" | "passed" | "problems" | "suite_failed" | "galaxy_conflict" | "rejected" | "failed";
+  stale: boolean; round: number; hq_sha: string | null; galaxy_sha: string | null;
+  suite: SuiteView | null; overview: string; findings: Finding[]; check_findings: string[];
+  conflict: { path: string; kind: string }[]; reason: string | null; provider: string | null;
+  voyage_id: string | null; owner_pid: number | null; started_ts: string | null; refusal: string | null;
+};
+export type LandingView = {
+  status: "none" | "awaiting_merge" | "landed"; via: "merge" | "pull_request" | null;
+  url: string | null; number: number | null; landed_ts: string | null; overruled: Finding[]; note: string | null;
+};
+export type SystemAction = "shakedown" | "land" | "land_anyway" | "check_landing";
 export type RefuelOffer = { provider: string; model: string };
 export type ShipView = Row & { formation: { id: string; name: string; vessels: { hull: string; count: number; role: string }[] } };
 export type SurveyView = {
@@ -76,12 +96,14 @@ export type VoyageView = Row & {
 export type Snapshot = {
   cursor: number; repo: string; rung: string; ready_to_send: number;
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
-  roles: { implement: string[]; review: string[]; plan: string[]; map: string[] };
+  roles: { implement: string[]; review: string[]; plan: string[]; map: string[]; shakedown?: string[] };
   planning?: { max_streams: number };
   systems: (Row & {
     hq?: HqView; planets: PlanetRow[]; stopped?: Stop | null; traffic_actions?: TrafficAction[];
     map?: MapView; map_actions?: MapAction[]; hq_line?: string; waiting_on_fuel?: FuelWait | null;
+    shakedown?: ShakedownView; landing?: LandingView; system_actions?: SystemAction[];
   })[];
+  landing?: { via: "merge" | "pull_request"; branch: string; remote: string };
   stops?: Stop[]; traffic_actions?: TrafficAction[];
   voyages: VoyageView[];
   weights: string[];

@@ -127,7 +127,7 @@ test("config.roles writes a new plan order to a file whose roles block names no 
     assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).roles.plan, undefined);
     assert.deepEqual((await x.api("/api/snapshot")).json.roles.plan, ["fake", "planner"]);
     const response = await x.api("/api/commands/config.roles", { method: "POST", body: { role: "plan", order: ["planner", "fake"] } });
-    const roles = { implement: ["fake"], review: ["fake", "planner"], plan: ["planner", "fake"], map: ["fake", "planner"] };
+    const roles = { implement: ["fake"], review: ["fake", "planner"], plan: ["planner", "fake"], map: ["fake", "planner"], shakedown: ["fake", "planner"] };
     assert.equal(response.status, 200); assert.deepEqual(response.json.result.roles, roles);
     assert.deepEqual((await x.api("/api/snapshot")).json.roles, roles);
     assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).roles, { implement: ["fake"], review: ["fake", "planner"], plan: ["planner", "fake"] });

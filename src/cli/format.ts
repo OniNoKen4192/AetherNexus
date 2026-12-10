@@ -2,6 +2,9 @@ import type { Row } from "../db/open.js";
 import type { HqView, PlanetView } from "../server/commands/system.js";
 import type { MapView } from "../server/commands/map-state.js";
 import { moonStatusWord, shipStatusWord, voyageStatusWord } from "../core/words.js";
+import { reasonWord } from "../core/words.js";
+import type { ShakedownResult } from "../server/commands/shakedown.js";
+import type { LandResult } from "../server/commands/landing.js";
 
 /** Fixed-width table: header row, then one row per entry, columns padded to their widest cell. */
 export function table(headers: string[], rows: string[][]): string {
@@ -54,4 +57,44 @@ export function eventsTable(evs: { id: number; ts: string; kind: string; moon_id
 function summarize(p: Record<string, unknown>): string {
   const t = JSON.stringify(p);
   return t.length > 60 ? t.slice(0, 57) + "..." : t;
+}
+
+const findingLine = (finding: { severity: "blocking" | "note" | null; title: string; where: string[] }): string =>
+  `  - [${finding.severity ?? "note"}] ${finding.title}${finding.where.length ? ` (${finding.where.join(", ")})` : ""}`;
+
+/** Human-readable terminal lines for every result of a system shakedown. */
+export function shakedownLines(systemId: string, result: ShakedownResult): string[] {
+  switch (result.outcome) {
+    case "passed": {
+      const notes = result.findings.filter((finding) => finding.severity !== "blocking");
+      return [`shakedown passed for ${systemId}: suite green in ${Math.max(1, Math.round(result.suite.duration_ms / 1000))} s, ${notes.length} notes`, ...result.findings.map(findingLine)];
+    }
+    case "problems": {
+      const blocking = result.findings.filter((finding) => finding.severity === "blocking");
+      const notes = result.findings.filter((finding) => finding.severity !== "blocking");
+      return [`shakedown found ${blocking.length} blocking ${blocking.length === 1 ? "problem" : "problems"} for ${systemId}:`, ...blocking.map(findingLine), ...notes.map(findingLine)];
+    }
+    case "suite_failed": {
+      const ending = result.suite.timed_out ? "timed out" : result.suite.exit_code === null ? "no exit code" : `exit ${result.suite.exit_code}`;
+      const tail = result.suite.tail.replace(/\r\n?/g, "\n").split("\n").slice(-20);
+      return [`shakedown: the suite failed for ${systemId} (${ending})`, ...tail];
+    }
+    case "galaxy_conflict": return [`the galaxy conflicts with Fleet HQ: ${result.files.length} ${result.files.length === 1 ? "file" : "files"}`, ...result.files.map((file) => `  - ${file.path} (${file.kind.replaceAll("_", " ")})`), "a decision is open on the system"];
+    case "rejected": return ["shakedown rejected:", ...result.findings.map((finding) => `  - ${finding}`), ...(result.decision ? ["a decision is open on the system"] : [])];
+    case "failed": return [`the shakedown failed: ${reasonWord(result.reason)}`];
+    case "recalled": return [`recalled: ${reasonWord(result.reason)}`];
+    case "out_of_fuel": return ["out of fuel: the shakedown carries on after the reset"];
+    case "tree_question": return [`the reading is back, but the main tree changed: nexus decision answer ${result.decisionId} --mine | --not-mine`];
+  }
+}
+
+/** Human-readable terminal lines for every result of landing a system. */
+export function landingLines(result: LandResult): string[] {
+  switch (result.outcome) {
+    case "landed": return result.via === "merge"
+      ? [`landed ${result.systemId} in ${result.branch} at ${result.sha.slice(0, 7)}`]
+      : [`landed ${result.systemId} in ${result.branch} at ${result.sha.slice(0, 7)}: the pull request was merged`, ...(result.pull?.length ? ["remove these before pulling:", ...result.pull.map((file) => `  ${file}`)] : [])];
+    case "awaiting_merge": return [`opened ${result.url}: awaiting merge`];
+    case "closed": return [`the pull request was closed without a merge (${result.url}): system ${result.systemId} is open again`];
+  }
 }

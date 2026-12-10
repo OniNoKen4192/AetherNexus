@@ -10,6 +10,7 @@ import { pidAlive } from "../lock.js";
 import { assignPlanet } from "./assign.js";
 import { clearMapTrouble, mapHistory, mapView, pendingSystemTree, setMapAside } from "./map-state.js";
 import { streamClash } from "./survey.js";
+import { refuseIfLanded } from "./landed.js";
 import { mapActions } from "./system.js";
 import { trackedAtHq } from "./territory.js";
 import { hqWorktree } from "./transfer.js";
@@ -30,7 +31,7 @@ export type MapResult =
   /** The drawing is back, but the main tree changed meanwhile: nothing is recorded until the owner has answered. */
   | { outcome: "tree_question"; voyageId: string; decisionId: number };
 
-type SystemRow = { id: string; title: string | null; brief: string | null; base_sha: string | null; map_event_id: number | null };
+type SystemRow = { id: string; title: string | null; brief: string | null; base_sha: string | null; map_event_id: number | null; status: string };
 type VoyageRow = { id: string; system_id: string | null; role: string; status: string; provider: string; report: string | null; last_event_id: number | null };
 type PlanetRow = { id: string; name: string; body_status: string; stream_id: string | null };
 type DecisionRow = { id: number; kind: string; target_kind: string; target_id: string; reasoning: string | null; status: string };
@@ -56,6 +57,7 @@ const treeQuestion = (system: SystemRow, id: number): string =>
 export function mapRefusal(g: Galaxy, systemId: string, opts: { redraw?: boolean } = {}): string | null {
   const system = g.db.get<SystemRow>("systems.byId", { id: systemId });
   if (!system) return `system '${systemId}' does not exist`;
+  if (system.status === "landed") return `system ${system.id} has landed`;
   const stop = stopCovering(g, { systemId });
   if (stop) return stopMessage(g, stop);
   if (!(system.brief ?? "").trim()) return `system ${nameOf(system)} has no brief — a map is drawn from one`;
@@ -341,6 +343,7 @@ function assignRest(g: Galaxy, systemId: string): string[] {
 export function approveMap(g: Galaxy, input: { systemId: string; text?: string }): { systemId: string; streams: string[]; assigned: string[]; edited: boolean; finished: boolean } {
   const { systemId } = input;
   const system = loadSystem(g, systemId);
+  refuseIfLanded(g, systemId);
   const view = mapView(g, systemId);
 
   // Finishing what was approved: allowed under a ground stop, like any assign.

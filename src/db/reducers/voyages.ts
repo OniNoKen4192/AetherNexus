@@ -16,11 +16,13 @@ const json = (v: unknown): string | null => (v === undefined ? null : JSON.strin
 export const voyageReducers: Record<string, Reducer> = {
   "voyage.launched": (db, ev) => {
     const p = ev.payload as { role: string; round: number; provider: string; model?: string; ship_id: string; session_id?: string; cargo?: { id: string; label: string }; to?: string };
-    if (p.role === "map") {
-      // The orchestrator draws a system's map at Fleet HQ: no ship is taken, no planet and no moon moves.
-      if (!ev.system_id) throw new Error(`voyage '${ev.voyage_id}' draws for no system`);
-      if (p.ship_id ?? ev.ship_id) throw new Error(`voyage '${ev.voyage_id}' draws a map and takes no ship`);
-      db.run("voyages.insert", { id: ev.voyage_id!, ship_id: null, moon_id: null, planet_id: null, task_id: null, assignment_id: null, role: "map", round: p.round, provider: p.provider ?? ev.provider, model: p.model ?? null, session_id: null, launched_ts: ev.ts, last_event_id: ev.id, cargo: null, direction: null, system_id: ev.system_id });
+    if (p.role === "map" || p.role === "shakedown") {
+      // The orchestrator draws a system's map, or reads the whole system for its shakedown, at Fleet HQ: no ship is
+      // taken, no planet and no moon moves.
+      const map = p.role === "map";
+      if (!ev.system_id) throw new Error(`voyage '${ev.voyage_id}' ${map ? "draws" : "runs a shakedown"} for no system`);
+      if (p.ship_id ?? ev.ship_id) throw new Error(`voyage '${ev.voyage_id}' ${map ? "draws a map" : "runs a shakedown"} and takes no ship`);
+      db.run("voyages.insert", { id: ev.voyage_id!, ship_id: null, moon_id: null, planet_id: null, task_id: null, assignment_id: null, role: p.role, round: p.round, provider: p.provider ?? ev.provider, model: p.model ?? null, session_id: null, launched_ts: ev.ts, last_event_id: ev.id, cargo: null, direction: null, system_id: ev.system_id });
       return;
     }
     if (p.role === "carry" || p.role === "plan") {
