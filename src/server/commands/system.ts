@@ -19,10 +19,11 @@ export type PlanetView = Row & { moons: MoonView[] } & (
 );
 export type HqView = { delivered: number; streams: number };
 export type MapAction = "draw_map" | "redraw_map" | "approve_map" | "discard_map";
-export type SystemAction = "shakedown" | "land" | "land_anyway";
+/** `check_landing`: a pull request is open; landing again asks after it. */
+export type SystemAction = "shakedown" | "land" | "land_anyway" | "check_landing";
 
 function actionsForSystem(view: ShakedownView, landing: LandingView): SystemAction[] {
-  if (landing.status === "awaiting_merge") return [];
+  if (landing.status === "awaiting_merge") return ["check_landing"];
   const actions: SystemAction[] = [];
   if (view.refusal === null) actions.push("shakedown");
   if (view.status === "passed" && !view.stale) actions.push("land");

@@ -16,6 +16,7 @@ import { assignMoon } from "./assign.js";
 import { planetState } from "./planets.js";
 import { pendingPlanetTree, setSurveyAside, surveyView } from "./survey-state.js";
 import { otherTerritories } from "./territory.js";
+import { refuseIfAwaitingMerge } from "./landed.js";
 import { stopCovering, stopMessage } from "./traffic.js";
 
 /**
@@ -69,6 +70,7 @@ export function surveyRefusal(g: Galaxy, planetId: string): string | null {
   if (!planet) return `planet '${planetId}' does not exist`;
   if (planet.body_status === "barren" || !planet.stream_id) return `planet '${planet.name}' has no stream assigned`;
   if (g.db.get<{ status: string }>("systems.byId", { id: planet.system_id })?.status === "landed") return `system ${planet.system_id} has landed`;
+  try { refuseIfAwaitingMerge(g, planet.system_id); } catch (error) { if (error instanceof Refusal) return error.message; throw error; }
   const stop = stopCovering(g, { systemId: planet.system_id, planetId });
   if (stop) return stopMessage(g, stop);
   const view = surveyView(g, planetId);

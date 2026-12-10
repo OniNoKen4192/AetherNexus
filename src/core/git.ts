@@ -335,6 +335,13 @@ export class Git {
     }
   }
 
+  /** Whether this repository names `remote`. */
+  hasRemote(remote: string): boolean { return plainName(remote) && this.run(["remote"]).split(/\r?\n/).includes(remote); }
+  /** Where `remote` points, as git has it; null when this repository does not name it. */
+  remoteUrl(remote: string): string | null {
+    if (!this.hasRemote(remote)) return null;
+    try { return this.run(["remote", "get-url", remote]) || null; } catch { return null; }
+  }
   /** Fetch a remote's branches. Throws with git's own message (an unknown remote, no network). */
   fetchRemote(remote: string): void {
     if (!plainName(remote) || !this.run(["remote"]).split(/\r?\n/).includes(remote)) throw new GitRefusal(["fetch", remote], `'${remote}' is not a remote of this repository`);

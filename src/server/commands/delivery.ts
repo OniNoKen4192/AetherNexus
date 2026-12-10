@@ -14,7 +14,7 @@ import { amendForFix } from "./customs.js";
 import { requireTreeAnswered } from "./decision.js";
 import { dependencyState } from "./deps.js";
 import { parseReconciles } from "./reconcile.js";
-import { refuseIfPlanetLanded } from "./landed.js";
+import { refuseIfPlanetAwaitingMerge, refuseIfPlanetLanded } from "./landed.js";
 import { refuseIfStopped } from "./traffic.js";
 import { loadMoon, loadPlanet, moonScope, parkVoyage, refuseIfAtCap, refuseIfSkyFull, promptPath, moonTouch, renderPrompt, runVoyage } from "../dispatch.js";
 
@@ -105,6 +105,7 @@ export async function sendDelivery(
 ): Promise<{ voyageId: string; audit: AuditReport | null; moonStatus: MoonStatus }> {
   const { taskId } = input;
   refuseIfPlanetLanded(g, g.db.get<{ planet_id: string }>("moons.byTask", { task_id: taskId })?.planet_id);
+  refuseIfPlanetAwaitingMerge(g, g.db.get<{ planet_id: string }>("moons.byTask", { task_id: taskId })?.planet_id);
   requireTreeAnswered(g, taskId);
   const moon = loadMoon(g, taskId);
   refuseIfStopped(g, { moonId: moon.id });

@@ -39,6 +39,9 @@ export type ShakedownResult =
 export type ShakedownInput = {
   systemId: string; provider?: string; override?: boolean; signal?: AbortSignal; recallPollMs?: number;
   onEvent?: (e: AgentEvent) => void; onLaunched?: (voyageId: string) => void; timeoutMs?: number;
+  /** Called once the round is claimed (`shakedown.started` is written), before the galaxy is taken in: a caller that
+   *  must not wait for the suite hears here that the round is under way. Not called when the run only records. */
+  onStarted?: (round: number) => void;
 };
 
 type SystemRow = { id: string; title: string | null; brief: string | null; integration_branch: string };
@@ -217,6 +220,9 @@ function rejectShakedown(g: Galaxy, system: SystemRow, voyage: VoyageRow, findin
  * Record what a reading brought back: `system.reviewed` with the result, or `shakedown.rejected`. The result is the
  * suite's first: a red suite is `suite_failed` whatever the reply said. Safe to call again.
  */
+/** Whether the orchestrator's reading came back and has not been recorded: running the shakedown records it with no flight. */
+export function shakedownReturned(g: Galaxy, systemId: string): boolean { return unrecordedVoyage(g, systemId) !== undefined; }
+
 export function recordShakedown(g: Galaxy, systemId: string, voyageId: string): ShakedownResult {
   const system = loadSystem(g, systemId);
   const voyage = g.db.get<VoyageRow>("voyages.byId", { id: voyageId });
@@ -352,6 +358,7 @@ export async function runShakedown(g: Galaxy, input: ShakedownInput): Promise<Sh
     return events;
   });
   if (trouble !== null) return { outcome: "failed", round, reason: trouble };
+  input.onStarted?.(round);
 
   /** End the round because it could not be carried out: the owner must look. */
   const fail = (reason: string): ShakedownResult => {

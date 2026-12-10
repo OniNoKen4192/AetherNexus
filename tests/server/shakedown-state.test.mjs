@@ -121,7 +121,7 @@ test("2.10 refusal rule 10: a shakedown under way refuses", async () => {
 });
 test("2.11 refusal rule 11: an open landing refuses", async () => {
   const w = await world(); try { event(w, "landing.opened", { number: 7, url: "https://example/7", remote: "origin", branch: "main", head_sha: "h", overruled: [], note: "" });
-    const view = shakedownView(w.g, w.systemId); assert.equal(view.refusal, `system ${w.systemId} is awaiting a merge: https://example/7`); assert.equal(view.status, "none"); assert.equal(systemActions(w.g, w.systemId).includes("shakedown"), false); assert.deepEqual(systemActions(w.g, w.systemId), []); stable(w);
+    const view = shakedownView(w.g, w.systemId); assert.equal(view.refusal, `system ${w.systemId} is awaiting a merge: https://example/7`); assert.equal(view.status, "none"); assert.equal(systemActions(w.g, w.systemId).includes("shakedown"), false); assert.deepEqual(systemActions(w.g, w.systemId), ["check_landing"]); stable(w);
   } finally { w.cleanup(); }
 });
 
@@ -245,7 +245,7 @@ test("16. shown shakedown words match the stored identifiers", () => {
   assert.deepEqual([roleWord("shakedown"), reasonWord("galaxy_conflict"), reasonWord("shakedown_rejected"), reasonWord("shakedown_failed"), voyageStatusWord("docked", "shakedown")], ["shakedown", "the galaxy conflicts with Fleet HQ", "shakedown rejected", "shakedown failed", "returned"]);
 });
 
-test("17. nothing is offered for a passed system that is awaiting a merge, has landed or is under a ground stop", async () => {
+test("17. a passed system that has landed or is under a ground stop offers nothing; one awaiting a merge offers only asking after it", async () => {
   for (const [result, findings, offered] of [["passed", [], ["shakedown", "land"]], ["problems", [finding(1)], ["shakedown", "land_anyway"]]]) {
     for (const situation of ["awaiting", "landed", "stopped"]) {
       const w = await world(); try {
@@ -253,7 +253,7 @@ test("17. nothing is offered for a passed system that is awaiting a merge, has l
         if (situation === "awaiting") event(w, "landing.opened", { number: 9, url: "https://example/9", remote: "origin", branch: "main", head_sha: "h", overruled: [], note: "" });
         else if (situation === "landed") event(w, "system.landed", { via: "merge", branch: "main", hq_sha: "h", head_before: "a", head_after: "b", overruled: [] });
         else stopTraffic(w.g, { target: "system", id: w.systemId });
-        assert.deepEqual(systemActions(w.g, w.systemId), []); const shown = showSystem(w.g, w.systemId); assert.deepEqual(shown.system_actions, []); if (situation === "stopped") assert.equal(shown.hq_line, "ground stop"); stable(w);
+        const left = situation === "awaiting" ? ["check_landing"] : []; assert.deepEqual(systemActions(w.g, w.systemId), left); const shown = showSystem(w.g, w.systemId); assert.deepEqual(shown.system_actions, left); if (situation === "stopped") assert.equal(shown.hq_line, "ground stop"); stable(w);
       } finally { w.cleanup(); }
     }
   }
