@@ -16,6 +16,8 @@ export const STATEMENTS = {
   "events.latestBySystemKind": "SELECT * FROM events WHERE kind = @kind AND system_id = @system_id ORDER BY id DESC LIMIT 1",
   // what happened to a system's map, oldest first
   "events.mapBySystem": "SELECT * FROM events WHERE system_id = @system_id AND kind IN ('map.drawn','map.rejected','map.set_aside','map.approved') ORDER BY id",
+  // what happened to a system's shakedowns and its landing, oldest first
+  "events.shakedownBySystem": "SELECT * FROM events WHERE system_id = @system_id AND kind IN ('shakedown.started','galaxy.taken_in','suite.ran','shakedown.stopped','shakedown.rejected','system.reviewed','landing.opened','landing.closed','system.landed') ORDER BY id",
   "events.kindByPlanet": "SELECT * FROM events WHERE kind = @kind AND planet_id = @planet_id ORDER BY id",
   "events.countKindByPlanetSince": "SELECT COUNT(*) AS n FROM events WHERE kind = @kind AND planet_id = @planet_id AND id > @id",
   "stats.upsert": "INSERT INTO query_stats(name, sql, calls, total_ms, max_ms, last_rows, last_ts) VALUES (@name, @sql, 1, @ms, @ms, @rows, @ts) ON CONFLICT(name) DO UPDATE SET calls = calls + 1, total_ms = total_ms + excluded.total_ms, max_ms = MAX(max_ms, excluded.max_ms), last_rows = excluded.last_rows, last_ts = excluded.last_ts",
@@ -24,6 +26,12 @@ export const STATEMENTS = {
   "systems.insert": "INSERT INTO systems(id, kind, title, brief, base_sha, integration_branch, seed, theme, status, created_ts, landed_ts, last_event_id, map_from) VALUES (@id, @kind, @title, @brief, @base_sha, @integration_branch, @seed, @theme, 'open', @created_ts, NULL, @last_event_id, @map_from)",
   // a map was approved for the system: its planets are assigned from this event
   "systems.setMap": "UPDATE systems SET map_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
+  // a shakedown was recorded for the system: what it found is read from this event
+  "systems.setShakedown": "UPDATE systems SET shakedown_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
+  // the system's open landing: a pull request awaiting its merge (landing.opened), or NULL once it is closed
+  "systems.setLanding": "UPDATE systems SET landing_event_id = @event_id, last_event_id = @last_event_id WHERE id = @id",
+  // the system has landed in the galaxy
+  "systems.setLanded": "UPDATE systems SET status = 'landed', landed_ts = @landed_ts, landing_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
   "systems.byId": "SELECT * FROM systems WHERE id = @id",
   "systems.all": "SELECT * FROM systems ORDER BY created_ts",
   "systems.setStatus": "UPDATE systems SET status = @status, landed_ts = @landed_ts, last_event_id = @last_event_id WHERE id = @id",
@@ -68,6 +76,8 @@ export const STATEMENTS = {
   "voyages.insert": "INSERT INTO voyages(id, ship_id, moon_id, planet_id, task_id, assignment_id, role, round, provider, model, session_id, status, launched_ts, last_event_id, cargo, direction, system_id) VALUES (@id, @ship_id, @moon_id, @planet_id, @task_id, @assignment_id, @role, @round, @provider, @model, @session_id, 'launched', @launched_ts, @last_event_id, @cargo, @direction, @system_id)",
   // every drawing of a system's map, oldest first
   "voyages.mapBySystem": "SELECT * FROM voyages WHERE system_id = @system_id AND role = 'map' ORDER BY rowid",
+  // every reading of a system's shakedowns by the orchestrator, oldest first
+  "voyages.shakedownBySystem": "SELECT * FROM voyages WHERE system_id = @system_id AND role = 'shakedown' ORDER BY rowid",
   // every transfer and supply run of a planet, oldest first
   "voyages.carryByPlanet": "SELECT * FROM voyages WHERE planet_id = @planet_id AND role = 'carry' ORDER BY rowid",
   // every survey flown for a planet, oldest first

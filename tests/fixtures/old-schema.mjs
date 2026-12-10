@@ -12,10 +12,13 @@ const ADDED_IN = { ground_stops: 5 };
 const OLD_CLASS = { delivery: "freighter", customs: "customs", transfer: "carrier", survey: "surveyor" };
 
 /**
- * A row of today's schema as schema `version` stored it. Before 007: see the comment in the function. Before 006 a `planet.assigned` event carried no `tasks_from`. Before 006: a planet had no tasks_from or surveyed_event_id. Before 004: a voyage had no direction, a planet no cargo columns,
+ * A row of today's schema as schema `version` stored it. Before 008: a system had no shakedown or landing column. Before 007: see the comment in the function. Before 006 a `planet.assigned` event carried no `tasks_from`. Before 006: a planet had no tasks_from or surveyed_event_id. Before 004: a voyage had no direction, a planet no cargo columns,
  * a moon no `reconciles`. Before 003: a ship had a class and nothing else, and a voyage had no cargo.
  */
 function oldRow(table, row, version) {
+  if (version >= 8) return row;
+  // 008: systems had no shakedown_event_id or landing_event_id (the role list of voyages widened; no column changed)
+  if (table === "systems") { const { shakedown_event_id, landing_event_id, ...s7 } = row; row = s7; }
   if (version >= 7) return row;
   // 007: a system.created event carried no map_from and a planet.assigned event no provides; voyages had no system_id,
   // planets no provides, systems no map_from or map_event_id

@@ -33,5 +33,11 @@ const treeReducers: Record<string, Reducer> = {
   "map.drawn": () => {},
   "map.rejected": () => {},
   "map.set_aside": () => {},
+  // The stages of a shakedown round short of its record: what a round stands at is read from the log.
+  "shakedown.started": () => {},
+  "galaxy.taken_in": () => {},
+  "suite.ran": () => {},
+  "shakedown.stopped": () => {},
+  "shakedown.rejected": () => {},
 };
 export const REDUCERS: Record<string, Reducer> = { ...treeReducers, ...systemReducers, ...planetReducers, ...moonReducers, ...shipReducers, ...voyageReducers, ...verdictReducers, ...decisionReducers, ...trafficReducers };

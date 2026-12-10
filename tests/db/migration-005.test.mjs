@@ -29,13 +29,13 @@ test("005 keeps every voyages row and its order", async () => {
     assert.ok(before.voyages.length >= 3 && before.verdicts.length >= 1, "there are voyages and a verdict to carry over");
     assert.ok(before.voyages.some((v) => v.status === "docked") && before.voyages.some((v) => v.status === status));
     const db = openDb(file);
-    assert.equal(schemaVersion(db.raw), "7");
+    assert.equal(schemaVersion(db.raw), "8");
     const after = rawDump(db.raw);
     assert.deepEqual(after.ground_stops, []);
     delete after.ground_stops;
     for (const p of after.planets) { delete p.tasks_from; delete p.surveyed_event_id; delete p.provides; }   // 006's columns, then 007's
     for (const v of after.voyages) delete v.system_id;   // 007's
-    for (const s of after.systems) { delete s.map_from; delete s.map_event_id; }
+    for (const s of after.systems) { delete s.map_from; delete s.map_event_id; delete s.shakedown_event_id; delete s.landing_event_id; }   // 008's last two
     assert.equal(JSON.stringify(after, null, 1), JSON.stringify(before, null, 1), `every row as it was (${status})`);
     assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
     assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
@@ -49,11 +49,11 @@ test("005 changes only what it says", () => {
   const old = new DatabaseSync(oldSchemaFile(4)); const db = openDb(oldSchemaFile(4));
   // voyages: 005 widens the status list; 007 runs after it, lets ship_id be NULL, widens the role list and adds system_id
   assert.equal(tableSql(db.raw, "voyages"), tableSql(old, "voyages").replace("'out_of_fuel','turned_back')", "'out_of_fuel','turned_back','recalled')")
-    .replace("ship_id TEXT NOT NULL REFERENCES ships(id)", "ship_id TEXT REFERENCES ships(id)").replace("'carry','plan')", "'carry','plan','map')")
+    .replace("ship_id TEXT NOT NULL REFERENCES ships(id)", "ship_id TEXT REFERENCES ships(id)").replace("'carry','plan')", "'carry','plan','map','shakedown')")
     .replace("direction IN ('hq','planet')))", "direction IN ('hq','planet')),\n                       system_id TEXT REFERENCES systems(id))"));
   for (const t of ["events", "moons", "ships", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
   // systems: 007 adds who draws the system's map and which map was approved
-  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER)`);
+  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER, shakedown_event_id INTEGER, landing_event_id INTEGER)`);
   // planets: 006 runs after 005 and adds two columns
   assert.equal(tableSql(db.raw, "planets"), tableSql(old, "planets").replace("supplied_hq_sha TEXT,", "supplied_hq_sha TEXT, tasks_from TEXT CHECK (tasks_from IS NULL OR tasks_from IN ('survey','hand')), surveyed_event_id INTEGER, provides TEXT,"));
   const named = (raw) => indexes(raw).filter((i) => i.sql !== null);   // automatic indexes are renumbered when a table is rebuilt
