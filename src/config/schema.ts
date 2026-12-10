@@ -32,7 +32,9 @@ export type NexusConfig = {
   project: { app_subdir: string; command_prefix: string };
   commands: { test: string; lint: string; typecheck: string; acceptance_runner: string };
   providers: Record<string, ProviderConfig>;
-  roles: { implement: string[]; review: string[]; plan: string[]; map: string[] };
+  roles: { implement: string[]; review: string[]; plan: string[]; map: string[]; shakedown: string[] };
+  shakedown?: { suite_command?: string; setup_command?: string; suite_timeout_minutes?: number; suite_tail_lines?: number };
+  landing?: { via?: "merge" | "pull_request"; branch?: string; remote?: string; poll_minutes?: number };
   planning: { max_tasks: number; max_streams: number };
   routing: { security_routed: string[]; do_not_touch: string[]; attention: Record<string, string[]> };
   review_suite?: { suite_command: string; id_pattern: string; id_index: string; route_map: Record<string, string[]> };
@@ -55,7 +57,9 @@ const SCHEMA_V2: Record<string, Record<string, string>> = {
   project: { app_subdir: "string", command_prefix: "string" },
   commands: { test: "string", lint: "string", typecheck: "string", acceptance_runner: "string" },
   providers: {}, // map keyed by arbitrary provider ids; validated per entry
-  roles: { implement: "string[]", review: "string[]", plan: "string[]?", map: "string[]?" },
+  roles: { implement: "string[]", review: "string[]", plan: "string[]?", map: "string[]?", shakedown: "string[]?" },
+  shakedown: { suite_command: "string?", setup_command: "string?", suite_timeout_minutes: "posint?", suite_tail_lines: "posint?" },
+  landing: { via: "string?", branch: "string?", remote: "string?", poll_minutes: "posint?" },
   planning: { max_tasks: "posint?", max_streams: "posint?" },
   routing: { security_routed: "string[]", do_not_touch: "string[]", attention: "topic_map?" },
   review_suite: { suite_command: "string", id_pattern: "string", id_index: "string", route_map: "route_map" },
@@ -70,7 +74,7 @@ const SCHEMA_V2: Record<string, Record<string, string>> = {
   idle: {},
   gravity: {},
 };
-const OPTIONAL_BLOCKS = new Set(["review_suite", "automation", "roles", "planning", "scheduler", "server", "db", "cargo_lore", "fleet", "intake", "idle", "gravity"]);
+const OPTIONAL_BLOCKS = new Set(["review_suite", "automation", "roles", "planning", "scheduler", "server", "db", "cargo_lore", "fleet", "intake", "idle", "gravity", "shakedown", "landing"]);
 // Accepted and validated as plain objects only; contents ignored in v0.
 const FREEFORM_BLOCKS = new Set(["intake", "idle", "gravity"]);
 
@@ -209,7 +213,7 @@ export function validateConfig(cfg: unknown): string[] {
   }
   const roles = cfg["roles"] as Record<string, string[]> | undefined;
   if (roles) {
-    for (const role of ["implement", "review", "plan", "map"]) {
+    for (const role of ["implement", "review", "plan", "map", "shakedown"]) {
       for (const id of roles[role] ?? []) {
         if (!(id in providers)) errors.push(`roles.${role} names unknown provider '${id}'`);
       }
@@ -220,6 +224,20 @@ export function validateConfig(cfg: unknown): string[] {
     errors.push(automation["level"] === "conveyor"
       ? `'automation.level' "conveyor" was renamed to "roundabout" — edit .nexus/config.json and set automation.level to "roundabout"`
       : `'automation.level' must be ${LEVELS.map((l) => `"${l}"`).join(", ")}, got ${JSON.stringify(automation["level"])}`);
+  }
+  const shakedown = cfg["shakedown"] as Obj | undefined;
+  if (shakedown && typeof shakedown["suite_command"] === "string" && shakedown["suite_command"].trim() === "") {
+    errors.push("'shakedown.suite_command' must be non-empty");
+  }
+  const landing = cfg["landing"] as Obj | undefined;
+  if (landing?.["via"] !== undefined && landing["via"] !== "merge" && landing["via"] !== "pull_request") {
+    errors.push(`'landing.via' must be "merge" or "pull_request", got ${JSON.stringify(landing["via"])}`);
+  }
+  for (const key of ["branch", "remote"] as const) {
+    const value = landing?.[key];
+    if (typeof value === "string" && !/^[A-Za-z0-9][\w./-]*$/.test(value)) {
+      errors.push(`'landing.${key}' must be a ${key} name, got ${JSON.stringify(value)}`);
+    }
   }
   const commands = cfg["commands"] as Record<string, string>;
   for (const key of ["test", "acceptance_runner"]) {
@@ -247,6 +265,7 @@ export function normalizeConfig(cfg: unknown): NexusConfig {
     review,
     plan: (roles["plan"] as string[] | undefined) ?? [...review],
     map: (roles["map"] as string[] | undefined) ?? [...review],
+    shakedown: (roles["shakedown"] as string[] | undefined) ?? [...review],
   };
   const planning = (out["planning"] ?? {}) as Obj;
   out["planning"] = { max_tasks: planning["max_tasks"] ?? 12, max_streams: planning["max_streams"] ?? 6 };
@@ -278,6 +297,27 @@ export function normalizeConfig(cfg: unknown): NexusConfig {
     }
   }
   return out as unknown as NexusConfig;
+}
+
+/** What the suite runner needs. Defaults: `commands.test`, no setup, 30 minutes, 200 lines. */
+export function shakedownSettings(config: NexusConfig): { suiteCommand: string; setupCommand: string | null; timeoutMs: number; tailLines: number } {
+  const setupCommand = config.shakedown?.setup_command?.trim() || null;
+  return {
+    suiteCommand: config.shakedown?.suite_command ?? config.commands.test,
+    setupCommand,
+    timeoutMs: (config.shakedown?.suite_timeout_minutes ?? 30) * 60_000,
+    tailLines: config.shakedown?.suite_tail_lines ?? 200,
+  };
+}
+
+/** How a system lands. Defaults: `merge`, `main`, `origin`, 2 minutes. */
+export function landingSettings(config: NexusConfig): { via: "merge" | "pull_request"; branch: string; remote: string; pollMs: number } {
+  return {
+    via: config.landing?.via ?? "merge",
+    branch: config.landing?.branch ?? "main",
+    remote: config.landing?.remote ?? "origin",
+    pollMs: (config.landing?.poll_minutes ?? 2) * 60_000,
+  };
 }
 
 export function loadConfig(repoRoot: string): NexusConfig {
@@ -316,7 +356,7 @@ export const DEFAULT_CONFIG: NexusConfig = {
       max_turns: 60,
     },
   },
-  roles: { implement: ["codex", "fake"], review: ["claude", "fake"], plan: ["claude", "fake"], map: ["claude", "fake"] },
+  roles: { implement: ["codex", "fake"], review: ["claude", "fake"], plan: ["claude", "fake"], map: ["claude", "fake"], shakedown: ["claude", "fake"] },
   planning: { max_tasks: 12, max_streams: 6 },
   routing: { security_routed: [], do_not_touch: [], attention: {} },
   pipeline: { plans_dir: ".nexus/plans", tasks_dir: ".nexus/specs", ledger: "docs/nexus/manifest.md" },
