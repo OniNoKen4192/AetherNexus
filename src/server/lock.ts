@@ -8,21 +8,33 @@ import type { Galaxy } from "./galaxy.js";
 
 /** A clock that is a little off, or a record written a moment before its process is counted as started. */
 const START_MARGIN_MS = 5_000;
-const startTimes = new Map<number, number | null>();
+/** "No answer" is believed for this long, then the system is asked again: one slow answer (a first PowerShell start
+ *  on a loaded machine outlasts the limit) must not make a reused pid read as its old owner until the server restarts. */
+const NO_ANSWER_MS = 60_000;
+const ASK_LIMIT_MS = 10_000;
+const startTimes = new Map<number, { started: number | null; asked: number }>();
 
-/** When the process with this pid started (epoch ms), asked of the operating system once per pid; null when it cannot be told. */
-export function processStartedAt(pid: number): number | null {
-  const known = startTimes.get(pid);
-  if (known !== undefined) return known;
-  let started: number | null = null;
+function askSystem(pid: number): number | null {
   try {
     const out = process.platform === "win32"
-      ? spawnSync(program("powershell"), ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", timeout: 10_000, windowsHide: true })
-      : spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 10_000, env: { ...process.env, LC_ALL: "C" } });
+      ? spawnSync(program("powershell"), ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", timeout: ASK_LIMIT_MS, windowsHide: true })
+      : spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: ASK_LIMIT_MS, env: { ...process.env, LC_ALL: "C" } });
     const parsed = Date.parse((out.stdout ?? "").trim());
-    if (out.status === 0 && Number.isFinite(parsed)) started = parsed;
+    if (out.status === 0 && Number.isFinite(parsed)) return parsed;
   } catch { /* no answer: the caller falls back to "a process with this pid exists" */ }
-  startTimes.set(pid, started);
+  return null;
+}
+
+/**
+ * When the process with this pid started (epoch ms), asked of the operating system; null when it cannot be told.
+ * An answer is kept for as long as the pid is seen alive; no answer is kept for NO_ANSWER_MS and then asked again.
+ * `ask` and `now` are for tests.
+ */
+export function processStartedAt(pid: number, ask: (pid: number) => number | null = askSystem, now: number = Date.now()): number | null {
+  const known = startTimes.get(pid);
+  if (known !== undefined && (known.started !== null || now - known.asked < NO_ANSWER_MS)) return known.started;
+  const started = ask(pid);
+  startTimes.set(pid, { started, asked: now });
   return started;
 }
 
