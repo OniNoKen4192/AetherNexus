@@ -47,6 +47,24 @@ export type LandingView = {
 };
 export type SystemAction = "shakedown" | "land" | "land_anyway" | "check_landing";
 export type RefuelOffer = { provider: string; model: string };
+export type ProspectState = "sighted" | "in_expedition" | "opened" | "landed" | "dropped";
+export type ProspectAction = "open" | "put_back" | "drop";
+export type SectorView = {
+  id: string; title: string; goal: string; status: "open" | "closed"; prospects: number; landed: number;
+};
+export type ProspectView = {
+  id: string; title: string; purpose: string; sector_id: string | null; builds_on: string[]; position: number;
+  state: ProspectState; system_id: string | null; expedition_id: string | null; waits_for: string[]; actions: ProspectAction[];
+};
+export type FrontierSnapshot = { sectors: SectorView[]; frontier: ProspectView[]; elsewhere: ProspectView[] };
+export type ExpeditionSnapshot = {
+  id: string; status: "out" | "returned"; set_out_ts: string; returned_ts: string | null;
+  prospects: {
+    id: string; title: string; state: ProspectState; system_id: string | null; put_back: string | null;
+    waits_for: string[]; actions: ProspectAction[];
+  }[];
+  landed: number; waiting_on_owner: string[]; line: string;
+};
 export type ShipView = Row & { formation: { id: string; name: string; vessels: { hull: string; count: number; role: string }[] } };
 export type SurveyView = {
   status: "none" | "in_flight" | "charted" | "rejected" | "adrift";
@@ -104,6 +122,7 @@ export type Snapshot = {
     shakedown?: ShakedownView; landing?: LandingView; system_actions?: SystemAction[];
   })[];
   landing?: { via: "merge" | "pull_request"; branch: string; remote: string };
+  frontier?: FrontierSnapshot; expedition?: ExpeditionSnapshot | null; frontier_actions?: string[];
   stops?: Stop[]; traffic_actions?: TrafficAction[];
   voyages: VoyageView[];
   weights: string[];

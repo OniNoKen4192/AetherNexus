@@ -5,6 +5,7 @@ import { Fleet } from "./components/Fleet";
 import { Routing } from "./components/Routing";
 import { SystemView } from "./components/SystemView";
 import { MoonDetail } from "./components/MoonDetail";
+import { Frontier } from "./components/Frontier";
 
 export function App() {
   const b = useBridge();
@@ -23,7 +24,7 @@ export function App() {
       <Header b={b} />
       <div className="columns">
         {/* Routing sits above Fleet: the fleet lists every ship of every provider and would push it far below the fold. */}
-        <div className="col left"><Decisions b={b} /><Routing b={b} /><Fleet b={b} /></div>
+        <div className="col left"><Frontier b={b} /><Decisions b={b} /><Routing b={b} /><Fleet b={b} /></div>
         {/* With a moon open the detail sits beside the system list, so opening one never lands below the fold. */}
         <div className={b.taskId === null ? "col right" : "col right split"}><SystemView b={b} /><MoonDetail b={b} /></div>
       </div>
