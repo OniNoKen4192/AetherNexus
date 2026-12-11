@@ -234,3 +234,13 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — accepted deviation
+- **Original sha256**: 740fa09dc7fc3f1f657ac28851cdaa4dfabd26d4dcb8ae437190cc9b16dd273f
+- **Verdict ref**: FIX (review of round 0), FRONTIER-COURSE.04, lanes-reviewer
+- **Deviation**: `courseLine` for a view with an empty `findings` list prints `course rejected` and `the orchestrator has questions` with no colon, and `plotting the course failed: unknown`.
+- **Reason accepted**: the spec says nothing about an empty list; this is `mapLine`'s behaviour in `src/server/commands/map-state.ts`, the pattern the spec names, and it avoids a dangling colon or the word "undefined".
+- **Affected paths**: `src/server/commands/course-state.ts`, `tests/server/course-state.test.mjs`
+- **Acceptance criteria**: added — a test titled `a01: …` asserts the three lines (in the fix round's delta spec).
