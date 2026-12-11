@@ -1,5 +1,29 @@
 // Courses for tests: the text the orchestrator replies with.
 
+import fs from "node:fs";
+import path from "node:path";
+import { append } from "../../dist/db/events.js";
+import { putBackProspect } from "../../dist/server/commands/expedition.js";
+import { sentWorld } from "./frontier.mjs";
+
+/** Write the fake provider's course reply for one round, or its default reply. */
+export function scriptCourse(w, reply, { round, extra } = {}) {
+  const name = round === undefined ? "course.json" : `course-${round}.json`;
+  const script = { name: round === undefined ? "course" : `course-${round}`, role: "course", steps: [{ done: { course: reply } }], ...extra };
+  fs.writeFileSync(path.join(w.scriptsDir, name), JSON.stringify(script));
+  return name;
+}
+
+/** An expedition whose first prospect landed on the fixture system and whose second was put back. */
+export async function returnedWorld(patch) {
+  const w = await sentWorld(["p1", "p2"], patch);
+  append(w.g.db, { kind: "prospect.opened", system_id: w.systemId, payload: { id: "p1", expedition_id: "E-1", via: "command" } });
+  append(w.g.db, { kind: "system.landed", system_id: w.systemId,
+    payload: { via: "merge", branch: "main", hq_sha: "abc", head_before: "abc", head_after: "abc", overruled: [], removed: [] } });
+  putBackProspect(w.g, { id: "p2", note: "not now" });
+  return w;
+}
+
 /** One sector block's text. `title` or `goal` given as null leaves that line out. */
 export function courseSector(id, { title = `Sector ${id}`, goal = `the goal of ${id}` } = {}) {
   return [

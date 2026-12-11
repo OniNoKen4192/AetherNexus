@@ -255,3 +255,13 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — contract change (controller, after the review of round 0)
+- **Original sha256**: 1dee000fa241424b39b9b2fd0cbd5c13b6dbf63c1d95354f1b78d3ee91b4b762
+- **Verdict ref**: FIX (review of round 0), FRONTIER-COURSE.05, lanes-reviewer
+- **Change**: `courseRefusal` gains a fifth rule, last: a pending main-tree question on the galaxy (`pendingGalaxyTree`) refuses with `the galaxy has an unanswered main-tree question (decision <id>) — answer it first`, for a plot and a replot, before any provider is chosen and again in `beforeLaunch`. The prompt's "galaxy as it stands" also lists closed sectors (id and the word `closed`) and dropped prospects (id, title, `dropped`). The fixed wording of the prompt lives in `prompts/course.md`, as the map's does in `prompts/map.md`.
+- **Reason**: the reviewer's probe showed a flight spent behind an older, unanswered question (the map's `mapRefusal` has the same rule and the spec's list left it out); a reply that reuses a dropped id or a closed sector is turned away, which costs a flight the prompt can prevent; the design's §7.2 says "sectors", not "open sectors"; every other flight's wording is in `prompts/*.md`, where the owner reads and edits it.
+- **Affected paths**: `src/server/commands/course.ts`, `prompts/course.md`, `tests/server/course.test.mjs`, `tests/server/course-recovery.test.mjs`
+- **Acceptance criteria**: as the fix round's delta spec (`FRONTIER-COURSE.05-FIX1.md`) gives them.
