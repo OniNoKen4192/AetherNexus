@@ -17,7 +17,7 @@ import { stopCovering, stopMessage } from "./traffic.js";
 import { viaOf, type Via } from "./via.js";
 
 export type CourseResult =
-  | { outcome: "plotted"; voyageId: string; decisionId: number; counts: CourseView["counts"]; notes: string[]; flew?: true }
+  | { outcome: "plotted"; voyageId: string; decisionId: number; counts: CourseView["counts"]; notes: string[]; flew?: boolean }
   | { outcome: "rejected"; voyageId: string; kind: "check" | "questions"; findings: string[]; decisionId: number | null }
   | { outcome: "failed" | "out_of_fuel" | "recalled"; voyageId: string; reason: string }
   | { outcome: "tree_question"; voyageId: string; decisionId: number };
@@ -56,6 +56,8 @@ export function courseRefusal(g: Galaxy, opts: { replot?: boolean } = {}): strin
   if (!opts.replot && view.status === "ready" && view.stale === null) return "a course is waiting: set it, plot it again with a note, or discard it";
   const history = courseHistory(g);
   if (opts.replot && !history.lastCourse && history.findings.length === 0 && history.questions.length === 0) return "there is no course to plot again — plot one first";
+  const tree = pendingGalaxyTree(g);
+  if (tree) return treeRefusal(tree);
   return null;
 }
 
@@ -71,16 +73,22 @@ function historyText(g: Galaxy, note?: string): string {
 
 function coursePrompt(g: Galaxy, round: number, text: string | null, debriefId: string | null, note?: string): string {
   const frontier = frontierView(g); const expedition = expeditionView(g);
-  const owner = text ? `## The owner's text\n\n${text}` : "## The owner's text\n\nNo text was given. Say what the frontier needs next.";
-  const sectors = frontier.sectors.filter((s) => s.status === "open").map((s) => `- ${s.id}: ${s.title} — ${s.goal}`).join("\n") || "- none";
-  const waiting = frontier.frontier.map((p) => `- ${p.id}: ${p.title} — ${p.purpose}; sector: ${p.sector_id ?? "none"}; builds on: ${p.builds_on.join(", ") || "none"}`).join("\n") || "- none";
-  const elsewhere = frontier.elsewhere.map((p) => `- ${p.id}: ${p.title} — ${p.state.replace("_", " ")}`).join("\n") || "- none";
-  const out = expedition?.status === "out" ? `\n\n### Expedition out\n\n${expedition.id}: ${expedition.prospects.map((p) => p.id).join(", ")}` : "";
+  const openSectors = frontier.sectors.filter((s) => s.status === "open").map((s) => `${s.id}: ${s.title} — ${s.goal}`).join("\n") || "none";
+  const closedSectors = frontier.sectors.filter((s) => s.status === "closed").map((s) => `${s.id}: closed`).join("\n") || "none";
+  const waiting = frontier.frontier.map((p) => `${p.id}: ${p.title}\nSector: ${p.sector_id ?? "none"}\nBuilds on: ${p.builds_on.join(", ") || "none"}\nPurpose:\n${p.purpose}`).join("\n\n") || "none";
+  const dropped = g.db.all<{ id: string; title: string; status: string }>("prospects.all").filter((p) => p.status === "dropped").map((p) => `${p.id}: ${p.title} — dropped`);
+  const elsewhere = [...frontier.elsewhere.map((p) => `${p.id}: ${p.title} — ${p.state.replace("_", " ")}`), ...dropped].join("\n") || "none";
+  const out = expedition?.status === "out" ? `${expedition.id}: ${expedition.prospects.map((p) => p.id).join(", ")}` : "none";
   const facts = debriefId ? `## Facts to debrief\n\n${factsText(expeditionFacts(g, debriefId))}\n\nExplain what happened and why. Do not merely restate the numbers.` : "";
-  const shape = `## Reply format\n\nCOURSE: PLOTTED (or COURSE: QUESTIONS)\n\n=== DEBRIEF ===\nThe account, only when facts were given.\n\n=== OVERVIEW ===\nWhat changes and why.\n\n=== SECTOR <id> ===\nTitle: …\nGoal: …\n=== END SECTOR ===\n\n=== PROSPECT <id> ===\nTitle: …\nPurpose:\n…\nSector: <id> | none\nBuilds on: <id>, <id> | none\n=== END PROSPECT ===\n\n=== DROP ===\nOne prospect id per line.\n\n=== ORDER ===\nProspect ids, one per line.\n\n=== EXPEDITION ===\nProspect ids, one per line.\nWhy: one line\n\n=== QUESTIONS ===`;
-  const rules = `## Rules\n\nA debrief appears only when facts were given, and is required then. Do not include an expedition block while an expedition is out. The expedition Why: line is exactly one line. Each plain DEBRIEF, OVERVIEW, DROP, ORDER, EXPEDITION, and QUESTIONS block may appear once. Ids are lowercase words joined by dashes. A sector or prospect block whose id is already on record amends it. At most ${g.config.planning.max_prospects} new prospects may be sighted.`;
-  const body = [owner, `## The galaxy as it stands\n\n### Open sectors\n\n${sectors}\n\n### Frontier, in order\n\n${waiting}\n\n### Elsewhere\n\n${elsewhere}${out}`, facts, historyText(g, note), shape, rules].filter(Boolean).join("\n\n");
-  return renderPrompt(promptPath("course.md"), { round: String(round), body });
+  return renderPrompt(promptPath("course.md"), {
+    round: String(round), owner_text: text ?? "No text was given. Say what the frontier needs next.", open_sectors: openSectors,
+    closed_sectors: closedSectors, frontier: waiting, elsewhere, expedition_out: out, facts, history: historyText(g, note),
+    max_prospects: String(g.config.planning.max_prospects),
+    debrief_example: debriefId ? "=== DEBRIEF ===\nThe last expedition delivered its useful result, but its delays show that the next work should reduce coupling.\n\n" : "",
+    expedition_example: expedition?.status === "out" ? "" : "=== EXPEDITION ===\nfoundation\nnext-step\nWhy: Together they establish the base and then extend it.\n\n",
+    debrief_rule: debriefId ? "A debrief is due for this flight. The DEBRIEF block is required and must explain what happened and why." : "No debrief is due for this flight. Leave out the DEBRIEF block.",
+    expedition_rule: expedition?.status === "out" ? `Expedition ${expedition.id} is out. Leave out the EXPEDITION block; this course changes the frontier only.` : "No expedition is out. Include an EXPEDITION block only when there is a useful next expedition to set.",
+  });
 }
 
 function unrecorded(g: Galaxy): VoyageRow | undefined {
@@ -143,7 +151,11 @@ function recordedFor(g: Galaxy, voyageId: string): CourseResult | null {
   if (!event) return null;
   if (event.kind === "course.rejected") return { outcome: "rejected", voyageId, kind: event.payload["kind"] as "check" | "questions", findings: event.payload["findings"] as string[], decisionId: null };
   const waiting = g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: "" }).find((d) => d.kind === "set_course" && d.target_kind === "galaxy");
-  const view = courseView(g); return { outcome: "plotted", voyageId, decisionId: waiting?.id ?? 0, counts: view.counts, notes: (event.payload["notes"] as string[] | undefined) ?? [] };
+  const prospects = event.payload["prospects"] as ParsedCourse["prospects"];
+  const known = new Set(g.db.all<{ id: string }>("prospects.all").map((p) => p.id));
+  const counts = { sighted: prospects.filter((p) => !known.has(p.id)).length, changed: prospects.filter((p) => known.has(p.id)).length,
+    dropped: (event.payload["drops"] as string[]).length, expedition: ((event.payload["expedition"] as ParsedCourse["expedition"] | null)?.prospects.length ?? 0) };
+  return { outcome: "plotted", voyageId, decisionId: waiting?.id ?? 0, counts, notes: (event.payload["notes"] as string[] | undefined) ?? [] };
 }
 function setAsideAfter(g: Galaxy, voyage: VoyageRow): boolean { return events(g).some((e) => e.kind === "course.set_aside" && e.id > voyage.last_event_id); }
 function requested(g: Galaxy, voyage: VoyageRow) { return events(g).find((e) => e.kind === "course.requested" && e.payload["round"] === voyage.round); }
