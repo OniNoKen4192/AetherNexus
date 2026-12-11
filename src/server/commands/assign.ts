@@ -12,12 +12,13 @@ import { dependencyCycle } from "./planets.js";
 import { mapView, setMapAside } from "./map-state.js";
 import { setSurveyAside } from "./survey-state.js";
 import { territoryOverlap, trackedAtHq } from "./territory.js";
+import { viaOf, type Via } from "./via.js";
 
 type SystemRow = { id: string; seed: number; theme: string; integration_branch: string };
 type PlanetRow = { id: string; system_id: string; name: string; orbit_index: number; body_status: string; mission: string | null; territory: string | null; tasks_from: "survey" | "hand" | null; stream_id: string | null; depends_on: string | null; provides: string | null };
 type MoonRow = { id: string; name: string; orbit_index: number; body_status: string };
 
-export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: string; mission: string; territory: string[]; dependsOn?: string[]; planetName?: string; byHand?: boolean; provides?: string; /** set only by the approval of a map: the stream is one of the approved map's */ fromMap?: true }): { planetId: string; branch: string; worktree: string; discovered: boolean } {
+export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: string; mission: string; territory: string[]; dependsOn?: string[]; planetName?: string; byHand?: boolean; provides?: string; /** set only by the approval of a map: the stream is one of the approved map's */ via?: Via; fromMap?: true }): { planetId: string; branch: string; worktree: string; discovered: boolean } {
   const system = g.db.get<SystemRow>("systems.byId", { id: input.systemId });
   if (!system) throw new Refusal(`system '${input.systemId}' does not exist`);
   refuseIfLanded(g, input.systemId);
@@ -54,7 +55,7 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
       if (map.status !== "approved" || !map.streams.some((stream) => stream.id === input.streamId)) throw new Refusal(`stream '${input.streamId}' is not in the approved map of system '${input.systemId}'`);
     } else if (map.status !== "approved") {
       if (map.status === "drawing" || map.status === "ready") throw new Refusal("a map is waiting or being drawn: approve it, redraw it or discard it first");
-      aside = setMapAside(g, input.systemId, "by_hand");
+      aside = setMapAside(g, input.systemId, "by_hand", viaOf(input));
     }
     // One stream, one planet: a dependency names a stream, and it must lead to exactly one place.
     const carrying = g.db.get<PlanetRow>("planets.byStream", { system_id: input.systemId, stream_id: input.streamId });
@@ -85,7 +86,7 @@ export function assignPlanet(g: Galaxy, input: { systemId: string; streamId: str
  * Change what a planet is for, where it may work, what it builds on, what it promises, or who writes its tasks.
  * `dependsOn` replaces the whole list (an empty list: depends on nothing); `provides` replaces the text (empty: says nothing).
  */
-export function amendPlanet(g: Galaxy, input: { planetId: string; mission?: string; territory?: string[]; dependsOn?: string[]; provides?: string; tasksFrom?: "survey" | "hand" }): { planetId: string; mission: string; territory: string[]; dependsOn: string[]; provides: string | null; tasksFrom: "survey" | "hand" } {
+export function amendPlanet(g: Galaxy, input: { planetId: string; mission?: string; territory?: string[]; dependsOn?: string[]; provides?: string; tasksFrom?: "survey" | "hand"; via?: Via }): { planetId: string; mission: string; territory: string[]; dependsOn: string[]; provides: string | null; tasksFrom: "survey" | "hand" } {
   const before = g.db.get<PlanetRow>("planets.byId", { id: input.planetId });
   refuseIfLanded(g, before?.system_id);
   const files = before && input.territory !== undefined ? trackedAtHq(g, before.system_id) : [];
@@ -128,7 +129,7 @@ export function amendPlanet(g: Galaxy, input: { planetId: string; mission?: stri
     // same transaction, because no survey may be sent once the planet has a moon.
     return [
       { kind: "planet.amended", ...scope, payload: { mission: result.mission, territory: result.territory, tasks_from: result.tasksFrom, ...(dependsOn !== undefined ? { depends_on: dependsOn } : {}), ...(provides !== undefined ? { provides } : {}) } },
-      ...(result.tasksFrom === "hand" ? setSurveyAside(g, planet.id, scope, "by_hand") : []),
+      ...(result.tasksFrom === "hand" ? setSurveyAside(g, planet.id, scope, "by_hand", viaOf(input)) : []),
     ];
   });
   return result!;

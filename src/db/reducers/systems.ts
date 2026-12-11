@@ -10,9 +10,10 @@ function marked(db: NexusDb, statement: "systems.setShakedown" | "systems.setLan
 
 export const systemReducers: Record<string, Reducer> = {
   "system.created": (db, ev) => {
-    const p = ev.payload as { kind: string; title: string; brief: string; base_sha: string; integration_branch: string; seed: number; theme: string; planets: GeneratedPlanet[]; map_from?: string };
-    db.run("systems.insert", { id: ev.system_id!, kind: p.kind, title: p.title, brief: p.brief, base_sha: p.base_sha, integration_branch: p.integration_branch, seed: p.seed, theme: p.theme, created_ts: ev.ts, last_event_id: ev.id, map_from: p.map_from ?? null });
+    const p = ev.payload as { kind: string; title: string; brief: string; base_sha: string; integration_branch: string; seed: number; theme: string; planets: GeneratedPlanet[]; map_from?: string; prospect_id?: string };
+    db.run("systems.insert", { id: ev.system_id!, kind: p.kind, title: p.title, brief: p.brief, base_sha: p.base_sha, integration_branch: p.integration_branch, seed: p.seed, theme: p.theme, created_ts: ev.ts, last_event_id: ev.id, map_from: p.map_from ?? null, prospect_id: p.prospect_id ?? null });
     // map_from is absent on a system created before maps existed: stored as NULL, read as "hand".
+    // prospect_id is absent on a system made by hand: stored as NULL.
     for (const planet of p.planets) {
       const planetId = `${ev.system_id}/${planet.name}`;
       db.run("planets.insertBarren", { id: planetId, system_id: ev.system_id!, name: planet.name, orbit_index: planet.orbit_index, kind: planet.kind, last_event_id: ev.id });

@@ -32,3 +32,21 @@ test("the allow-list is not stale: each allowed place still uses the word as dat
     assert.ok(list.some((file) => /freighter/i.test(fs.readFileSync(path.join(root, file), "utf8"))), `${allowed} no longer needs to be allowed`);
   }
 });
+
+// The design's working words for the frontier and expeditions. The product has its own (sector, prospect, frontier,
+// expedition): the working words are never shown, typed or used in the source, in any casing.
+const WORKING_WORDS = /\b(sagas?|epics?|sprints?|backlogs?)\b/i;
+
+test("no server, page or prompt source uses the design's working words", () => {
+  const offenders = [];
+  for (const file of [...files("src"), ...files("web/src"), ...files("prompts")]) {
+    const lines = fs.readFileSync(path.join(root, file), "utf8").split("\n");
+    lines.forEach((line, index) => { if (WORKING_WORDS.test(line)) offenders.push(`${file}:${index + 1}: ${line.trim().slice(0, 100)}`); });
+  }
+  assert.deepEqual(offenders, [], "say sector, prospect, frontier or expedition");
+});
+
+test("the working-word rule finds a whole word in any casing and leaves longer words alone", () => {
+  for (const line of ["the Backlog is long", "next SPRINT", "an epic.", "two sagas", "sprint-3"]) assert.match(line, WORKING_WORDS);
+  for (const line of ["epicentre", "sprinting", "sprinter"]) assert.doesNotMatch(line, WORKING_WORDS);
+});

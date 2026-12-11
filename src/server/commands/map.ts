@@ -15,6 +15,7 @@ import { mapActions } from "./system.js";
 import { trackedAtHq } from "./territory.js";
 import { hqWorktree } from "./transfer.js";
 import { stopCovering, stopMessage } from "./traffic.js";
+import { viaOf, type Via } from "./via.js";
 
 /**
  * The orchestrator at Fleet HQ draws the map of a system: the streams the brief is cut into. A drawing is a voyage of
@@ -119,6 +120,8 @@ function mapPrompt(g: Galaxy, system: SystemRow, note: string | undefined): stri
 }
 
 type DrawInput = {
+  /** where the order to draw came from; it is stored on every decision this drawing answers */
+  via?: Via;
   systemId: string; provider?: string; override?: boolean; note?: string; mapScript?: string;
   onEvent?: (e: AgentEvent) => void; signal?: AbortSignal; onLaunched?: (voyageId: string) => void;
   timeoutMs?: number; recallPollMs?: number;
@@ -188,7 +191,7 @@ async function draw(g: Galaxy, input: DrawInput, redraw: boolean): Promise<MapRe
     beforeLaunch: () => {
       const again = mapRefusal(g, systemId, { redraw });
       if (again) throw new Refusal(again);
-      return note !== undefined ? setMapAside(g, systemId, "redrawn", note) : clearMapTrouble(g, systemId, "redrawn");
+      return note !== undefined ? setMapAside(g, systemId, "redrawn", viaOf(input), note) : clearMapTrouble(g, systemId, "redrawn", viaOf(input));
     },
   });
 
@@ -340,7 +343,7 @@ function assignRest(g: Galaxy, systemId: string): string[] {
  * in one transaction; then one planet per stream is assigned. Called again on a map whose planets are not all assigned
  * (a crash in between), it assigns the rest and nothing twice.
  */
-export function approveMap(g: Galaxy, input: { systemId: string; text?: string }): { systemId: string; streams: string[]; assigned: string[]; edited: boolean; finished: boolean } {
+export function approveMap(g: Galaxy, input: { systemId: string; text?: string; via?: Via }): { systemId: string; streams: string[]; assigned: string[]; edited: boolean; finished: boolean } {
   const { systemId } = input;
   const system = loadSystem(g, systemId);
   refuseIfLanded(g, systemId);
@@ -384,20 +387,20 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string }
     if (now.status !== "ready" || now.voyage_id !== view.voyage_id) throw new Refusal(`no map of ${nameOf(system)} is waiting for approval`);
     return [
       { kind: "map.approved", system_id: systemId, payload: { voyage_id: now.voyage_id, streams, overview, edited } },
-      ...clearMapTrouble(g, systemId, "approved"),
+      ...clearMapTrouble(g, systemId, "approved", viaOf(input)),
     ];
   });
   return { systemId, streams: streams.map((stream) => stream.id), assigned: assignRest(g, systemId), edited, finished: false };
 }
 
 /** Throw away whatever the system's map stands at short of approval. The system stays, empty; nothing is drawn for it unasked afterwards. */
-export function discardMap(g: Galaxy, input: { systemId: string }): { systemId: string } {
+export function discardMap(g: Galaxy, input: { systemId: string; via?: Via }): { systemId: string } {
   const system = loadSystem(g, input.systemId);
   appendAll(g.db, () => {
     const view = mapView(g, input.systemId);
     if (view.status === "drawing") throw new Refusal(`the map of ${nameOf(system)} is being drawn — issue a ground stop to end the drawing, then discard`);
     if (view.status === "approved") throw new Refusal(`the map of ${nameOf(system)} is approved — it cannot be discarded`);
-    const events = setMapAside(g, input.systemId, "discarded");
+    const events = setMapAside(g, input.systemId, "discarded", viaOf(input));
     if (events.length === 0) throw new Refusal("there is no map to discard");
     return events;
   });
@@ -454,7 +457,7 @@ export function recallStaleMap(g: Galaxy, input: { systemId: string }): { voyage
  * Answer the main-tree question a drawing raised. "mine": the question is resolved and the drawing's reply is recorded.
  * "not mine": the reply is discarded as a check rejection, written with the resolution in one transaction.
  */
-export function answerMapTree(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine" }): MapResult {
+export function answerMapTree(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine"; via?: Via }): MapResult {
   const d = g.db.get<DecisionRow>("decisions.byId", { id: input.decisionId });
   if (!d) throw new Refusal(`no decision ${input.decisionId}`);
   if (d.status !== "pending") throw new Refusal(`decision ${d.id} is '${d.status}' — only a pending decision can be answered`);
@@ -464,7 +467,7 @@ export function answerMapTree(g: Galaxy, input: { decisionId: number; answer: "m
   let voyageId = "";
   try { voyageId = String((JSON.parse(d.reasoning ?? "{}") as { voyage_id?: unknown }).voyage_id ?? ""); } catch { voyageId = ""; }
   const voyage = g.db.get<VoyageRow>("voyages.byId", { id: voyageId });
-  const resolved: NexusEvent = { kind: "decision.resolved", system_id: systemId, payload: { decision_id: d.id, outcome: input.answer } };
+  const resolved: NexusEvent = { kind: "decision.resolved", system_id: systemId, payload: { decision_id: d.id, outcome: input.answer, via: viaOf(input) } };
   const back = voyage?.status === "docked" && recordedFor(g, systemId, voyageId) === null && mapView(g, systemId).unrecorded;
   if (!voyage || !back) {
     // The drawing that raised the question brought nothing back (it failed, ran dry or was recalled): only the answer is recorded.

@@ -69,7 +69,7 @@ test("opened: the branch is on the remote, the pull request is on record, the sy
   const r = await land(w);
   assert.deepEqual(r, { outcome: "awaiting_merge", systemId: w.systemId, url: URL7, number: 7 });
   assert.equal(onRemote(w, hqBranch(w)), hq);
-  assert.deepEqual(since(w, start).map((e) => e.kind), ["landing.opened"]);
+  assert.deepEqual(since(w, start).map((e) => e.kind), ["landing.opened", "decision.resolved"]);
   assert.deepEqual(ofKind(w, "landing.opened")[0].payload, { number: 7, url: URL7, remote: "origin", branch: "main", head: hqBranch(w), head_sha: hq, overruled: [] });
   const [open] = called(w, "open");
   assert.deepEqual([open[1].base, open[1].head, open[1].title, open[1].cwd, open[1].repo], ["main", hqBranch(w), system(w).title || w.systemId, w.g.repoRoot, w.bare]);
@@ -115,7 +115,7 @@ test("closed without a merge: the system is open again with its shakedown as it 
   w.g.hosting.state.pr = "closed";
   const start = maxId(w);
   assert.deepEqual(await land(w), { outcome: "closed", systemId: w.systemId, url: URL7 });
-  assert.deepEqual(since(w, start).map((e) => [e.kind, e.payload]), [["landing.closed", { number: 7, url: URL7 }]]);
+  assert.deepEqual(since(w, start).map((e) => [e.kind, e.payload.kind ?? e.payload]), [["landing.closed", { number: 7, url: URL7 }], ["decision.opened", "land"]]);
   assert.deepEqual([system(w).status, system(w).landing_event_id], ["open", null]);
   assert.equal(landingView(w.g, w.systemId).status, "none");
   const view = shakedownView(w.g, w.systemId);

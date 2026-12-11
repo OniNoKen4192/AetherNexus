@@ -19,6 +19,8 @@ import { effectiveRung, planWithHolds, type Hold, type PlanCtx, type PlannedActi
 import { checkLanding } from "../commands/landing.js";
 import { failStaleShakedown, recallStaleShakedown, runShakedown } from "../commands/shakedown.js";
 import { landingSettings } from "../../config/schema.js";
+import { openProspect } from "../commands/expedition.js";
+import { settleExpedition } from "../commands/expedition-return.js";
 
 export type Scheduler = {
   /** Ask for a pass. Calls during a pass coalesce into one further pass. */
@@ -54,6 +56,9 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   const failedPlanets = new Map<string, string>();
   /** One reported failure per unchanged system map database state. */
   const failedSystems = new Map<string, string>();
+  /** Frontier actions stop after two failures until the expedition's database state changes. */
+  const failedFrontier = new Map<string, { state: string; count: number }>();
+  let frontierState: string | undefined;
   /** Last pull-request ask and last unchanged failure are separate from the system retry memo. */
   const landingPolled = new Map<string, number>();
   const landingNotices = new Map<string, string>();
@@ -96,6 +101,19 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
       system?.["status"] ?? null, system?.["landing_event_id"] ?? null, pending, assigned,
       stopCovering(g, { systemId }) !== null].join("\n");
   };
+  const frontierStateKey = (): string => {
+    const expedition = g.db.get("expeditions.out");
+    const expeditionId = typeof expedition?.["id"] === "string" ? expedition["id"] : null;
+    const prospects = expeditionId === null ? [] : g.db.all("expeditionProspects.byExpedition", { expedition_id: expeditionId })
+      .map((row) => {
+        const prospectId = row["prospect_id"] as string;
+        const prospect = g.db.get("prospects.byId", { id: prospectId });
+        const systemId = typeof prospect?.["system_id"] === "string" ? prospect["system_id"] : null;
+        const system = systemId === null ? undefined : g.db.get("systems.byId", { id: systemId });
+        return [prospectId, row["put_back_event_id"] ?? null, systemId, system?.["status"] ?? null];
+      });
+    return JSON.stringify([expeditionId, prospects, stopCovering(g, {}) !== null]);
+  };
   /** A notice for the Bridge that is not about one moon's attempt. The same text is not repeated pass after pass. */
   const notice = (message: string): void => {
     if (message === lastNotice) return;
@@ -104,6 +122,8 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   };
 
   async function execute(a: PlannedAction): Promise<boolean> {
+    if (a.action === "open_prospect") { openProspect(g, { id: a.prospectId! }); return true; }
+    if (a.action === "return_expedition") return settleExpedition(g) !== null;
     if (a.action === "transfer") { sendTransfer(g, { planetId: a.planetId! }); return true; }
     if (a.action === "supply") { sendSupplies(g, { planetId: a.planetId! }); return true; }
     if (a.action === "park_stale_survey") { parkStaleSurvey(g, { planetId: a.planetId! }); return true; }
@@ -247,6 +267,9 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   }
 
   async function pass(): Promise<void> {
+    const currentFrontierState = frontierStateKey();
+    if (frontierState !== undefined && frontierState !== currentFrontierState) failedFrontier.clear();
+    frontierState = currentFrontierState;
     const { actions, holds } = planWithHolds(g, ctx());
     for (const hold of holds) {
       if (stopped) return;
@@ -256,6 +279,41 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     for (const [k, record] of failed) if (statusOf(record.taskId) !== record.status) failed.delete(k);
     for (const action of actions) {
       if (stopped) return;
+      if (action.action === "open_prospect" || action.action === "return_expedition") {
+        const id = action.action === "open_prospect" ? action.prospectId! : action.expeditionId!;
+        const failureKey = `${action.action}\n${id}`;
+        const state = frontierStateKey();
+        const failure = failedFrontier.get(failureKey);
+        if (failure?.state === state && failure.count >= 2) continue;
+        if (failure && failure.state !== state) failedFrontier.delete(failureKey);
+        try {
+          const acted = await execute(action);
+          failedFrontier.delete(failureKey);
+          if (acted && action.action === "open_prospect") {
+            const systemId = g.db.get("prospects.byId", { id: id })!["system_id"] as string;
+            append(g.db, {
+              kind: "scheduler.acted", system_id: systemId,
+              payload: { action: "open_prospect", prospect_id: id, system_id: systemId, rung: effectiveRung(g.config.automation.level) },
+            });
+          } else if (acted) {
+            append(g.db, {
+              kind: "scheduler.acted",
+              payload: { action: "return_expedition", expedition_id: id, rung: effectiveRung(g.config.automation.level) },
+            });
+          }
+        } catch (error) {
+          const currentState = frontierStateKey();
+          const current = failedFrontier.get(failureKey);
+          failedFrontier.set(failureKey, { state: currentState, count: current?.state === currentState ? current.count + 1 : 1 });
+          runner.report({
+            taskId: "frontier",
+            message: action.action === "open_prospect"
+              ? `the scheduler could not open ${id}: ${messageOf(error)}`
+              : `the scheduler could not record the return of expedition ${id}: ${messageOf(error)}`,
+          });
+        }
+        continue;
+      }
       if (action.systemId) {
         const systemId = action.systemId;
         const failureKey = `${action.action}\n${systemId}`;

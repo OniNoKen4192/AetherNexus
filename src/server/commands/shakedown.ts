@@ -12,9 +12,10 @@ import { chooseProvider } from "../limiter/limiter.js";
 import { pidAlive } from "../lock.js";
 import { runSuite, suiteBusy, suiteWorktree } from "../suite.js";
 import { mapView, pendingSystemTree } from "./map-state.js";
-import { clearShakedownTrouble, galaxyRef, shakedownView, type SuiteView } from "./shakedown-state.js";
+import { clearShakedownTrouble, galaxyRef, openLand, shakedownView, type SuiteView } from "./shakedown-state.js";
 import { hqWorktree } from "./transfer.js";
 import { stopCovering, stopMessage } from "./traffic.js";
+import { viaOf, type Via } from "./via.js";
 
 /**
  * The shakedown of a system: one round in three stages. Fleet HQ takes in the galaxy (a merge at Fleet HQ, or nothing
@@ -37,6 +38,8 @@ export type ShakedownResult =
   | { outcome: "tree_question"; round: number; voyageId: string; decisionId: number };
 
 export type ShakedownInput = {
+  /** where the order to run came from; it is stored on every decision this run answers */
+  via?: Via;
   systemId: string; provider?: string; override?: boolean; signal?: AbortSignal; recallPollMs?: number;
   onEvent?: (e: AgentEvent) => void; onLaunched?: (voyageId: string) => void; timeoutMs?: number;
   /** Called once the round is claimed (`shakedown.started` is written), before the galaxy is taken in: a caller that
@@ -70,6 +73,17 @@ const treeQuestion = (system: SystemRow, id: number): string =>
   `system ${nameOf(system)} has an unanswered main-tree question (decision ${id}) — answer it first: nexus decision answer ${id} --mine | --not-mine`;
 const pendingOf = (g: Galaxy, systemId: string, kind: string): DecisionRow | undefined =>
   g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: systemId }).find((d) => d.kind === kind && d.target_kind === "system" && d.target_id === systemId);
+
+/**
+ * A round that ends with nothing for the owner to do leaves standing what stood before it. Its claim answered the
+ * request to land, so when what stands is a passed shakedown that is not stale, the request is opened again.
+ */
+function landStandsAgain(g: Galaxy, systemId: string): void {
+  appendAll(g.db, () => {
+    const view = shakedownView(g, systemId);
+    return view.status === "passed" && !view.stale ? openLand(g, systemId, view) : [];
+  });
+}
 
 function stopped(systemId: string, round: number, kind: Stopped, extra: Record<string, unknown> = {}): NexusEvent {
   return { kind: "shakedown.stopped", system_id: systemId, payload: { round, kind, ...extra } };
@@ -248,7 +262,9 @@ export function recordShakedown(g: Galaxy, systemId: string, voyageId: string): 
     if (recordedFor(g, systemId, voyageId)) return [];
     if (moved()) throw new Refusal(`the shakedown of ${nameOf(system)} has moved on: the reading '${voyageId}' is not recorded`);
     return [{ kind: "system.reviewed", system_id: systemId, voyage_id: voyageId, payload: { round: voyage.round, voyage_id: voyageId, hq_sha: on.hqSha, galaxy_sha: on.galaxySha,
-      suite_passed: suite.passed, status: parsed.status, result, overview: parsed.overview, findings: parsed.findings } }];
+      suite_passed: suite.passed, status: parsed.status, result, overview: parsed.overview, findings: parsed.findings } },
+      // A shakedown that passed asks the owner to land the system.
+      ...(result === "passed" ? openLand(g, systemId, { round: voyage.round, hq_sha: on.hqSha, galaxy_sha: on.galaxySha }) : [])];
   });
   if (rows.length === 0) return recordedFor(g, systemId, voyageId)!;
   return { outcome: result, round: voyage.round, voyageId, suite, overview: parsed.overview, findings: parsed.findings };
@@ -353,7 +369,7 @@ export async function runShakedown(g: Galaxy, input: ShakedownInput): Promise<Sh
     if (newest && newest.open && !reuse) events.push(stopped(systemId, newest.round, "deferred", { reason: GONE }));
     round = reuse ? newest!.round : (newest?.round ?? 0) + 1;
     events.push({ kind: "shakedown.started", system_id: systemId, payload: { round, hq_sha: hqBefore, owner_pid: process.pid, ...(reuse ? { reading_only: true } : {}) } });
-    events.push(...clearShakedownTrouble(g, systemId, "rerun"));
+    events.push(...clearShakedownTrouble(g, systemId, "rerun", viaOf(input)));
     if (trouble !== null) events.push(stopped(systemId, round, "error", { reason: trouble }), failedDecision(system, trouble));
     return events;
   });
@@ -366,7 +382,7 @@ export async function runShakedown(g: Galaxy, input: ShakedownInput): Promise<Sh
     return { outcome: "failed", round, reason };
   };
   /** End the round with nothing for the owner to do: what stood before it stands, and the next run carries on. */
-  const leave = (kind: "recalled" | "deferred", reason: string): void => { append(g.db, stopped(systemId, round, kind, { reason })); };
+  const leave = (kind: "recalled" | "deferred", reason: string): void => { append(g.db, stopped(systemId, round, kind, { reason })); landStandsAgain(g, systemId); };
 
   try {
     if (!reuse) {
@@ -515,6 +531,7 @@ export function recallStaleShakedown(g: Galaxy, input: { systemId: string }): { 
       stopped(input.systemId, round, "recalled", { reason: GONE }),
     ];
   });
+  landStandsAgain(g, input.systemId);
   return { round };
 }
 
@@ -522,7 +539,7 @@ export function recallStaleShakedown(g: Galaxy, input: { systemId: string }): { 
  * Answer the main-tree question a reading raised. "mine": the question is resolved and the reply is recorded.
  * "not mine": the reply is discarded as a check rejection, written with the resolution in one transaction.
  */
-export function answerShakedownTree(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine" }): ShakedownResult {
+export function answerShakedownTree(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine"; via?: Via }): ShakedownResult {
   const d = g.db.get<DecisionRow>("decisions.byId", { id: input.decisionId });
   if (!d) throw new Refusal(`no decision ${input.decisionId}`);
   if (d.status !== "pending") throw new Refusal(`decision ${d.id} is '${d.status}' — only a pending decision can be answered`);
@@ -531,7 +548,7 @@ export function answerShakedownTree(g: Galaxy, input: { decisionId: number; answ
   const system = loadSystem(g, systemId);
   const voyageId = treeVoyage(d.reasoning);
   const voyage = g.db.get<VoyageRow>("voyages.byId", { id: voyageId });
-  const resolved: NexusEvent = { kind: "decision.resolved", system_id: systemId, payload: { decision_id: d.id, outcome: input.answer } };
+  const resolved: NexusEvent = { kind: "decision.resolved", system_id: systemId, payload: { decision_id: d.id, outcome: input.answer, via: viaOf(input) } };
   if (!voyage || unrecordedVoyage(g, systemId)?.id !== voyageId) {
     // The reading that raised the question brought nothing back (it failed, ran dry or was recalled): only the answer is recorded.
     append(g.db, resolved);

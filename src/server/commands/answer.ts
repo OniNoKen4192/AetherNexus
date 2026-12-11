@@ -5,6 +5,7 @@ import { answerDecision } from "./decision.js";
 import { answerMapTree, type MapResult } from "./map.js";
 import { answerShakedownTree, treeVoyage, type ShakedownResult } from "./shakedown.js";
 import { answerSurveyTree, type SurveyResult } from "./survey.js";
+import type { Via } from "./via.js";
 
 /**
  * Answer a main-tree question, whoever it was put to. A question about a moon's voyage is answered as it always was
@@ -12,7 +13,7 @@ import { answerSurveyTree, type SurveyResult } from "./survey.js";
  * answer decides what happens to the reply that came back. This is the one place that knows all four, so `decision.ts`
  * need import none of `survey.ts`, `map.ts` and `shakedown.ts`.
  */
-export function answerQuestion(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine" }): { moonStatus: MoonStatus | null; parked: boolean; survey?: SurveyResult; map?: MapResult; shakedown?: ShakedownResult } {
+export function answerQuestion(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine"; via?: Via }): { moonStatus: MoonStatus | null; parked: boolean; survey?: SurveyResult; map?: MapResult; shakedown?: ShakedownResult } {
   const d = g.db.get<{ target_kind: string; reasoning: string | null }>("decisions.byId", { id: input.decisionId });
   if (!d) throw new Refusal(`no decision ${input.decisionId}`);
   if (d.target_kind === "planet") return { moonStatus: null, parked: false, survey: answerSurveyTree(g, input) };

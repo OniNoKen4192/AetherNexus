@@ -8,6 +8,7 @@ import type { Galaxy } from "../galaxy.js";
 import { pidAlive } from "../lock.js";
 import { planetState } from "./planets.js";
 import { stopCovering, stopMessage } from "./traffic.js";
+import type { Via } from "./via.js";
 
 export type ShakedownStatus = "none" | "ready" | "taking_in" | "suite" | "reading" | "passed" | "problems" | "suite_failed" | "galaxy_conflict" | "rejected" | "failed";
 export type SuiteView = { passed: boolean; exit_code: number | null; duration_ms: number; timed_out: boolean; command: string; tail: string };
@@ -85,7 +86,57 @@ export function landingView(g: Galaxy, systemId: string): LandingView {
   return { status: "none", via: null, url: null, number: null, landed_ts: null, overruled: [], note: null };
 }
 
-export const SHAKEDOWN_DECISIONS: ReadonlySet<string> = new Set(["galaxy_conflict", "shakedown_rejected", "shakedown_failed", "rate_limited"]);
+/** The newest `system.landed` of the system, when it landed by merge. */
+export function landedByMerge(g: Galaxy, systemId: string): { branch: string; before: string; after: string; removed: string[]; overruled: number } | null {
+  const event = g.db.all<Row>("events.shakedownBySystem", { system_id: systemId }).map(rowToEvent).filter((e) => e.kind === "system.landed").at(-1);
+  if (!event || event.payload["via"] !== "merge") return null;
+  const p = event.payload; const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  return { branch: String(p["branch"] ?? ""), before: String(p["head_before"] ?? ""), after: String(p["head_after"] ?? ""),
+    removed: list(p["removed"]).filter((item): item is string => typeof item === "string"), overruled: list(p["overruled"]).length };
+}
+
+/** A landing by merge is on record and the galaxy's branch is still where it was: landing the system again finishes the move. */
+export function landingUnfinished(g: Galaxy, systemId: string): boolean {
+  const on = landedByMerge(g, systemId);
+  if (!on || on.before === on.after) return false;
+  try { return g.git.revParse(`refs/heads/${on.branch}`) === on.before; } catch { return false; }
+}
+
+/**
+ * A landing by merge that `ref` does not hold: `behind` when the galaxy's branch is still where it was before the landing.
+ * Null when `ref` holds it, and when nothing can be said (not landed by merge, or a landing that moved nothing).
+ */
+export function landingNotIn(g: Galaxy, systemId: string, ref: string): { branch: string; behind: boolean } | null {
+  const on = landedByMerge(g, systemId);
+  if (!on || on.before === on.after || g.git.isAncestor(on.after, ref)) return null;
+  let behind = false;
+  try { behind = g.git.revParse(`refs/heads/${on.branch}`) === on.before; } catch { behind = false; }
+  return { branch: on.branch, behind };
+}
+
+/**
+ * The request a passed shakedown leaves on its system: the owner is asked to land it. It is the system's normal
+ * waiting state, not trouble: it stops nothing, a new shakedown answers it (`rerun`) and a landing answers it (`landed`).
+ */
+export const LAND = "land";
+export const SHAKEDOWN_DECISIONS: ReadonlySet<string> = new Set(["galaxy_conflict", "shakedown_rejected", "shakedown_failed", "rate_limited", LAND]);
+
+/** The pending request to land the system, if one is open. */
+export function pendingLand(g: Galaxy, systemId: string): { id: number } | undefined {
+  return g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: systemId })
+    .find((item) => item.kind === LAND && item.target_kind === "system" && item.target_id === systemId);
+}
+/** For the caller's own transaction: the request to land, opened for the shakedown that passed. Nothing when one is open. */
+export function openLand(g: Galaxy, systemId: string, on: { round: number; hq_sha: string | null; galaxy_sha: string | null }): NexusEvent[] {
+  if (pendingLand(g, systemId)) return [];
+  return [{ kind: "decision.opened", system_id: systemId, payload: { kind: LAND, target_kind: "system", target_id: systemId,
+    reasoning: JSON.stringify({ round: on.round, hq_sha: on.hq_sha, galaxy_sha: on.galaxy_sha }) } }];
+}
+/** For the caller's own transaction: the pending request to land, answered by the landing itself. */
+export function resolveLand(g: Galaxy, systemId: string, via: Via): NexusEvent[] {
+  const d = pendingLand(g, systemId);
+  return d ? [{ kind: "decision.resolved", system_id: systemId, payload: { decision_id: d.id, outcome: "landed", via } }] : [];
+}
 
 function refusal(g: Galaxy, system: SystemRow, planets: PlanetRow[], openStart: Event | undefined, landing: LandingView): string | null {
   const id = system.id;
@@ -217,13 +268,13 @@ export function shakedownLine(view: ShakedownView, landing: LandingView): string
   return null;
 }
 
-export function clearShakedownTrouble(g: Galaxy, systemId: string, outcome: string): NexusEvent[] {
+export function clearShakedownTrouble(g: Galaxy, systemId: string, outcome: string, via: Via): NexusEvent[] {
   const events: NexusEvent[] = g.db.all<VoyageRow>("voyages.shakedownBySystem", { system_id: systemId })
     .filter((voyage) => voyage.status === "adrift")
     .map((voyage) => ({ kind: "voyage.superseded", system_id: systemId, voyage_id: voyage.id, payload: {} }));
   const decisions = g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: systemId });
   for (const decision of decisions) if (decision.target_kind === "system" && decision.target_id === systemId && SHAKEDOWN_DECISIONS.has(decision.kind)) {
-    events.push({ kind: "decision.resolved", system_id: systemId, payload: { decision_id: decision.id, outcome } });
+    events.push({ kind: "decision.resolved", system_id: systemId, payload: { decision_id: decision.id, outcome, via } });
   }
   return events;
 }

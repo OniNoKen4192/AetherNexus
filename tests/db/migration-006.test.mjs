@@ -8,7 +8,7 @@ import { dumpProjections, rebuild } from "../../dist/db/rebuild.js";
 import { TransitionRefused, nextMoonStatus, nextVoyageStatus } from "../../dist/core/transitions.js";
 import { sendDelivery } from "../../dist/server/commands/delivery.js"; import { sendCustoms } from "../../dist/server/commands/customs.js"; import { dockCargo } from "../../dist/server/commands/dock.js";
 import { idleShip, worldWithMoon } from "../fixtures/world.mjs";
-import { copyRowsDown, holdingTables, indexes, oldSchemaFile, rawDump, schemaVersion, tableSql } from "../fixtures/old-schema.mjs";
+import { copyRowsDown, holdingTables, indexes, oldSchemaFile, rawDump, schemaVersion, tableSql, before009, indexesBefore009 } from "../fixtures/old-schema.mjs";
 
 const pin = (c) => { c.roles = { implement: ["fake"], review: ["fake"] }; };
 const land = async (w, taskId) => { await sendDelivery(w.g, { taskId }); await sendCustoms(w.g, { taskId }); return dockCargo(w.g, { taskId }); };
@@ -32,8 +32,8 @@ test("006 keeps every existing row; an old planet has no tasks_from", async () =
   const old = new DatabaseSync(file); const before = rawDump(old); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); old.close();
   assert.ok(before.planets.some((p) => p.stream_id === "P1"), "there is an assigned planet to carry over");
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "8");
-  const after = rawDump(db.raw);
+  assert.equal(schemaVersion(db.raw), "9");
+  const after = before009(rawDump(db.raw));   // 009 adds only empty tables and two NULL columns
   for (const p of after.planets) { assert.equal(p.tasks_from, null); assert.equal(p.surveyed_event_id, null); delete p.tasks_from; delete p.surveyed_event_id; delete p.provides; }
   // 007 runs after it (tests/db/migration-007.test.mjs)
   for (const v of after.voyages) delete v.system_id;
@@ -49,8 +49,9 @@ test("006 keeps every existing row; an old planet has no tasks_from", async () =
 test("006 changes only the planets table, and only by two columns", () => {
   const old = new DatabaseSync(oldSchemaFile(5)); const db = openDb(oldSchemaFile(5));
   // voyages and systems are changed by 007 (tests/db/migration-007.test.mjs), which also adds planets.provides
-  for (const t of ["events", "moons", "ships", "verdicts", "decisions", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
-  assert.deepEqual(indexes(db.raw), indexes(old));
+  for (const t of ["events", "moons", "ships", "verdicts", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  assert.equal(tableSql(db.raw, "decisions").replace(/\s+/g, " "), `${tableSql(old, "decisions").replace(/\s+/g, " ").slice(0, -1)}, via TEXT)`, "decisions gained 009's via and nothing else");
+  assert.deepEqual(indexesBefore009(db.raw), indexes(old));
   const cols = (raw) => raw.prepare("PRAGMA table_info(planets)").all().map((c) => c.name);
   assert.deepEqual(cols(db.raw), [...cols(old), "tasks_from", "surveyed_event_id", "provides"]);
   old.close(); db.close();

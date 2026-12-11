@@ -8,6 +8,7 @@ import type { Galaxy } from "../galaxy.js";
 import { requireTreeAnswered } from "./decision.js";
 import { dependencyState } from "./deps.js";
 import { liftMoonStop, stopCovering } from "./traffic.js";
+import { viaOf, type Via } from "./via.js";
 import { loadMoon, moonScope, parkVoyage, recordTreeWrite, type MoonRow } from "../dispatch.js";
 
 type VoyageRow = { id: string; ship_id: string; status: string };
@@ -34,10 +35,10 @@ export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | 
   }
 }
 
-function resolveDecisions(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop" | "resent", note: string): void {
+function resolveDecisions(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop" | "resent", note: string, via: Via): void {
   const scope = moonScope(g, moon);
   for (const d of g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: moon.task_id })) {
-    append(g.db, { kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome, human_note: note } });
+    append(g.db, { kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome, human_note: note, via } });
   }
 }
 
@@ -60,7 +61,7 @@ export function parkMoonOnly(g: Galaxy, p: { taskId: string; reason: string; det
   append(g.db, { kind: "decision.opened", ...scope, payload: { kind: "adrift", target_kind: "moon", target_id: p.taskId, reasoning: `${p.reason}: ${p.details}` } });
 }
 
-export function replyMoon(g: Galaxy, input: { taskId: string; note: string }): { round: number } {
+export function replyMoon(g: Galaxy, input: { taskId: string; note: string; via?: Via }): { round: number } {
   requireTreeAnswered(g, input.taskId);
   const moon = loadMoon(g, input.taskId);
   requireParked(moon, "replied to");
@@ -74,7 +75,7 @@ export function replyMoon(g: Galaxy, input: { taskId: string; note: string }): {
   const wtSpec = path.join(g.paths.worktrees, moon.task_id, moon.spec_path);
   if (fs.existsSync(path.dirname(wtSpec))) fs.writeFileSync(wtSpec, amended);
   releaseMoonVoyages(g, moon, "reply");
-  resolveDecisions(g, moon, "reply", input.note);
+  resolveDecisions(g, moon, "reply", input.note, viaOf(input));
   append(g.db, { kind: "moon.amended", ...scope, payload: { appendix_sha: hashSpec(amended).appendixSha } });
   append(g.db, { kind: "human.message", ...scope, payload: { note: input.note, round } });
   return { round };
@@ -108,11 +109,11 @@ export function resendDelivery(g: Galaxy, input: { taskId: string }): void {
   const moon = loadMoon(g, input.taskId);
   if (!mayResend(g, moon)) throw new Refusal(`moon ${moon.task_id} is '${moonStatusWord(moon.status)}' — the server sends a delivery again only once, after a backend failure`);
   releaseMoonVoyages(g, moon, "resent");
-  resolveDecisions(g, moon, "resent", "");
+  resolveDecisions(g, moon, "resent", "", "command");
   append(g.db, { kind: "delivery.resent", ...moonScope(g, moon), payload: { after: "backend_failure" } });
 }
 
-export function cancelDelivery(g: Galaxy, input: { taskId: string }): { moonId: string } {
+export function cancelDelivery(g: Galaxy, input: { taskId: string; via?: Via }): { moonId: string } {
   const moon = loadMoon(g, input.taskId);
   requireDroppable(g, moon);
   const scope = moonScope(g, moon);
@@ -125,7 +126,7 @@ export function cancelDelivery(g: Galaxy, input: { taskId: string }): { moonId: 
   // The gate baseline belongs to this assignment: a later assignment of the same task id must not inherit it.
   fs.rmSync(path.join(g.paths.stateDir, `${moon.task_id}.json`), { force: true });
   releaseMoonVoyages(g, moon, "drop");
-  resolveDecisions(g, moon, "drop", "");
+  resolveDecisions(g, moon, "drop", "", viaOf(input));
   append(g.db, { kind: "moon.dropped", ...scope, payload: {} });
   appendAll(g.db, () => [{ kind: "moon.cleared", ...scope, payload: {} }, ...liftMoonStop(g, moon.id, "delivery_cancelled")]);
   return { moonId: moon.id };

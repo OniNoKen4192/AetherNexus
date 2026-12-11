@@ -8,7 +8,7 @@ import { dumpProjections, rebuild } from "../../dist/db/rebuild.js";
 import { TransitionRefused, nextVoyageStatus } from "../../dist/core/transitions.js";
 import { sendDelivery } from "../../dist/server/commands/delivery.js"; import { sendCustoms } from "../../dist/server/commands/customs.js"; import { dockCargo } from "../../dist/server/commands/dock.js";
 import { worldWithMoon, worldWithTwoMoons } from "../fixtures/world.mjs";
-import { copyRowsDown, holdingTables, indexes, oldSchemaFile, rawDump, schemaVersion, tableSql } from "../fixtures/old-schema.mjs";
+import { copyRowsDown, holdingTables, indexes, oldSchemaFile, rawDump, schemaVersion, tableSql, before009 } from "../fixtures/old-schema.mjs";
 
 const pin = (c) => { c.roles = { implement: ["fake"], review: ["fake"] }; };
 const land = async (w, taskId) => { await sendDelivery(w.g, { taskId }); await sendCustoms(w.g, { taskId }); return dockCargo(w.g, { taskId }); };
@@ -29,8 +29,8 @@ test("005 keeps every voyages row and its order", async () => {
     assert.ok(before.voyages.length >= 3 && before.verdicts.length >= 1, "there are voyages and a verdict to carry over");
     assert.ok(before.voyages.some((v) => v.status === "docked") && before.voyages.some((v) => v.status === status));
     const db = openDb(file);
-    assert.equal(schemaVersion(db.raw), "8");
-    const after = rawDump(db.raw);
+    assert.equal(schemaVersion(db.raw), "9");
+    const after = before009(rawDump(db.raw));   // 009 adds only empty tables and two NULL columns
     assert.deepEqual(after.ground_stops, []);
     delete after.ground_stops;
     for (const p of after.planets) { delete p.tasks_from; delete p.surveyed_event_id; delete p.provides; }   // 006's columns, then 007's
@@ -51,9 +51,10 @@ test("005 changes only what it says", () => {
   assert.equal(tableSql(db.raw, "voyages"), tableSql(old, "voyages").replace("'out_of_fuel','turned_back')", "'out_of_fuel','turned_back','recalled')")
     .replace("ship_id TEXT NOT NULL REFERENCES ships(id)", "ship_id TEXT REFERENCES ships(id)").replace("'carry','plan')", "'carry','plan','map','shakedown')")
     .replace("direction IN ('hq','planet')))", "direction IN ('hq','planet')),\n                       system_id TEXT REFERENCES systems(id))"));
-  for (const t of ["events", "moons", "ships", "verdicts", "decisions", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  for (const t of ["events", "moons", "ships", "verdicts", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  assert.equal(tableSql(db.raw, "decisions").replace(/\s+/g, " "), `${tableSql(old, "decisions").replace(/\s+/g, " ").slice(0, -1)}, via TEXT)`, "decisions gained 009's via and nothing else");
   // systems: 007 adds who draws the system's map and which map was approved
-  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER, shakedown_event_id INTEGER, landing_event_id INTEGER)`);
+  assert.equal(tableSql(db.raw, "systems").replace(/\s+/g, " "), `${tableSql(old, "systems").replace(/\s+/g, " ").slice(0, -1)}, map_from TEXT CHECK (map_from IS NULL OR map_from IN ('orchestrator','hand')), map_event_id INTEGER, shakedown_event_id INTEGER, landing_event_id INTEGER, prospect_id TEXT)`);
   // planets: 006 runs after 005 and adds two columns
   assert.equal(tableSql(db.raw, "planets"), tableSql(old, "planets").replace("supplied_hq_sha TEXT,", "supplied_hq_sha TEXT, tasks_from TEXT CHECK (tasks_from IS NULL OR tasks_from IN ('survey','hand')), surveyed_event_id INTEGER, provides TEXT,"));
   const named = (raw) => indexes(raw).filter((i) => i.sql !== null);   // automatic indexes are renumbered when a table is rebuilt

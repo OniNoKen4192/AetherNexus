@@ -55,10 +55,10 @@ test("cut after the start with the merge done: the galaxy is recorded as taken i
   const r = await run(w);
   assert.deepEqual([r.outcome, r.round], ["passed", 2]);
   assert.equal(hqHead(w), merged, "no second merge");
-  assert.deepEqual(kindsSince(w, start), ["shakedown.stopped", "shakedown.started", "galaxy.taken_in", "suite.ran", "voyage.launched", "voyage.returned", "system.reviewed"]);
+  assert.deepEqual(kindsSince(w, start), ["shakedown.stopped", "shakedown.started", "galaxy.taken_in", "suite.ran", "voyage.launched", "voyage.returned", "system.reviewed", "decision.opened"]);
   assert.deepEqual(ofKind(w, "shakedown.stopped").map((e) => [e.payload.round, e.payload.kind]), [[1, "deferred"]]);
   assert.deepEqual(ofKind(w, "galaxy.taken_in").map((e) => [e.payload.round, e.payload.hq_sha, e.payload.merged]), [[2, merged, false]]);
-  assert.deepEqual(pending(w), []);
+  assert.deepEqual(pending(w).map((p) => p.kind), ["land"]);
   finish(w);
 });
 
@@ -76,7 +76,7 @@ test("cut after the suite, before the reading: the round is carried on with the 
   const start = maxId(w);
   const r = await run(w);
   assert.deepEqual([r.outcome, r.round, r.voyageId, r.suite.duration_ms], ["passed", 1, `hq/${w.systemId}/shakedown/1`, 1200]);
-  assert.deepEqual(kindsSince(w, start), ["shakedown.started", "voyage.launched", "voyage.returned", "system.reviewed"]);
+  assert.deepEqual(kindsSince(w, start), ["shakedown.started", "voyage.launched", "voyage.returned", "system.reviewed", "decision.opened"]);
   finish(w);
 });
 
@@ -86,9 +86,9 @@ test("cut during the reading: the voyage is ended as failed and flown again, on 
   const start = maxId(w);
   const r = await run(w);
   assert.deepEqual([r.outcome, r.round, r.voyageId], ["passed", 1, `${voyageId}#2`]);
-  assert.deepEqual(kindsSince(w, start), ["voyage.adrift", "decision.opened", "shakedown.stopped", "shakedown.started", "voyage.superseded", "decision.resolved", "voyage.launched", "voyage.returned", "system.reviewed"]);
+  assert.deepEqual(kindsSince(w, start), ["voyage.adrift", "decision.opened", "shakedown.stopped", "shakedown.started", "voyage.superseded", "decision.resolved", "voyage.launched", "voyage.returned", "system.reviewed", "decision.opened"]);
   assert.deepEqual(readings(w).map((v) => v.status), ["superseded", "docked"]);
-  assert.deepEqual(pending(w), []); assert.equal(ofKind(w, "suite.ran").length, 1);
+  assert.deepEqual(pending(w).map((d) => d.kind), ["land"]); assert.equal(ofKind(w, "suite.ran").length, 1);
   finish(w);
 });
 
@@ -101,7 +101,7 @@ test("a reading that returned and was never recorded is recorded with no flight,
   const start = maxId(w);
   const r = await run(w);
   assert.deepEqual([r.outcome, r.round, r.voyageId, r.overview], ["passed", 1, voyageId, "Read before the crash."]);
-  assert.deepEqual(kindsSince(w, start), ["system.reviewed"]);
+  assert.deepEqual(kindsSince(w, start), ["system.reviewed", "decision.opened"]);
   assert.equal(readings(w).length, 1);
   finish(w);
 });

@@ -130,7 +130,7 @@ test("8. discard stands until another drawing is sent", () => withWorld((w) => {
 test("8b. discarding a failed drawing stands too, until another drawing is sent", () => withWorld((w) => {
   const failed = launch(w);
   append(w.g.db, { kind: "voyage.adrift", ...scope(w, failed), payload: { reason: "boom" } });
-  appendAll(w.g.db, () => setMapAside(w.g, w.systemId, "discarded"));
+  appendAll(w.g.db, () => setMapAside(w.g, w.systemId, "discarded", "command"));
   const view = mapView(w.g, w.systemId);
   assert.deepEqual([view.status, view.discarded], ["none", true]);
   assert.equal(w.g.db.get("voyages.byId", { id: failed }).status, "superseded");
@@ -171,13 +171,13 @@ test("11. clearing map trouble supersedes failures and resolves only map decisio
   const decisionIds = w.g.db.all("decisions.pendingByTarget", { target_id: w.systemId }).filter((decision) => decision.kind !== "main_tree_changed").map((decision) => decision.id);
   const other = createSystem(w.g, { slug: "other", title: "Other", brief: "brief" });
   append(w.g.db, { kind: "decision.opened", system_id: other.systemId, payload: { kind: "map_failed", target_kind: "system", target_id: other.systemId, reasoning: "other" } });
-  const events = clearMapTrouble(w.g, w.systemId, "redrawn");
+  const events = clearMapTrouble(w.g, w.systemId, "redrawn", "page");
   assert.deepEqual(events.map((event) => event.kind), ["voyage.superseded", "voyage.superseded", "decision.resolved", "decision.resolved"]);
   assert.deepEqual(events.map(({ kind, voyage_id, payload }) => ({ kind, voyage_id, payload })), [
     { kind: "voyage.superseded", voyage_id: id, payload: {} },
     { kind: "voyage.superseded", voyage_id: second, payload: {} },
-    { kind: "decision.resolved", voyage_id: undefined, payload: { decision_id: decisionIds[0], outcome: "redrawn" } },
-    { kind: "decision.resolved", voyage_id: undefined, payload: { decision_id: decisionIds[1], outcome: "redrawn" } },
+    { kind: "decision.resolved", voyage_id: undefined, payload: { decision_id: decisionIds[0], outcome: "redrawn", via: "page" } },
+    { kind: "decision.resolved", voyage_id: undefined, payload: { decision_id: decisionIds[1], outcome: "redrawn", via: "page" } },
   ]);
   assert.equal(events.every((event) => event.system_id === w.systemId), true);
   appendAll(w.g.db, () => events); assert.equal(mapView(w.g, w.systemId).status, "none");
@@ -186,14 +186,14 @@ test("11. clearing map trouble supersedes failures and resolves only map decisio
 }));
 
 test("12. setting a map aside records only when something stands", () => withWorld((w) => {
-  assert.deepEqual(setMapAside(w.g, w.systemId, "discarded"), []); assert.deepEqual(setMapAside(w.g, w.systemId, "by_hand"), []);
-  assert.deepEqual(setMapAside(w.g, w.systemId, "redrawn", "  note  ")[0].payload, { outcome: "redrawn", note: "note" });
-  assert.deepEqual(setMapAside(w.g, w.systemId, "redrawn", "  ")[0].payload, { outcome: "redrawn" });
+  assert.deepEqual(setMapAside(w.g, w.systemId, "discarded", "command"), []); assert.deepEqual(setMapAside(w.g, w.systemId, "by_hand", "command"), []);
+  assert.deepEqual(setMapAside(w.g, w.systemId, "redrawn", "command", "  note  ")[0].payload, { outcome: "redrawn", note: "note" });
+  assert.deepEqual(setMapAside(w.g, w.systemId, "redrawn", "command", "  ")[0].payload, { outcome: "redrawn" });
   const id = launch(w); append(w.g.db, { kind: "voyage.out_of_fuel", ...scope(w, id), payload: {} });
-  const events = setMapAside(w.g, w.systemId, "discarded"); assert.equal(events[0].kind, "map.set_aside"); appendAll(w.g.db, () => events); assert.equal(mapView(w.g, w.systemId).discarded, true);
+  const events = setMapAside(w.g, w.systemId, "discarded", "command"); assert.equal(events[0].kind, "map.set_aside"); appendAll(w.g.db, () => events); assert.equal(mapView(w.g, w.systemId).discarded, true);
   const waiting = createSystem(w.g, { slug: "waiting", title: "Waiting", brief: "brief" }); const at = { ...w, systemId: waiting.systemId };
   drawn(at, "v", [stream("a")]); append(w.g.db, { kind: "decision.opened", system_id: waiting.systemId, payload: { kind: "approve_map", target_kind: "system", target_id: waiting.systemId, reasoning: "approve" } });
-  assert.deepEqual(setMapAside(w.g, waiting.systemId, "discarded").map((event) => event.kind), ["map.set_aside", "decision.resolved"]);
+  assert.deepEqual(setMapAside(w.g, waiting.systemId, "discarded", "command").map((event) => event.kind), ["map.set_aside", "decision.resolved"]);
 }));
 
 test("13. map actions follow state, assignment, decisions and ground stops", () => withWorld((w) => {

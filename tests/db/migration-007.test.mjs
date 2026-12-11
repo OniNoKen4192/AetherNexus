@@ -8,7 +8,7 @@ import { dumpProjections, rebuild } from "../../dist/db/rebuild.js";
 import { TransitionRefused, nextVoyageStatus } from "../../dist/core/transitions.js";
 import { sendDelivery } from "../../dist/server/commands/delivery.js"; import { sendCustoms } from "../../dist/server/commands/customs.js"; import { dockCargo } from "../../dist/server/commands/dock.js";
 import { idleShip, seedSystem, worldWithMoon } from "../fixtures/world.mjs";
-import { copyRowsDown, holdingTables, indexes, oldSchemaFile, rawDump, schemaVersion, tableSql } from "../fixtures/old-schema.mjs";
+import { copyRowsDown, holdingTables, indexes, oldSchemaFile, rawDump, schemaVersion, tableSql, before009, indexesBefore009 } from "../fixtures/old-schema.mjs";
 
 const pin = (c) => { c.roles = { implement: ["fake"], review: ["fake"] }; };
 const land = async (w, taskId) => { await sendDelivery(w.g, { taskId }); await sendCustoms(w.g, { taskId }); return dockCargo(w.g, { taskId }); };
@@ -30,14 +30,14 @@ test("007 keeps every voyage row and its indexes; an old system has no map_from"
   const old = new DatabaseSync(file); const before = rawDump(old); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); const indexesBefore = indexes(old); old.close();
   assert.ok(before.voyages.length >= 2, "there are voyages to carry over"); assert.ok(before.verdicts.length >= 1, "and a verdict that points at one");
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "8");
-  const after = rawDump(db.raw);
+  assert.equal(schemaVersion(db.raw), "9");
+  const after = before009(rawDump(db.raw));   // 009 adds only empty tables and two NULL columns
   for (const v of after.voyages) { assert.equal(v.system_id, null); delete v.system_id; }
   for (const p of after.planets) { assert.equal(p.provides, null); delete p.provides; }
   for (const s of after.systems) { assert.equal(s.map_from, null); assert.equal(s.map_event_id, null); delete s.map_from; delete s.map_event_id; delete s.shakedown_event_id; delete s.landing_event_id; }   // 008's last two
   assert.equal(JSON.stringify(after, null, 1), JSON.stringify(before, null, 1), "every row as it was");
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
-  assert.deepEqual(indexes(db.raw), indexesBefore);
+  assert.deepEqual(indexesBefore009(db.raw), indexesBefore);
   assert.deepEqual(db.raw.prepare("PRAGMA index_list(voyages)").all().map((i) => i.origin), ["pk"], "voyages has its primary key's index and no other");
   assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
   assert.deepEqual(holdingTables(db.raw), []);
@@ -47,13 +47,14 @@ test("007 keeps every voyage row and its indexes; an old system has no map_from"
 
 test("007 changes voyages, planets and systems, and nothing else", () => {
   const old = new DatabaseSync(oldSchemaFile(6)); const db = openDb(oldSchemaFile(6));
-  for (const t of ["events", "moons", "ships", "verdicts", "decisions", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
-  assert.deepEqual(indexes(db.raw), indexes(old));
+  for (const t of ["events", "moons", "ships", "verdicts", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  assert.equal(tableSql(db.raw, "decisions").replace(/\s+/g, " "), `${tableSql(old, "decisions").replace(/\s+/g, " ").slice(0, -1)}, via TEXT)`, "decisions gained 009's via and nothing else");
+  assert.deepEqual(indexesBefore009(db.raw), indexes(old));
   const cols = (raw, t) => raw.prepare(`PRAGMA table_info(${t})`).all();
   const names = (raw, t) => cols(raw, t).map((c) => c.name);
   assert.deepEqual(names(db.raw, "voyages"), [...names(old, "voyages"), "system_id"]);
   assert.deepEqual(names(db.raw, "planets"), [...names(old, "planets"), "provides"]);
-  assert.deepEqual(names(db.raw, "systems"), [...names(old, "systems"), "map_from", "map_event_id", "shakedown_event_id", "landing_event_id"]);
+  assert.deepEqual(names(db.raw, "systems"), [...names(old, "systems"), "map_from", "map_event_id", "shakedown_event_id", "landing_event_id", "prospect_id"]);
   // every column voyages had keeps its type and its NOT NULL, except ship_id, which may now be NULL
   const was = new Map(cols(old, "voyages").map((c) => [c.name, c]));
   for (const c of cols(db.raw, "voyages")) {

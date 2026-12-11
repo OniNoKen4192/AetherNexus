@@ -4,7 +4,7 @@ import type { FuelWait, RefuelOffer } from "./types";
  * The words the page shows for stored identifiers. The server and the terminal have the same maps in
  * src/core/words.ts (this file is compiled without it); tests/words-parity.test.mjs keeps the two in step.
  */
-export const WORDS: Record<"moon" | "voyage" | "ship" | "role" | "reason", Record<string, string>> = {
+export const WORDS: Record<"moon" | "voyage" | "ship" | "role" | "reason" | "prospect" | "expedition", Record<string, string>> = {
   moon: {
     emitted: "awaiting delivery",
     gated: "cleared for launch",
@@ -23,10 +23,13 @@ export const WORDS: Record<"moon" | "voyage" | "ship" | "role" | "reason", Recor
     baseline_tampered: "raided by pirates",
     rate_limited: "out of fuel twice in a row",
     approve_map: "map awaiting approval",
+    land: "ready to land",
     galaxy_conflict: "the galaxy conflicts with Fleet HQ",
     shakedown_rejected: "shakedown rejected",
     shakedown_failed: "shakedown failed",
   },
+  prospect: { sighted: "on the frontier", in_expedition: "in the expedition", opened: "open", landed: "landed", dropped: "dropped" },
+  expedition: { out: "out", returned: "returned" },
 };
 
 const word = (words: Record<string, string>, value: string): string => words[value] ?? value.replaceAll("_", " ");
@@ -53,6 +56,15 @@ export function roleText(role: string): string {
 /** A park reason or a decision kind. One typed by a person has no underscores and is shown as typed. */
 export function parkReasonText(reason: string): string {
   return word(WORDS.reason, reason);
+}
+
+/** A prospect's state as the snapshot gives it. */
+export function prospectStateText(state: string): string {
+  return word(WORDS.prospect, state);
+}
+
+export function expeditionStatusText(status: string): string {
+  return word(WORDS.expedition, status);
 }
 
 export function parkReasonHint(reason: string): string | null {

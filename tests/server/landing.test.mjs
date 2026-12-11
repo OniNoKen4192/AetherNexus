@@ -56,7 +56,7 @@ test("passed and fresh, the galaxy checked out in the main tree: the branch and 
   assert.equal(w.git("rev-parse", "main"), hq); assert.equal(w.git("rev-parse", "HEAD"), hq);
   assert.equal(fs.readFileSync(inMain(w, "src/a/a.01.js"), "utf8"), "export const v = \"a.01\";\n"); assert.ok(fs.existsSync(inMain(w, "src/b/b.01.js")));
   assert.equal(w.git("status", "--porcelain"), "", "the owner's folder is clean");
-  assert.deepEqual(since(w, start).map((e) => e.kind), ["system.landed"]);
+  assert.deepEqual(since(w, start).map((e) => e.kind), ["system.landed", "decision.resolved"]);
   const [landed] = ofKind(w, "system.landed");
   assert.deepEqual(landed.payload, { via: "merge", branch: "main", hq_sha: hq, head_before: before, head_after: hq, overruled: [], removed: [] });
   assert.deepEqual([system(w).status, system(w).landed_ts], ["landed", landed.ts]);
@@ -95,7 +95,7 @@ test("the pipeline's own untracked copies are removed and come back tracked; a c
   const hq = hqHead(w);
   const r = await land(w);
   assert.deepEqual([r.outcome, r.removed], ["landed", ["src/a/a.01.js"]]);
-  assert.deepEqual(since(w, start).map((e) => [e.kind, e.payload.paths ?? e.payload.removed]), [["tree.written", ["src/a/a.01.js"]], ["system.landed", ["src/a/a.01.js"]]]);
+  assert.deepEqual(since(w, start).map((e) => [e.kind, e.payload.paths ?? e.payload.removed]), [["tree.written", ["src/a/a.01.js"]], ["system.landed", ["src/a/a.01.js"]], ["decision.resolved", undefined]]);
   assert.equal(fs.readFileSync(inMain(w, "src/a/a.01.js"), "utf8"), "export const v = \"a.01\";\n");
   assert.equal(w.git("ls-files", "src/a/a.01.js"), "src/a/a.01.js", "it is tracked now");
   assert.equal(w.git("status", "--porcelain"), ""); assert.equal(w.git("rev-parse", "main"), hq);
