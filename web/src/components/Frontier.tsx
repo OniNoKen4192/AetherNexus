@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import type { JSX } from "preact";
 import type { Bridge } from "../store";
-import { expeditionSummary, frontierRows, moved } from "../frontier";
+import { checkedIn, expeditionSummary, frontierRows, moved } from "../frontier";
 
 type Section = "expedition" | "frontier" | "sight" | "sector";
 
@@ -26,6 +26,7 @@ export function Frontier({ b }: { b: Bridge }): JSX.Element | null {
   const expedition = expeditionSummary(snapshot.expedition ?? null);
   const rows = frontierRows(view);
   const order = rows.map((row) => row.id);
+  const sending = checkedIn(order, selected);
 
   const run = async (section: Section, name: string, body: object): Promise<boolean> => {
     setBusy(true);
@@ -45,7 +46,8 @@ export function Frontier({ b }: { b: Bridge }): JSX.Element | null {
       id: prospectId, title: prospectTitle, purpose,
     };
     if (sectorId !== "") body.sectorId = sectorId;
-    if (buildsOn.length > 0) body.buildsOn = buildsOn;
+    const currentBuildsOn = checkedIn([...view.frontier, ...view.elsewhere].map((prospect) => prospect.id), buildsOn);
+    if (currentBuildsOn.length > 0) body.buildsOn = currentBuildsOn;
     if (await run("sight", "prospect.sight", body)) {
       setProspectId(""); setProspectTitle(""); setPurpose(""); setSectorId(""); setBuildsOn([]);
     }
@@ -70,7 +72,7 @@ export function Frontier({ b }: { b: Bridge }): JSX.Element | null {
           onClick={() => void run("expedition", "prospect.open", { id: row.id })}>Open</button>}
         {row.actions.includes("put_back") && <button className="btn" type="button" disabled={busy}
           onClick={() => { setPutBackId(row.id); setPutBackNote(""); }}>Put back…</button>}
-        {putBackId === row.id && <div className="system-map-note">
+        {putBackId === row.id && row.actions.includes("put_back") && <div className="system-map-note">
           <textarea className="field" aria-label={`Put back note for ${row.id}`} value={putBackNote} disabled={busy}
             onInput={(event) => setPutBackNote(event.currentTarget.value)} />
           <button className="btn" type="button" disabled={busy || putBackNote.trim() === ""} onClick={() => void (async () => {
@@ -102,8 +104,10 @@ export function Frontier({ b }: { b: Bridge }): JSX.Element | null {
         {row.actions.includes("drop") && <button className="btn" type="button" disabled={busy}
           onClick={() => void run("frontier", "prospect.drop", { id: row.id })}>Drop</button>}
       </div>)}
-      {snapshot.frontier_actions?.includes("set_out") && <button className="btn" type="button" disabled={busy || selected.length === 0}
-        onClick={() => void run("frontier", "expedition.set_out", { prospects: order.filter((id) => selected.includes(id)) })}>Send expedition</button>}
+      {snapshot.frontier_actions?.includes("set_out") && <button className="btn" type="button" disabled={busy || sending.length === 0}
+        onClick={() => void (async () => {
+          if (await run("frontier", "expedition.set_out", { prospects: sending })) setSelected([]);
+        })()}>Send expedition</button>}
       {errors.frontier !== undefined && <div className="msg-error">{errors.frontier}</div>}
     </div>
 

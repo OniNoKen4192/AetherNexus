@@ -96,3 +96,17 @@ test("frontier event recognition covers every related event family", () => {
   ]) assert.equal(isFrontierEvent(kind), true, kind);
   for (const kind of ["system.created", "voyage.launched"]) assert.equal(isFrontierEvent(kind), false, kind);
 });
+
+test("checked ids are limited to the current listing without mutation", () => {
+  const listed = ["a", "b", "c"];
+  const checked = ["c", "gone", "a", "a"];
+  assert.deepEqual(helpers.checkedIn(listed, checked), ["a", "c"]);
+  assert.deepEqual(helpers.checkedIn(listed, ["gone"]), []);
+  assert.deepEqual(helpers.checkedIn(listed, []), []);
+  assert.deepEqual(helpers.checkedIn([], ["a"]), []);
+  const all = helpers.checkedIn(listed, listed);
+  assert.deepEqual(all, listed);
+  assert.notEqual(all, listed);
+  assert.deepEqual(listed, ["a", "b", "c"]);
+  assert.deepEqual(checked, ["c", "gone", "a", "a"]);
+});

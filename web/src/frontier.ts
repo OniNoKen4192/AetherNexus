@@ -1,6 +1,10 @@
 import type { ExpeditionSnapshot, FrontierSnapshot } from "./types";
 import { prospectStateText } from "./labels";
 
+export function checkedIn(listed: string[], checked: string[]): string[] {
+  return listed.filter((id) => checked.includes(id));
+}
+
 export function frontierRows(f: FrontierSnapshot): {
   id: string; title: string; sector: string | null; waitsFor: string; actions: string[];
 }[] {
