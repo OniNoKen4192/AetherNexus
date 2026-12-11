@@ -297,3 +297,18 @@ test("26 usage includes map split", () => {
     assert.match(normalize(usage.out + usage.err), /  map split <system-id> --keep <stream>\.\.\. \[--note <text>\] \[--provider <p>\] \[--override\] \[--quiet\]/);
   } finally { w.cleanup(); }
 });
+
+test("27 system show says that a split stands while no split map is waiting, and how to go back", () => {
+  const w = setupProspect();
+  try {
+    assert.equal(draw(w, whole()).code, 0);
+    writeMap(w, w.system.systemId, mapReply({ brief: "Build a.", streams: [mapStream("a")], prospect: { id: "one-rest" } }));
+    const rejected = nexus(w, "map", "split", w.system.systemId, "--keep", "a", "b", "--provider", "fake", "--quiet");
+    assert.equal(rejected.code, 2, rejected.err);
+    const line = `  split standing: the drawing keeps a, b (nexus map discard ${w.system.systemId} goes back to the whole prospect)`;
+    assert.ok(normalize(nexus(w, "system", "show", w.system.systemId).out).split("\n").includes(line));
+    assert.ok(normalize(nexus(w, "status").out).split("\n").includes(line));
+    assert.equal(nexus(w, "map", "discard", w.system.systemId).code, 0);
+    assert.doesNotMatch(nexus(w, "system", "show", w.system.systemId).out, /split standing/);
+  } finally { w.cleanup(); }
+});

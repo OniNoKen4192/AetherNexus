@@ -43,7 +43,11 @@ export function waterfallLines(shown: { hq: HqView; planets: PlanetView[]; hq_li
   const prospect = shown.map?.status === "ready" && shown.map.split?.prospect
     ? [`  split: keeps ${shown.map.split.kept.join(", ")}; the rest becomes prospect ${shown.map.split.prospect.id} (${shown.map.split.prospect.title})`]
     : [];
-  return [...lines, hq, ...streams, ...splits, ...splitCommand, ...prospect];
+  // A split whose map is not waiting (its drawing hit the wall, failed or was rejected) still stands: say so, and how to go back.
+  const standing = shown.map && shown.map.status !== "ready" && shown.map.status !== "approved" && shown.map.split
+    ? [`  split standing: the drawing keeps ${shown.map.split.kept.join(", ")}${shown.systemId !== undefined ? ` (nexus map discard ${shown.systemId} goes back to the whole prospect)` : ""}`]
+    : [];
+  return [...lines, hq, ...streams, ...splits, ...splitCommand, ...prospect, ...standing];
 }
 
 export function fleetTable(ships: Row[]): string {

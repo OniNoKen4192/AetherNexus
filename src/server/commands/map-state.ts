@@ -203,7 +203,14 @@ export function mapView(g: Galaxy, systemId: string): MapView {
   return { ...common, status: "none", voyage_id: null, ended };
 }
 
-export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: string; streams: MapStream[]; brief?: string } | null; note: string | null; findings: string[]; questions: string[];
+function drawnProspect(value: unknown): MapProspect | null {
+  const row = object(value);
+  return row && typeof row["id"] === "string" && typeof row["title"] === "string" && typeof row["purpose"] === "string"
+    && typeof row["buildsOnThis"] === "boolean"
+    ? { id: row["id"], title: row["title"], purpose: row["purpose"], buildsOnThis: row["buildsOnThis"] } : null;
+}
+
+export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: string; streams: MapStream[]; brief?: string; prospect?: MapProspect } | null; note: string | null; findings: string[]; questions: string[];
   split: { kept: string[]; patterns: string[]; note: string | null } | null } {
   const all = g.db.all<Row>("events.mapBySystem", { system_id: systemId }).map(rowToEvent);
   const discardAt = newestMatching(all, (event) => event.kind === "map.set_aside" && event.payload["outcome"] === "discarded")?.id ?? 0;
@@ -218,6 +225,8 @@ export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: 
     overview: typeof drawn.payload["overview"] === "string" ? drawn.payload["overview"] : "",
     streams: streams(drawn.payload["streams"]),
     ...(typeof drawn.payload["brief"] === "string" ? { brief: drawn.payload["brief"] } : {}),
+    // A split map's prospect for the rest: the next drawing is shown it, so a redraw changes it instead of inventing another.
+    ...(drawnProspect(drawn.payload["prospect"]) ? { prospect: drawnProspect(drawn.payload["prospect"])! } : {}),
   } : null;
   return {
     lastMap,

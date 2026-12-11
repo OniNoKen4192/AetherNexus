@@ -115,7 +115,8 @@ function historyText(g: Galaxy, systemId: string, note: string | undefined, plan
   const split = plannedSplit ?? history.split;
   if (split) parts.push(`### The owner split this map\n\nKept streams: ${split.kept.join(", ")}${split.note ? `\n\n${split.note}` : ""}`);
   if (history.lastMap) parts.push(`### The last map that came back\n\n${renderMap({ status: "DRAWN", overview: history.lastMap.overview, streams: history.lastMap.streams, questions: "",
-    ...(Object.hasOwn(history.lastMap, "brief") ? { brief: history.lastMap.brief! } : {}) }).trim()}`);
+    ...(Object.hasOwn(history.lastMap, "brief") ? { brief: history.lastMap.brief! } : {}),
+    ...(history.lastMap.prospect ? { prospect: history.lastMap.prospect } : {}) }).trim()}`);
   if (said) parts.push(`### The owner's note\n\n${said}`);
   if (history.findings.length) parts.push(`### Why the last map was turned away\n\n${history.findings.map((finding) => `- ${finding}`).join("\n")}`);
   if (history.questions.length) parts.push(`### The questions asked last time\n\n${history.questions.map((question) => `- ${question}`).join("\n")}\n\nThe owner's note, when there is one, is the answer to them.`);

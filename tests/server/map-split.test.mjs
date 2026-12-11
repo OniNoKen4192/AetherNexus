@@ -238,3 +238,17 @@ test("after a rejection and after a redraw the split still stands and the next m
   assert.ok(result.findings.includes("'c': not one of the kept streams (a, b)"));
   finish(redrawn);
 });
+
+test("a redraw of a split map shows the orchestrator the prospect it named for the rest", async () => {
+  const w = await waitingWorld();
+  assert.equal(Object.hasOwn(mapHistory(w.g, w.systemId).lastMap, "prospect"), false, "a map that is not split carries no prospect");
+  scriptMap(w, w.systemId, splitReply());
+  assert.equal((await splitMap(w.g, { systemId: w.systemId, keep: ["a", "b"] })).outcome, "drawn");
+  assert.deepEqual(mapHistory(w.g, w.systemId).lastMap.prospect, { id: "one-rest", title: "The rest", purpose: "what is left", buildsOnThis: false });
+  const prompts = watch(w); scriptMap(w, w.systemId, splitReply());
+  assert.equal((await redrawMap(w.g, { systemId: w.systemId, note: "give the rest a better purpose" })).outcome, "drawn");
+  assert.match(prompts[0], /=== PROSPECT one-rest ===/);
+  assert.match(prompts[0], /what is left/);
+  assert.match(prompts[0], /give the rest a better purpose/);
+  finish(w);
+});
