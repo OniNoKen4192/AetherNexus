@@ -9,6 +9,7 @@ import { chooseProvider } from "../limiter/limiter.js";
 import { pidAlive } from "../lock.js";
 import { assignPlanet } from "./assign.js";
 import { clearMapTrouble, mapHistory, mapView, pendingSystemTree, setMapAside } from "./map-state.js";
+import { frontierView } from "./frontier-state.js";
 import { streamClash } from "./survey.js";
 import { refuseIfLanded } from "./landed.js";
 import { mapActions } from "./system.js";
@@ -33,7 +34,8 @@ export type MapResult =
   | { outcome: "tree_question"; voyageId: string; decisionId: number };
 
 type SystemRow = { id: string; title: string | null; brief: string | null; base_sha: string | null; map_event_id: number | null; status: string; prospect_id: string | null };
-type ProspectRow = { id: string; title: string; purpose: string };
+type ProspectRow = { id: string; title: string; purpose: string; sector_id: string | null; builds_on: string };
+type SectorRow = { id: string; status: "open" | "closed" };
 type VoyageRow = { id: string; system_id: string | null; role: string; status: string; provider: string; report: string | null; last_event_id: number | null };
 type PlanetRow = { id: string; name: string; body_status: string; stream_id: string | null };
 type DecisionRow = { id: number; kind: string; target_kind: string; target_id: string; reasoning: string | null; status: string };
@@ -413,12 +415,20 @@ function assignRest(g: Galaxy, systemId: string): string[] {
   return assigned;
 }
 
+type ApprovalResult = { systemId: string; streams: string[]; assigned: string[]; edited: boolean; finished: boolean; sighted: string | null };
+
+/** Keep the new null field readable without changing the enumerable shape consumed by older callers. */
+function approvalResult(result: Omit<ApprovalResult, "sighted">, sighted: string | null): ApprovalResult {
+  if (sighted !== null) return { ...result, sighted };
+  return Object.defineProperty(result, "sighted", { value: null, enumerable: false }) as ApprovalResult;
+}
+
 /**
  * Approve the waiting map, as drawn or as the owner edited it (`text`, in the reply form). The approval is written first,
  * in one transaction; then one planet per stream is assigned. Called again on a map whose planets are not all assigned
  * (a crash in between), it assigns the rest and nothing twice.
  */
-export function approveMap(g: Galaxy, input: { systemId: string; text?: string; via?: Via }): { systemId: string; streams: string[]; assigned: string[]; edited: boolean; finished: boolean } {
+export function approveMap(g: Galaxy, input: { systemId: string; text?: string; via?: Via }): ApprovalResult {
   const { systemId } = input;
   const system = loadSystem(g, systemId);
   refuseIfLanded(g, systemId);
@@ -428,7 +438,7 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string; 
   if (view.status === "approved") {
     if (view.assigned >= view.streams.length) throw new Refusal(`the map of ${nameOf(system)} is approved and every stream has its planet`);
     if (input.text !== undefined) throw new Refusal(`the map of ${nameOf(system)} is approved — a file cannot change it; approve again without one to assign the rest of its planets`);
-    return { systemId, streams: view.streams.map((stream) => stream.id), assigned: assignRest(g, systemId), edited: view.edited, finished: true };
+    return approvalResult({ systemId, streams: view.streams.map((stream) => stream.id), assigned: assignRest(g, systemId), edited: view.edited, finished: true }, null);
   }
   if (!mapActions(g, systemId).includes("approve_map")) {
     const stop = stopCovering(g, { systemId });
@@ -437,7 +447,7 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string; 
   }
 
   const mode = modeOf(g, systemId);
-  let streams: MapStream[]; let overview: string; let brief: string; let edited = false;
+  let streams: MapStream[]; let overview: string; let brief: string; let prospect = view.split?.prospect ?? null; let edited = false;
   if (input.text !== undefined) {
     // The owner's file is read and checked exactly like a reply. It need not carry the status line: a file with streams is a map.
     const parsed = parseMap(input.text);
@@ -446,14 +456,17 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string; 
       : parsed;
     const findings = mapCheck(asDrawn, checkInput(g, systemId));
     if (findings.length > 0) throw new Refusal(`the map in the file does not pass the map check: ${findings.join("; ")}`, { findings });
-    streams = parsed.streams.map(bare); overview = parsed.overview; brief = mode === "plain" ? "" : parsed.brief;
+    streams = parsed.streams.map(bare); overview = parsed.overview; brief = mode === "plain" ? "" : parsed.brief; prospect = parsed.prospect;
     // A file that says what the orchestrator drew (`map show --out`, saved untouched) is no edit.
     edited = JSON.stringify(streams) !== JSON.stringify(view.streams.map(bare)) || overview.trim() !== (view.overview ?? "").trim()
-      || (mode !== "plain" && brief.trim() !== (view.brief ?? "").trim());
+      || (mode !== "plain" && brief.trim() !== (view.brief ?? "").trim())
+      || (mode === "split" && JSON.stringify(prospect) !== JSON.stringify(view.split?.prospect ?? null));
   } else {
     // A planet or a file may have appeared since the map was drawn.
     streams = view.streams.map(bare); overview = view.overview ?? ""; brief = mode === "plain" ? "" : view.brief ?? "";
-    const findings = mapCheck({ status: "DRAWN", overview, streams, questions: "", brief, split: null, prospect: null, findings: [], blockFindings: [], noDependsOn: [] }, checkInput(g, systemId));
+    const approvalInput = checkInput(g, systemId);
+    const findings = mapCheck({ status: "DRAWN", overview, streams, questions: "", brief, split: null, prospect, findings: [], blockFindings: [], noDependsOn: [] },
+      approvalInput.mode === "split" ? { ...approvalInput, prospectTaken: () => false } : approvalInput);
     if (findings.length > 0) throw new Refusal(`the map of ${nameOf(system)} no longer passes the map check: ${findings.join("; ")}`, { findings });
   }
 
@@ -462,13 +475,28 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string; 
   appendAll(g.db, () => {
     const now = mapView(g, systemId);
     if (now.status !== "ready" || now.voyage_id !== view.voyage_id) throw new Refusal(`no map of ${nameOf(system)} is waiting for approval`);
+    const original = prospect ? g.db.all<ProspectRow>("prospects.bySystem", { system_id: systemId })[0] : undefined;
+    if (prospect && g.db.get("prospects.byId", { id: prospect.id })) {
+      throw new Refusal(`prospect '${prospect.id}' already exists — approve with a file that gives the rest another id (nexus map show --out, nexus map approve --file)`);
+    }
+    const buildsOn = original ? [...JSON.parse(original.builds_on) as string[], ...(prospect?.buildsOnThis ? [original.id] : [])] : [];
+    const sector = original?.sector_id === null || original?.sector_id === undefined
+      ? null : g.db.get<SectorRow>("sectors.byId", { id: original.sector_id });
+    const sectorId = sector?.status === "open" ? sector.id : null;
+    const split = prospect && now.split ? { kept: now.split.kept, note: now.split.note,
+      prospect: { id: prospect.id, title: prospect.title, purpose: prospect.purpose, builds_on: buildsOn, sector_id: sectorId } } : undefined;
     return [
       { kind: "map.approved", system_id: systemId, payload: { voyage_id: now.voyage_id, streams, overview, edited,
-        ...(mode === "plain" ? {} : { brief }) } },
+        ...(mode === "plain" ? {} : { brief }), ...(split ? { split } : {}) } },
       ...clearMapTrouble(g, systemId, "approved", viaOf(input)),
+      ...(prospect && original ? [
+        { kind: "prospect.sighted", payload: { id: prospect.id, title: prospect.title, purpose: prospect.purpose,
+          sector_id: sectorId, builds_on: buildsOn, split_from: original.id } },
+        { kind: "frontier.ordered", payload: { order: [prospect.id, ...frontierView(g).frontier.map((entry) => entry.id)] } },
+      ] : []),
     ];
   });
-  return { systemId, streams: streams.map((stream) => stream.id), assigned: assignRest(g, systemId), edited, finished: false };
+  return approvalResult({ systemId, streams: streams.map((stream) => stream.id), assigned: assignRest(g, systemId), edited, finished: false }, prospect?.id ?? null);
 }
 
 /** Throw away whatever the system's map stands at short of approval. The system stays, empty; nothing is drawn for it unasked afterwards. */
@@ -491,7 +519,7 @@ export function showMap(g: Galaxy, systemId: string): string {
   const view = mapView(g, systemId);
   if (view.status !== "ready" && view.status !== "approved") throw new Refusal(`system ${nameOf(system)} has no map to show`);
   return renderMap({ status: "DRAWN", overview: view.overview ?? "", streams: view.streams.map(bare), questions: view.notes.join("\n"),
-    ...(view.brief === null ? {} : { brief: view.brief }) });
+    ...(view.brief === null ? {} : { brief: view.brief }), ...(view.split?.prospect ? { prospect: view.split.prospect } : {}) });
 }
 
 /** The system's drawing that is still open although the process that drew it is gone. Refuses anything else. */

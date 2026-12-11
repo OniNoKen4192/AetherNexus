@@ -137,10 +137,19 @@ export function mapView(g: Galaxy, systemId: string): MapView {
     const assignedIds = new Set(g.db.all<Row>("planets.bySystem", { system_id: systemId })
       .filter((planet) => planet["body_status"] === "assigned" && typeof planet["stream_id"] === "string")
       .map((planet) => planet["stream_id"] as string));
+    const splitRow = object(payload["split"]); const prospectRow = object(splitRow?.["prospect"]);
+    const buildsOn = strings(prospectRow?.["builds_on"]);
+    const approvedProspect: MapProspect | null = prospectRow && typeof prospectRow["id"] === "string"
+      && typeof prospectRow["title"] === "string" && typeof prospectRow["purpose"] === "string"
+      ? { id: prospectRow["id"], title: prospectRow["title"], purpose: prospectRow["purpose"],
+        buildsOnThis: system.prospect_id !== null && buildsOn.includes(system.prospect_id) } : null;
+    const approvedSplit = splitRow && Array.isArray(splitRow["kept"])
+      ? { kept: strings(splitRow["kept"]), note: typeof splitRow["note"] === "string" ? splitRow["note"] : null, prospect: approvedProspect }
+      : null;
     return { ...common, status: "approved", voyage_id: voyageId, provider: voyageProvider(voyages, voyageId), streams: staged(finalStreams),
       overview: typeof payload["overview"] === "string" ? payload["overview"] : null,
       brief: typeof payload["brief"] === "string" ? payload["brief"] : null, edited: payload["edited"] === true,
-      assigned: finalStreams.filter((stream) => assignedIds.has(stream.id)).length, unrecorded: false, ended: null };
+      assigned: finalStreams.filter((stream) => assignedIds.has(stream.id)).length, unrecorded: false, ended: null, split: approvedSplit };
   }
 
   if (newestVoyage && (newestVoyage.status === "launched" || newestVoyage.status === "working")) {
