@@ -26,6 +26,7 @@ export const STATEMENTS = {
   "systems.insert": "INSERT INTO systems(id, kind, title, brief, base_sha, integration_branch, seed, theme, status, created_ts, landed_ts, last_event_id, map_from, prospect_id) VALUES (@id, @kind, @title, @brief, @base_sha, @integration_branch, @seed, @theme, 'open', @created_ts, NULL, @last_event_id, @map_from, @prospect_id)",
   // a map was approved for the system: its planets are assigned from this event
   "systems.setMap": "UPDATE systems SET map_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
+  "systems.setBrief": "UPDATE systems SET brief = @brief WHERE id = @id",
   // a shakedown was recorded for the system: what it found is read from this event
   "systems.setShakedown": "UPDATE systems SET shakedown_event_id = @event_id, last_event_id = @event_id WHERE id = @id",
   // the system's open landing: a pull request awaiting its merge (landing.opened), or NULL once it is closed

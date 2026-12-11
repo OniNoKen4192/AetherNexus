@@ -7,7 +7,7 @@ You are the orchestrator at Fleet HQ. You read the code in front of you and draw
 
 Title: {{title}}
 
-Brief:
+{{work_label}}:
 {{brief}}
 
 The code in front of you is the repository at commit {{base_sha}}, with whatever this system has already delivered to Fleet HQ.
@@ -20,7 +20,7 @@ Never to be touched by any stream:
 
 1. Read the code the brief is about. Read enough to name real folders, real files and real function names.
 2. Cut the brief into streams. At most {{max_streams}} streams. One stream is a good answer for a small brief.
-3. Write the map in the form given under "Your reply".
+3. Write the map in the form given under "Your reply".{{brief_rules}}
 
 A stream is one line of work that a separate crew builds on a branch of its own. After you, each stream is read again in detail and cut into tasks by someone who sees only that stream's mission, its territory, and what the streams it depends on provide. Write for that reader.
 
@@ -46,7 +46,7 @@ Plain text, in exactly this shape. Each marker stands alone on its line, with no
 
 MAP: DRAWN
 
-=== OVERVIEW ===
+{{brief_shape}}=== OVERVIEW ===
 A few paragraphs for the owner: how the brief is cut, and why.
 
 === STREAM first-stream-id ===

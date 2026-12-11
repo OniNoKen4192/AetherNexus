@@ -12,6 +12,7 @@ export type MapView = {
   provider: string | null;
   streams: (MapStream & { stage: number })[];
   overview: string | null;
+  brief: string | null;
   findings: string[];
   notes: string[];
   note: string | null;
@@ -117,7 +118,7 @@ export function mapView(g: Galaxy, systemId: string): MapView {
   const setAsideAfterDock = newestDocked ? events.some((event) => event.kind === "map.set_aside" && event.id > newestDocked.last_event_id) : false;
   const unrecorded = newestDocked !== undefined && !hasRecord && !setAsideAfterDock;
   const common = {
-    provider: null, streams: [] as (MapStream & { stage: number })[], overview: null, findings: [] as string[], notes: [] as string[], note,
+    provider: null, streams: [] as (MapStream & { stage: number })[], overview: null, brief: null, findings: [] as string[], notes: [] as string[], note,
     edited: false, assigned: 0, map_from: system?.map_from === "orchestrator" ? "orchestrator" as const : "hand" as const,
     discarded, ended: null, stale: false, unrecorded, rejectionsInARow,
   };
@@ -131,7 +132,8 @@ export function mapView(g: Galaxy, systemId: string): MapView {
       .filter((planet) => planet["body_status"] === "assigned" && typeof planet["stream_id"] === "string")
       .map((planet) => planet["stream_id"] as string));
     return { ...common, status: "approved", voyage_id: voyageId, provider: voyageProvider(voyages, voyageId), streams: staged(finalStreams),
-      overview: typeof payload["overview"] === "string" ? payload["overview"] : null, edited: payload["edited"] === true,
+      overview: typeof payload["overview"] === "string" ? payload["overview"] : null,
+      brief: typeof payload["brief"] === "string" ? payload["brief"] : null, edited: payload["edited"] === true,
       assigned: finalStreams.filter((stream) => assignedIds.has(stream.id)).length, unrecorded: false, ended: null };
   }
 
@@ -156,7 +158,8 @@ export function mapView(g: Galaxy, systemId: string): MapView {
   if (deciding?.kind === "drawn") {
     const payload = deciding.event!.payload; const voyageId = typeof payload["voyage_id"] === "string" ? payload["voyage_id"] : null;
     return { ...common, status: "ready", voyage_id: voyageId, provider: voyageProvider(voyages, voyageId), streams: staged(streams(payload["streams"])),
-      overview: typeof payload["overview"] === "string" ? payload["overview"] : null, notes: strings(payload["notes"]), ended };
+      overview: typeof payload["overview"] === "string" ? payload["overview"] : null,
+      brief: typeof payload["brief"] === "string" ? payload["brief"] : null, notes: strings(payload["notes"]), ended };
   }
   if (deciding?.kind === "rejected") {
     const payload = deciding.event!.payload; const voyageId = typeof payload["voyage_id"] === "string" ? payload["voyage_id"] : null;
@@ -170,15 +173,17 @@ export function mapView(g: Galaxy, systemId: string): MapView {
   return { ...common, status: "none", voyage_id: null, ended };
 }
 
-export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: string; streams: MapStream[] } | null; note: string | null; findings: string[]; questions: string[] } {
+export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: string; streams: MapStream[]; brief: string | null } | null; note: string | null; findings: string[]; questions: string[] } {
   const all = g.db.all<Row>("events.mapBySystem", { system_id: systemId }).map(rowToEvent);
   const discardAt = newestMatching(all, (event) => event.kind === "map.set_aside" && event.payload["outcome"] === "discarded")?.id ?? 0;
   const events = all.filter((event) => event.id > discardAt);
   const drawn = newestMatching(events, (event) => event.kind === "map.drawn");
   const check = newestMatching(events, (event) => event.kind === "map.rejected" && event.payload["kind"] === "check");
   const question = newestMatching(events, (event) => event.kind === "map.rejected" && event.payload["kind"] === "questions");
+  const lastMap = drawn ? { overview: typeof drawn.payload["overview"] === "string" ? drawn.payload["overview"] : "", streams: streams(drawn.payload["streams"]), brief: null as string | null } : null;
+  if (lastMap) Object.defineProperty(lastMap, "brief", { value: typeof drawn!.payload["brief"] === "string" ? drawn!.payload["brief"] : null, enumerable: false });
   return {
-    lastMap: drawn ? { overview: typeof drawn.payload["overview"] === "string" ? drawn.payload["overview"] : "", streams: streams(drawn.payload["streams"]) } : null,
+    lastMap,
     note: redrawNote(all),
     findings: check && (!drawn || check.id > drawn.id) ? strings(check.payload["findings"]) : [],
     questions: question && (!drawn || question.id > drawn.id) ? strings(question.payload["findings"]) : [],

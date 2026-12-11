@@ -188,3 +188,20 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — contract correction (controller's ruling; deviation 1 rejected as implemented)
+- **Original sha256**: 3eaa4f30be46a31313e297d4fa2f797e54a6ce1f1783114352c8d7d5f943a310
+- **Verdict ref**: FIX (round 1), FRONTIER-FLIGHTS-PIECE-1.02, lanes-reviewer
+- **Deviation**: the spec asked for `mapHistory().lastMap: { overview; streams; brief: string | null }` and also for every existing map test to pass unchanged; `tests/server/map-state.test.mjs:160` deep-equals `lastMap` with no `brief` key, so both could not hold. The delegate hid the brief in a non-enumerable property; that is rejected.
+- **Reason accepted**: the contract is `lastMap: { overview: string; streams: MapStream[]; brief?: string } | null` — `brief` is an ordinary own key, present only when the newest `map.drawn` event's payload carries a string brief, absent otherwise. The existing test passes unchanged and nothing is hidden.
+- **Affected paths**: `src/server/commands/map-state.ts`, `src/server/commands/map.ts` (`historyText`), `tests/server/map-brief.test.mjs`
+- **Acceptance criteria**: added — for a prospect's drawn map `Object.keys(lastMap)` holds `brief` and its value is the drawn brief; for a hand-made system's drawn map `lastMap` has no `brief` key.
+
+### A2 — 2026-12-11 — spec error repaired by the controller
+- **Verdict ref**: FIX (round 1), FRONTIER-FLIGHTS-PIECE-1.02, lanes-reviewer
+- **Deviation**: criterion 3 (a prospect's map without a brief is rejected) turned `tests/server/prospect-open.test.mjs:172` and `tests/e2e/frontier.test.mjs:46` red: both draw a prospect's map through `drawnWorld` in `tests/fixtures/map.mjs`, whose reply had no brief, and the spec forbade `tests/fixtures/**`.
+- **Reason accepted**: the fixture, not the behaviour, was out of date. The controller changed `drawnWorld` to send a brief (a hand-made system ignores the block), in the worktree, outside the delegate's Touch list.
+- **Affected paths**: `tests/fixtures/map.mjs` (controller only)
+- **Acceptance criteria**: added — `tests/server/prospect-open.test.mjs` and `tests/e2e/frontier.test.mjs` pass.
