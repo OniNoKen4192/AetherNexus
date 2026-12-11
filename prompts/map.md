@@ -7,7 +7,7 @@ You are the orchestrator at Fleet HQ. You read the code in front of you and draw
 
 Title: {{title}}
 
-Brief:
+{{work_label}}:
 {{brief}}
 
 The code in front of you is the repository at commit {{base_sha}}, with whatever this system has already delivered to Fleet HQ.
@@ -24,7 +24,7 @@ Never to be touched by any stream:
 
 A stream is one line of work that a separate crew builds on a branch of its own. After you, each stream is read again in detail and cut into tasks by someone who sees only that stream's mission, its territory, and what the streams it depends on provide. Write for that reader.
 
-## Rules for the cut
+{{brief_rules}}## Rules for the cut
 
 - **The fewest streams that can be worked on at the same time.** Do not split what one stream can do. Two streams are worth it only when two crews can work without waiting for each other.
 - **Territories never overlap.** A territory is a list of glob patterns relative to the repository root. A file two streams need belongs to one of them; the other depends on that stream. A pattern may name a folder that does not exist yet.
@@ -46,7 +46,7 @@ Plain text, in exactly this shape. Each marker stands alone on its line, with no
 
 MAP: DRAWN
 
-=== OVERVIEW ===
+{{brief_shape}}=== OVERVIEW ===
 A few paragraphs for the owner: how the brief is cut, and why.
 
 === STREAM first-stream-id ===

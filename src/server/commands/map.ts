@@ -32,7 +32,8 @@ export type MapResult =
   /** The drawing is back, but the main tree changed meanwhile: nothing is recorded until the owner has answered. */
   | { outcome: "tree_question"; voyageId: string; decisionId: number };
 
-type SystemRow = { id: string; title: string | null; brief: string | null; base_sha: string | null; map_event_id: number | null; status: string };
+type SystemRow = { id: string; title: string | null; brief: string | null; base_sha: string | null; map_event_id: number | null; status: string; prospect_id: string | null };
+type ProspectRow = { id: string; title: string; purpose: string };
 type VoyageRow = { id: string; system_id: string | null; role: string; status: string; provider: string; report: string | null; last_event_id: number | null };
 type PlanetRow = { id: string; name: string; body_status: string; stream_id: string | null };
 type DecisionRow = { id: number; kind: string; target_kind: string; target_id: string; reasoning: string | null; status: string };
@@ -72,6 +73,11 @@ export function mapRefusal(g: Galaxy, systemId: string, opts: { redraw?: boolean
   return null;
 }
 
+/** Which map form this system uses. */
+function modeOf(g: Galaxy, systemId: string): "plain" | "prospect" | "split" {
+  return loadSystem(g, systemId).prospect_id === null ? "plain" : "prospect";
+}
+
 /** What the map check is told about this system as it stands now. */
 function checkInput(g: Galaxy, systemId: string): MapCheckInput {
   return {
@@ -79,7 +85,7 @@ function checkInput(g: Galaxy, systemId: string): MapCheckInput {
     takenStreams: assignedPlanets(g, systemId).map((planet) => planet.stream_id).filter((id): id is string => id !== null),
     tracked: trackedAtHq(g, systemId),
     unsurveyable: (streamId) => streamClash(g, systemId, streamId) ?? heldElsewhere(g, systemId, streamId),
-    mode: "plain",
+    mode: modeOf(g, systemId),
   };
 }
 
@@ -99,7 +105,8 @@ function historyText(g: Galaxy, systemId: string, note: string | undefined): str
   const history = mapHistory(g, systemId);
   const said = note ?? history.note;
   const parts: string[] = [];
-  if (history.lastMap) parts.push(`### The last map that came back\n\n${renderMap({ status: "DRAWN", overview: history.lastMap.overview, streams: history.lastMap.streams, questions: "" }).trim()}`);
+  if (history.lastMap) parts.push(`### The last map that came back\n\n${renderMap({ status: "DRAWN", overview: history.lastMap.overview, streams: history.lastMap.streams, questions: "",
+    ...(Object.hasOwn(history.lastMap, "brief") ? { brief: history.lastMap.brief! } : {}) }).trim()}`);
   if (said) parts.push(`### The owner's note\n\n${said}`);
   if (history.findings.length) parts.push(`### Why the last map was turned away\n\n${history.findings.map((finding) => `- ${finding}`).join("\n")}`);
   if (history.questions.length) parts.push(`### The questions asked last time\n\n${history.questions.map((question) => `- ${question}`).join("\n")}\n\nThe owner's note, when there is one, is the answer to them.`);
@@ -109,10 +116,15 @@ function historyText(g: Galaxy, systemId: string, note: string | undefined): str
 
 function mapPrompt(g: Galaxy, system: SystemRow, note: string | undefined): string {
   const exclusions = [...new Set([...pipelineAllowlist(g.config.pipeline), ...g.config.routing.security_routed, ...g.config.routing.do_not_touch])];
+  const mode = modeOf(g, system.id);
+  const prospect = mode === "prospect" ? g.db.all<ProspectRow>("prospects.bySystem", { system_id: system.id })[0] : undefined;
   return renderPrompt(promptPath("map.md"), {
     system_id: system.id,
-    title: nameOf(system),
-    brief: (system.brief ?? "").trim(),
+    title: prospect?.title ?? nameOf(system),
+    work_label: mode === "prospect" ? "Purpose" : "Brief",
+    brief: mode === "prospect" ? (prospect?.purpose ?? "").trim() : (system.brief ?? "").trim(),
+    brief_rules: mode === "prospect" ? `## Rules for the brief\n\nWrite a \`=== BRIEF ===\` block before the overview. State what is to be built and why, what the code holds today using real paths and names, what is in and what is out, and what \"done\" means for someone who later reads the whole system. Write about a page. The owner approves the brief together with the map. A map without it is rejected.\n\n` : "",
+    brief_shape: mode === "prospect" ? "=== BRIEF ===\nThe brief for the whole system.\n\n" : "",
     base_sha: system.base_sha ?? "(unknown)",
     exclusions: exclusions.map((entry) => `- ${entry}`).join("\n"),
     max_streams: String(g.config.planning.max_streams),
@@ -308,7 +320,8 @@ export function recordMap(g: Galaxy, systemId: string, voyageId: string): MapRes
     const view = mapView(g, systemId);
     if (view.status === "approved" || view.status === "drawing") throw new Refusal(`the map of ${nameOf(system)} has moved on: the drawing '${voyageId}' is not recorded`);
     return [
-      { kind: "map.drawn", ...scope, voyage_id: voyageId, payload: { voyage_id: voyageId, streams: parsed.streams, overview: parsed.overview, notes } },
+      { kind: "map.drawn", ...scope, voyage_id: voyageId, payload: { voyage_id: voyageId, streams: parsed.streams, overview: parsed.overview, notes,
+        ...(modeOf(g, systemId) === "plain" ? {} : { brief: parsed.brief }) } },
       { kind: "decision.opened", ...scope, payload: { kind: "approve_map", target_kind: "system", target_id: systemId,
         reasoning: `the map of ${nameOf(system)} is drawn: ${parsed.streams.length} ${parsed.streams.length === 1 ? "stream" : "streams"} (${parsed.streams.map((stream) => stream.id).join(", ")}). Approve it (nexus map approve), have it redrawn with a note, or discard it.` } },
     ];
@@ -362,7 +375,8 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string; 
     throw new Refusal(`no map of ${nameOf(system)} is waiting for approval`);
   }
 
-  let streams: MapStream[]; let overview: string; let edited = false;
+  const mode = modeOf(g, systemId);
+  let streams: MapStream[]; let overview: string; let brief: string; let edited = false;
   if (input.text !== undefined) {
     // The owner's file is read and checked exactly like a reply. It need not carry the status line: a file with streams is a map.
     const parsed = parseMap(input.text);
@@ -371,13 +385,14 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string; 
       : parsed;
     const findings = mapCheck(asDrawn, checkInput(g, systemId));
     if (findings.length > 0) throw new Refusal(`the map in the file does not pass the map check: ${findings.join("; ")}`, { findings });
-    streams = parsed.streams.map(bare); overview = parsed.overview;
+    streams = parsed.streams.map(bare); overview = parsed.overview; brief = mode === "plain" ? "" : parsed.brief;
     // A file that says what the orchestrator drew (`map show --out`, saved untouched) is no edit.
-    edited = JSON.stringify(streams) !== JSON.stringify(view.streams.map(bare)) || overview.trim() !== (view.overview ?? "").trim();
+    edited = JSON.stringify(streams) !== JSON.stringify(view.streams.map(bare)) || overview.trim() !== (view.overview ?? "").trim()
+      || (mode !== "plain" && brief.trim() !== (view.brief ?? "").trim());
   } else {
     // A planet or a file may have appeared since the map was drawn.
-    streams = view.streams.map(bare); overview = view.overview ?? "";
-    const findings = mapCheck({ status: "DRAWN", overview, streams, questions: "", brief: "", split: null, prospect: null, findings: [], blockFindings: [], noDependsOn: [] }, checkInput(g, systemId));
+    streams = view.streams.map(bare); overview = view.overview ?? ""; brief = mode === "plain" ? "" : view.brief ?? "";
+    const findings = mapCheck({ status: "DRAWN", overview, streams, questions: "", brief, split: null, prospect: null, findings: [], blockFindings: [], noDependsOn: [] }, checkInput(g, systemId));
     if (findings.length > 0) throw new Refusal(`the map of ${nameOf(system)} no longer passes the map check: ${findings.join("; ")}`, { findings });
   }
 
@@ -387,7 +402,8 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string; 
     const now = mapView(g, systemId);
     if (now.status !== "ready" || now.voyage_id !== view.voyage_id) throw new Refusal(`no map of ${nameOf(system)} is waiting for approval`);
     return [
-      { kind: "map.approved", system_id: systemId, payload: { voyage_id: now.voyage_id, streams, overview, edited } },
+      { kind: "map.approved", system_id: systemId, payload: { voyage_id: now.voyage_id, streams, overview, edited,
+        ...(mode === "plain" ? {} : { brief }) } },
       ...clearMapTrouble(g, systemId, "approved", viaOf(input)),
     ];
   });
@@ -413,7 +429,8 @@ export function showMap(g: Galaxy, systemId: string): string {
   const system = loadSystem(g, systemId);
   const view = mapView(g, systemId);
   if (view.status !== "ready" && view.status !== "approved") throw new Refusal(`system ${nameOf(system)} has no map to show`);
-  return renderMap({ status: "DRAWN", overview: view.overview ?? "", streams: view.streams.map(bare), questions: view.notes.join("\n") });
+  return renderMap({ status: "DRAWN", overview: view.overview ?? "", streams: view.streams.map(bare), questions: view.notes.join("\n"),
+    ...(view.brief === null ? {} : { brief: view.brief }) });
 }
 
 /** The system's drawing that is still open although the process that drew it is gone. Refuses anything else. */

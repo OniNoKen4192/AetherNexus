@@ -24,6 +24,8 @@ export const systemReducers: Record<string, Reducer> = {
   "map.approved": (db, ev) => {
     if (!ev.system_id) throw new Error("a map is approved for no system");
     db.run("systems.setMap", { id: ev.system_id, event_id: ev.id });
+    const brief = ev.payload["brief"];
+    if (typeof brief === "string" && brief.trim() !== "") db.run("systems.setBrief", { id: ev.system_id, brief });
   },
   // A shakedown was recorded: the suite's result and the orchestrator's findings, for the two heads it names.
   "system.reviewed": (db, ev) => {
