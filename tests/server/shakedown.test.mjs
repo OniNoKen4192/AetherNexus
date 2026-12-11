@@ -54,7 +54,7 @@ test("a delivered system with the galaxy unchanged: the round's events, the resu
   const r = await run(w);
   assert.deepEqual([r.outcome, r.round, r.voyageId, r.findings, r.suite.passed, r.suite.command], ["passed", 1, `hq/${w.systemId}/shakedown/1`, [], true, GREEN_SUITE]);
   assert.match(r.suite.tail, /suite: all green/);
-  assert.deepEqual(kindsSince(w, start), ["shakedown.started", "galaxy.taken_in", "suite.ran", "voyage.launched", "voyage.returned", "system.reviewed"]);
+  assert.deepEqual(kindsSince(w, start), ["shakedown.started", "galaxy.taken_in", "suite.ran", "voyage.launched", "voyage.returned", "system.reviewed", "decision.opened"]);
   const [started] = ofKind(w, "shakedown.started"); const [taken] = ofKind(w, "galaxy.taken_in"); const [ran] = ofKind(w, "suite.ran"); const [reviewed] = ofKind(w, "system.reviewed");
   assert.deepEqual(started.payload, { round: 1, hq_sha: hq, owner_pid: process.pid });
   assert.deepEqual(taken.payload, { round: 1, galaxy_ref: "main", galaxy_sha: galaxy, hq_sha: hq, merged: false, commits: 0 });
@@ -63,7 +63,7 @@ test("a delivered system with the galaxy unchanged: the round's events, the resu
     [1, hq, galaxy, true, "PASSED", "passed", r.voyageId]);
   assert.equal(hqHead(w), hq, "nothing was merged");
   assert.deepEqual([view(w).status, view(w).stale, view(w).round, view(w).suite.passed], ["passed", false, 1, true]);
-  assert.deepEqual(pending(w), []);
+  assert.deepEqual(pending(w).map((p) => p.kind), ["land"]);
   // the reading flew in the suite's worktree, which holds exactly Fleet HQ's head
   const launched = ofKind(w, "voyage.launched", start)[0];
   assert.equal(path.resolve(launched.payload.worktree), path.resolve(suiteWorktree(w.g, w.systemId)));
@@ -122,7 +122,7 @@ test("the galaxy conflicts: nothing is merged, a decision opens, and a run after
   fs.writeFileSync(path.join(hq, "src", "a", "a.01.js"), "export const v = \"both\";\n"); git("add", "-A"); git("commit", "-qm", "merge the galaxy by hand");
   const again = await run(w);
   assert.deepEqual([again.outcome, again.round], ["passed", 2]);
-  assert.deepEqual(pending(w), []);
+  assert.deepEqual(pending(w).map((p) => p.kind), ["land"]);
   assert.equal(w.g.db.get("decisions.byId", { id: d.id }).outcome, "rerun");
   assert.deepEqual(ofKind(w, "galaxy.taken_in").map((e) => [e.payload.round, e.payload.merged]), [[2, false]]);
   finish(w);
@@ -196,7 +196,7 @@ test("a reply that fails the check is rejected; the next run flies only the read
   scriptShakedown(w, w.systemId, shakedownReply());
   const third = await run(w);
   assert.deepEqual([third.outcome, third.round, third.suite.passed], ["passed", 1, true]);
-  assert.deepEqual(pending(w), []); assert.equal(w.g.db.get("decisions.byId", { id: d.id }).outcome, "rerun");
+  assert.deepEqual(pending(w).map((p) => p.kind), ["land"]); assert.equal(w.g.db.get("decisions.byId", { id: d.id }).outcome, "rerun");
   assert.equal(ofKind(w, "suite.ran").length, 1);
   assert.deepEqual([view(w).status, view(w).round, view(w).suite.passed], ["passed", 1, true]);
   finish(w);
@@ -258,7 +258,7 @@ test("a change to the main tree during the reading keeps the reply back; mine re
   assert.equal(readings(w).length, 1);
   const answered = answerQuestion(w.g, { decisionId: d.id, answer: "mine" });
   assert.deepEqual([answered.moonStatus, answered.parked, answered.map, answered.shakedown.outcome, answered.shakedown.round], [null, false, undefined, "passed", 1]);
-  assert.deepEqual(pending(w), []); assert.equal(view(w).status, "passed");
+  assert.deepEqual(pending(w).map((p) => p.kind), ["land"]); assert.equal(view(w).status, "passed");
   finish(w);
 });
 

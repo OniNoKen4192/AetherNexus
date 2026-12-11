@@ -23,6 +23,7 @@ export const WORDS: Record<"moon" | "voyage" | "ship" | "role" | "reason", Recor
     baseline_tampered: "raided by pirates",
     rate_limited: "out of fuel twice in a row",
     approve_map: "map awaiting approval",
+    land: "ready to land",
     galaxy_conflict: "the galaxy conflicts with Fleet HQ",
     shakedown_rejected: "shakedown rejected",
     shakedown_failed: "shakedown failed",

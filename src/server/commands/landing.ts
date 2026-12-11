@@ -6,7 +6,8 @@ import type { Row } from "../../db/open.js";
 import type { Finding } from "../../validate/shakedown-check.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
-import { landingView, shakedownLine, shakedownView, type ShakedownView } from "./shakedown-state.js";
+import { LAND, landingView, openLand, resolveLand, shakedownLine, shakedownView, type ShakedownView } from "./shakedown-state.js";
+import { viaOf, type Via } from "./via.js";
 import { refuseIfStopped } from "./traffic.js";
 
 /**
@@ -75,7 +76,7 @@ function move(g: Galaxy, system: SystemRow, on: { branch: string; after: string;
 /** Why the system cannot be landed as its shakedown stands, in the owner's words; the findings an overrule sets aside otherwise. */
 function standingRefusal(g: Galaxy, system: SystemRow, input: { overrule?: boolean; note?: string }): { refusal: string } | { hqSha: string; overruled: Finding[]; note: string | null; view: ShakedownView } {
   const name = nameOf(system);
-  const decision = g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: system.id }).find((d) => d.target_kind === "system" && d.target_id === system.id);
+  const decision = g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: system.id }).find((d) => d.target_kind === "system" && d.target_id === system.id && d.kind !== LAND);
   if (decision) return { refusal: decision.kind === "main_tree_changed" ? `a main-tree question is open on system ${system.id}: answer it first` : `a decision is open on system ${system.id} (${reasonWord(decision.kind)}): answer it first` };
   const view = shakedownView(g, system.id);
   // Work that has not reached Fleet HQ, a ship in flight, a round under way: whatever stops a shakedown stops a landing.
@@ -157,7 +158,13 @@ export function checkLanding(g: Galaxy, systemId: string): LandResult | null {
   // Read again under the write lock: another process may have recorded the same answer.
   const still = (): boolean => { const now = g.db.get<SystemRow>("systems.byId", { id: system.id }); return now?.status !== "landed" && now?.landing_event_id === opened.id; };
   if (got.state === "closed") {
-    appendAll(g.db, () => (still() ? [{ kind: "landing.closed", system_id: system.id, payload: { number: opened.number, url: opened.url } }] : []));
+    appendAll(g.db, () => {
+      if (!still()) return [];
+      // The pull request was closed unmerged: if the shakedown that passed still stands, the owner is asked to land again.
+      const view = shakedownView(g, system.id);
+      return [{ kind: "landing.closed", system_id: system.id, payload: { number: opened.number, url: opened.url } },
+        ...(view.status === "passed" && !view.stale ? openLand(g, system.id, view) : [])];
+    });
     return { outcome: "closed", systemId: system.id, url: opened.url };
   }
   appendAll(g.db, () => (still() ? [{ kind: "system.landed", system_id: system.id, payload: { via: "pull_request", branch: opened.branch, number: opened.number, url: opened.url,
@@ -168,7 +175,7 @@ export function checkLanding(g: Galaxy, systemId: string): LandResult | null {
 }
 
 /** Push Fleet HQ's branch and open the pull request (or adopt the one a crash left open), then put it on record. */
-function openLanding(g: Galaxy, system: SystemRow, input: { overrule?: boolean; note?: string }, first: { hqSha: string; overruled: Finding[]; note: string | null; view: ShakedownView }): LandResult {
+function openLanding(g: Galaxy, system: SystemRow, input: { overrule?: boolean; note?: string; via?: Via }, first: { hqSha: string; overruled: Finding[]; note: string | null; view: ShakedownView }): LandResult {
   const { remote, branch } = landingSettings(g.config); const name = nameOf(system); const head = system.integration_branch;
   const repo = g.git.remoteUrl(remote);
   if (repo === null) throw new Refusal(`this repository has no remote '${remote}': a landing by pull request needs one`);
@@ -202,12 +209,13 @@ function openLanding(g: Galaxy, system: SystemRow, input: { overrule?: boolean; 
     if ("refusal" in again) throw new Refusal(again.refusal);
     if (again.hqSha !== first.hqSha || g.git.revParse(head) !== first.hqSha) throw new Refusal(`Fleet HQ moved while the pull request was opened (${pr.url}): close it, run the shakedown again and land the system again`);
     return [{ kind: "landing.opened", system_id: system.id, payload: { number: pr.number, url: pr.url, remote, branch, head, head_sha: first.hqSha,
-      overruled: again.overruled, ...(again.note !== null ? { note: again.note } : {}) } }];
+      overruled: again.overruled, ...(again.note !== null ? { note: again.note } : {}) } },
+      ...resolveLand(g, system.id, viaOf(input))];
   });
   return { outcome: "awaiting_merge", systemId: system.id, url: pr.url, number: pr.number };
 }
 
-export async function landSystem(g: Galaxy, input: { systemId: string; overrule?: boolean; note?: string }): Promise<LandResult> {
+export async function landSystem(g: Galaxy, input: { systemId: string; overrule?: boolean; note?: string; via?: Via }): Promise<LandResult> {
   const system = g.db.get<SystemRow>("systems.byId", { id: input.systemId });
   if (!system) throw new Refusal(`system '${input.systemId}' does not exist`);
   const landing = landingSettings(g.config);
@@ -254,6 +262,7 @@ export async function landSystem(g: Galaxy, input: { systemId: string; overrule?
     if (same.length > 0) events.push({ kind: "tree.written", payload: { paths: same } });
     events.push({ kind: "system.landed", system_id: system.id, payload: { via: "merge", branch, hq_sha: first.hqSha, head_before: check.before, head_after: check.after,
       overruled: again.overruled, ...(again.note !== null ? { note: again.note } : {}), removed: same } });
+    events.push(...resolveLand(g, system.id, viaOf(input)));
     recorded = { overruled: again.overruled.length };
     return events;
   });

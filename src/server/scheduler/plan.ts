@@ -118,7 +118,8 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
         shakedownCandidates.push({ action: "finish_shakedown", systemId });
       }
     } else if (rung === "highways" && system["status"] === "open" && shake !== null
-      && !ctx.busy?.has(systemId) && shake.refusal === null && pendingSystem.length === 0 && !systemStop
+      // a request to land is the system's normal waiting state, not a reason to leave it to the owner
+      && !ctx.busy?.has(systemId) && shake.refusal === null && pendingSystem.every((decision) => decision["kind"] === "land") && !systemStop
       && (shake.status === "ready" || shake.status === "rejected" || shake.status === "failed"
         || ((shake.status === "passed" || shake.status === "problems" || shake.status === "suite_failed") && shake.stale))) {
       shakedownCandidates.push({ action: "shakedown", systemId });

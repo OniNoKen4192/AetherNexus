@@ -86,7 +86,29 @@ export function landingView(g: Galaxy, systemId: string): LandingView {
   return { status: "none", via: null, url: null, number: null, landed_ts: null, overruled: [], note: null };
 }
 
-export const SHAKEDOWN_DECISIONS: ReadonlySet<string> = new Set(["galaxy_conflict", "shakedown_rejected", "shakedown_failed", "rate_limited"]);
+/**
+ * The request a passed shakedown leaves on its system: the owner is asked to land it. It is the system's normal
+ * waiting state, not trouble: it stops nothing, a new shakedown answers it (`rerun`) and a landing answers it (`landed`).
+ */
+export const LAND = "land";
+export const SHAKEDOWN_DECISIONS: ReadonlySet<string> = new Set(["galaxy_conflict", "shakedown_rejected", "shakedown_failed", "rate_limited", LAND]);
+
+/** The pending request to land the system, if one is open. */
+export function pendingLand(g: Galaxy, systemId: string): { id: number } | undefined {
+  return g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: systemId })
+    .find((item) => item.kind === LAND && item.target_kind === "system" && item.target_id === systemId);
+}
+/** For the caller's own transaction: the request to land, opened for the shakedown that passed. Nothing when one is open. */
+export function openLand(g: Galaxy, systemId: string, on: { round: number; hq_sha: string | null; galaxy_sha: string | null }): NexusEvent[] {
+  if (pendingLand(g, systemId)) return [];
+  return [{ kind: "decision.opened", system_id: systemId, payload: { kind: LAND, target_kind: "system", target_id: systemId,
+    reasoning: JSON.stringify({ round: on.round, hq_sha: on.hq_sha, galaxy_sha: on.galaxy_sha }) } }];
+}
+/** For the caller's own transaction: the pending request to land, answered by the landing itself. */
+export function resolveLand(g: Galaxy, systemId: string, via: Via): NexusEvent[] {
+  const d = pendingLand(g, systemId);
+  return d ? [{ kind: "decision.resolved", system_id: systemId, payload: { decision_id: d.id, outcome: "landed", via } }] : [];
+}
 
 function refusal(g: Galaxy, system: SystemRow, planets: PlanetRow[], openStart: Event | undefined, landing: LandingView): string | null {
   const id = system.id;

@@ -12,7 +12,7 @@ import { chooseProvider } from "../limiter/limiter.js";
 import { pidAlive } from "../lock.js";
 import { runSuite, suiteBusy, suiteWorktree } from "../suite.js";
 import { mapView, pendingSystemTree } from "./map-state.js";
-import { clearShakedownTrouble, galaxyRef, shakedownView, type SuiteView } from "./shakedown-state.js";
+import { clearShakedownTrouble, galaxyRef, openLand, shakedownView, type SuiteView } from "./shakedown-state.js";
 import { hqWorktree } from "./transfer.js";
 import { stopCovering, stopMessage } from "./traffic.js";
 import { viaOf, type Via } from "./via.js";
@@ -251,7 +251,9 @@ export function recordShakedown(g: Galaxy, systemId: string, voyageId: string): 
     if (recordedFor(g, systemId, voyageId)) return [];
     if (moved()) throw new Refusal(`the shakedown of ${nameOf(system)} has moved on: the reading '${voyageId}' is not recorded`);
     return [{ kind: "system.reviewed", system_id: systemId, voyage_id: voyageId, payload: { round: voyage.round, voyage_id: voyageId, hq_sha: on.hqSha, galaxy_sha: on.galaxySha,
-      suite_passed: suite.passed, status: parsed.status, result, overview: parsed.overview, findings: parsed.findings } }];
+      suite_passed: suite.passed, status: parsed.status, result, overview: parsed.overview, findings: parsed.findings } },
+      // A shakedown that passed asks the owner to land the system.
+      ...(result === "passed" ? openLand(g, systemId, { round: voyage.round, hq_sha: on.hqSha, galaxy_sha: on.galaxySha }) : [])];
   });
   if (rows.length === 0) return recordedFor(g, systemId, voyageId)!;
   return { outcome: result, round: voyage.round, voyageId, suite, overview: parsed.overview, findings: parsed.findings };
