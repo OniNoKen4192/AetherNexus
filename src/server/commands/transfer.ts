@@ -11,6 +11,7 @@ import { planetActions, planetState, type PlanetAction, type PlanetState } from 
 import { conflictsInARow, ensureReconciliation, finishReconciliation, RECONCILE_CAP } from "./reconcile.js";
 import { refuseIfPlanetAwaitingMerge, refuseIfPlanetLanded } from "./landed.js";
 import { refuseIfStopped } from "./traffic.js";
+import { viaOf, type Via } from "./via.js";
 
 /** Fleet HQ's own fleet and faction: its ships carry between a planet and Fleet HQ, fly no model and burn no fuel. */
 export const HQ_FLEET = "hq";
@@ -68,7 +69,7 @@ function whyNot(g: Galaxy, planet: PlanetRow, state: PlanetState, action: Planet
   return `planet ${planet.name} needs no supplies`;
 }
 
-function carry(g: Galaxy, planetId: string, to: TransferDirection): TransferResult {
+function carry(g: Galaxy, planetId: string, to: TransferDirection, via: Via): TransferResult {
   const action: PlanetAction = to === "hq" ? "transfer" : "supply";
   planetState(g, planetId);   // refuses an unknown or a barren planet
   refuseIfPlanetLanded(g, planetId);
@@ -120,7 +121,7 @@ function carry(g: Galaxy, planetId: string, to: TransferDirection): TransferResu
       { kind: "voyage.superseded", ...pscope, payload: {} },
       { kind: "ship.released", ...pscope, payload: { voyage_id: parked.id, outcome: "superseded" } },
       ...g.db.all<{ id: number }>("decisions.pendingByTarget", { target_id: planetId })
-        .map((d) => ({ kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome: "resent" } })),
+        .map((d) => ({ kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome: "resent", via } })),
     ];
   };
   const stillOffered = (): void => {
@@ -253,6 +254,6 @@ function setAdrift(g: Galaxy, p: { scope: Scope & { voyage_id: string; ship_id: 
 }
 
 /** Carry a planet's cargo to Fleet HQ: its branch is merged into the system's integration branch. */
-export function sendTransfer(g: Galaxy, input: { planetId: string }): TransferResult { return carry(g, input.planetId, "hq"); }
+export function sendTransfer(g: Galaxy, input: { planetId: string; via?: Via }): TransferResult { return carry(g, input.planetId, "hq", viaOf(input)); }
 /** Carry supplies from Fleet HQ to a planet that depends on other streams: the integration branch is merged into its branch. */
-export function sendSupplies(g: Galaxy, input: { planetId: string }): TransferResult { return carry(g, input.planetId, "planet"); }
+export function sendSupplies(g: Galaxy, input: { planetId: string; via?: Via }): TransferResult { return carry(g, input.planetId, "planet", viaOf(input)); }

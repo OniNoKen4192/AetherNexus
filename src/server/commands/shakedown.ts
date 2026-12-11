@@ -15,6 +15,7 @@ import { mapView, pendingSystemTree } from "./map-state.js";
 import { clearShakedownTrouble, galaxyRef, shakedownView, type SuiteView } from "./shakedown-state.js";
 import { hqWorktree } from "./transfer.js";
 import { stopCovering, stopMessage } from "./traffic.js";
+import { viaOf, type Via } from "./via.js";
 
 /**
  * The shakedown of a system: one round in three stages. Fleet HQ takes in the galaxy (a merge at Fleet HQ, or nothing
@@ -37,6 +38,8 @@ export type ShakedownResult =
   | { outcome: "tree_question"; round: number; voyageId: string; decisionId: number };
 
 export type ShakedownInput = {
+  /** where the order to run came from; it is stored on every decision this run answers */
+  via?: Via;
   systemId: string; provider?: string; override?: boolean; signal?: AbortSignal; recallPollMs?: number;
   onEvent?: (e: AgentEvent) => void; onLaunched?: (voyageId: string) => void; timeoutMs?: number;
   /** Called once the round is claimed (`shakedown.started` is written), before the galaxy is taken in: a caller that
@@ -353,7 +356,7 @@ export async function runShakedown(g: Galaxy, input: ShakedownInput): Promise<Sh
     if (newest && newest.open && !reuse) events.push(stopped(systemId, newest.round, "deferred", { reason: GONE }));
     round = reuse ? newest!.round : (newest?.round ?? 0) + 1;
     events.push({ kind: "shakedown.started", system_id: systemId, payload: { round, hq_sha: hqBefore, owner_pid: process.pid, ...(reuse ? { reading_only: true } : {}) } });
-    events.push(...clearShakedownTrouble(g, systemId, "rerun"));
+    events.push(...clearShakedownTrouble(g, systemId, "rerun", viaOf(input)));
     if (trouble !== null) events.push(stopped(systemId, round, "error", { reason: trouble }), failedDecision(system, trouble));
     return events;
   });
@@ -522,7 +525,7 @@ export function recallStaleShakedown(g: Galaxy, input: { systemId: string }): { 
  * Answer the main-tree question a reading raised. "mine": the question is resolved and the reply is recorded.
  * "not mine": the reply is discarded as a check rejection, written with the resolution in one transaction.
  */
-export function answerShakedownTree(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine" }): ShakedownResult {
+export function answerShakedownTree(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine"; via?: Via }): ShakedownResult {
   const d = g.db.get<DecisionRow>("decisions.byId", { id: input.decisionId });
   if (!d) throw new Refusal(`no decision ${input.decisionId}`);
   if (d.status !== "pending") throw new Refusal(`decision ${d.id} is '${d.status}' — only a pending decision can be answered`);
@@ -531,7 +534,7 @@ export function answerShakedownTree(g: Galaxy, input: { decisionId: number; answ
   const system = loadSystem(g, systemId);
   const voyageId = treeVoyage(d.reasoning);
   const voyage = g.db.get<VoyageRow>("voyages.byId", { id: voyageId });
-  const resolved: NexusEvent = { kind: "decision.resolved", system_id: systemId, payload: { decision_id: d.id, outcome: input.answer } };
+  const resolved: NexusEvent = { kind: "decision.resolved", system_id: systemId, payload: { decision_id: d.id, outcome: input.answer, via: viaOf(input) } };
   if (!voyage || unrecordedVoyage(g, systemId)?.id !== voyageId) {
     // The reading that raised the question brought nothing back (it failed, ran dry or was recalled): only the answer is recorded.
     append(g.db, resolved);

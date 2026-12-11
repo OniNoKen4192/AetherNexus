@@ -8,6 +8,7 @@ import type { Galaxy } from "../galaxy.js";
 import { pidAlive } from "../lock.js";
 import { planetState } from "./planets.js";
 import { stopCovering, stopMessage } from "./traffic.js";
+import type { Via } from "./via.js";
 
 export type ShakedownStatus = "none" | "ready" | "taking_in" | "suite" | "reading" | "passed" | "problems" | "suite_failed" | "galaxy_conflict" | "rejected" | "failed";
 export type SuiteView = { passed: boolean; exit_code: number | null; duration_ms: number; timed_out: boolean; command: string; tail: string };
@@ -217,13 +218,13 @@ export function shakedownLine(view: ShakedownView, landing: LandingView): string
   return null;
 }
 
-export function clearShakedownTrouble(g: Galaxy, systemId: string, outcome: string): NexusEvent[] {
+export function clearShakedownTrouble(g: Galaxy, systemId: string, outcome: string, via: Via): NexusEvent[] {
   const events: NexusEvent[] = g.db.all<VoyageRow>("voyages.shakedownBySystem", { system_id: systemId })
     .filter((voyage) => voyage.status === "adrift")
     .map((voyage) => ({ kind: "voyage.superseded", system_id: systemId, voyage_id: voyage.id, payload: {} }));
   const decisions = g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: systemId });
   for (const decision of decisions) if (decision.target_kind === "system" && decision.target_id === systemId && SHAKEDOWN_DECISIONS.has(decision.kind)) {
-    events.push({ kind: "decision.resolved", system_id: systemId, payload: { decision_id: decision.id, outcome } });
+    events.push({ kind: "decision.resolved", system_id: systemId, payload: { decision_id: decision.id, outcome, via } });
   }
   return events;
 }

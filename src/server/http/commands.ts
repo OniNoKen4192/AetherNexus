@@ -17,6 +17,7 @@ import { sendSupplies, sendTransfer } from "../commands/transfer.js";
 import { resumeTraffic, stopTraffic } from "../commands/traffic.js";
 import { loadMoon } from "../dispatch.js";
 import { Refusal } from "../errors.js";
+import { VIAS } from "../commands/via.js";
 import type { Galaxy } from "../galaxy.js";
 import type { VoyageRunner } from "./runner.js";
 
@@ -29,6 +30,9 @@ type Definition = { fields: Record<string, Field>; run: (g: Galaxy, runner: Voya
 const s = (optional = false, values?: readonly string[]): Field => ({ type: "string", ...(optional ? { optional: true as const } : {}), ...(values ? { values } : {}) });
 const strings = (optional = false): Field => ({ type: "strings", ...(optional ? { optional: true as const } : {}) });
 const boolean = (optional = false): Field => ({ type: "boolean", ...(optional ? { optional: true as const } : {}) });
+
+/** Every command takes `via`: where the order came from. A command that answers a decision stores it; the others ignore it. */
+const VIA: Field = s(true, VIAS);
 
 const COMMANDS: Record<string, Definition> = {
   "system.create": { fields: { slug: s(), title: s(), brief: s(), kind: s(true, ["feature", "bug"]), seed: { type: "integer", optional: true }, byHand: boolean(true) }, run: (g, _r, i) => createSystem(g, i as Parameters<typeof createSystem>[1]) },
@@ -86,9 +90,10 @@ function validate(body: unknown, fields: Record<string, Field>): Record<string, 
   const prototype = Object.getPrototypeOf(body);
   if (prototype !== Object.prototype && prototype !== null) throw new BadRequest("body must be a plain object");
   const source = body as Record<string, unknown>;
-  for (const key of Object.keys(source)) if (!Object.hasOwn(fields, key)) throw new BadRequest(`unexpected field '${key}'`);
+  const all: Record<string, Field> = { ...fields, via: VIA };
+  for (const key of Object.keys(source)) if (!Object.hasOwn(all, key)) throw new BadRequest(`unexpected field '${key}'`);
   const input: Record<string, unknown> = {};
-  for (const [key, field] of Object.entries(fields)) {
+  for (const [key, field] of Object.entries(all)) {
     if (!Object.hasOwn(source, key)) {
       if (!field.optional) throw new BadRequest(`missing field '${key}'`);
       continue;

@@ -230,11 +230,11 @@ test("14. clearShakedownTrouble returns events without appending them", async ()
     append(w.g.db, { kind: "voyage.adrift", system_id: w.systemId, voyage_id: "shake", payload: { reason: "bad" } });
     for (const kind of ["shakedown_failed", "galaxy_conflict", "shakedown_rejected", "rate_limited", "main_tree_changed"]) event(w, "decision.opened", { kind, target_kind: "system", target_id: w.systemId, reasoning: kind });
     append(w.g.db, { kind: "decision.opened", system_id: w.systemId, planet_id: w.planetOf("a"), payload: { kind: "rate_limited", target_kind: "planet", target_id: w.planetOf("a"), reasoning: "planet" } });
-    const before = w.g.db.all("events.all").length; const events = clearShakedownTrouble(w.g, w.systemId, "again"); assert.equal(w.g.db.all("events.all").length, before);
+    const before = w.g.db.all("events.all").length; const events = clearShakedownTrouble(w.g, w.systemId, "again", "page"); assert.equal(w.g.db.all("events.all").length, before);
     const ids = w.g.db.all("decisions.pendingByTarget", { target_id: w.systemId }).filter((decision) => decision.target_kind === "system" && decision.kind !== "main_tree_changed").map((decision) => decision.id).sort((a, b) => a - b);
     assert.equal(ids.length, 4);
     assert.deepEqual(events.map((item) => item.kind), ["voyage.superseded", "decision.resolved", "decision.resolved", "decision.resolved", "decision.resolved"]);
-    assert.deepEqual(events, [{ kind: "voyage.superseded", system_id: w.systemId, voyage_id: "shake", payload: {} }, ...ids.map((decision_id) => ({ kind: "decision.resolved", system_id: w.systemId, payload: { decision_id, outcome: "again" } }))]); stable(w);
+    assert.deepEqual(events, [{ kind: "voyage.superseded", system_id: w.systemId, voyage_id: "shake", payload: {} }, ...ids.map((decision_id) => ({ kind: "decision.resolved", system_id: w.systemId, payload: { decision_id, outcome: "again", via: "page" } }))]); stable(w);
   } finally { w.cleanup(); }
 });
 test("15. the built read model imports no command writers or dispatcher", () => {

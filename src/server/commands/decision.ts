@@ -3,6 +3,9 @@ import type { MoonStatus } from "../../core/transitions.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { loadMoon, moonScope, parkVoyage } from "../dispatch.js";
+import { viaOf, type Via } from "./via.js";
+
+export { viaOf, type Via };
 
 type DecisionRow = { id: number; kind: string; target_id: string; reasoning: string | null; status: string };
 type VoyageRow = { id: string; ship_id: string; status: string };
@@ -22,7 +25,7 @@ export function requireTreeAnswered(g: Galaxy, taskId: string): void {
 }
 
 /** Answer a main_tree_changed decision. "mine" only resolves it; "not_mine" also parks the moon as main_tree_modified. */
-export function answerDecision(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine" }): { moonStatus: MoonStatus; parked: boolean } {
+export function answerDecision(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine"; via?: Via }): { moonStatus: MoonStatus; parked: boolean } {
   const d = g.db.get<DecisionRow>("decisions.byId", { id: input.decisionId });
   if (!d) throw new Refusal(`no decision ${input.decisionId}`);
   if (d.status !== "pending") throw new Refusal(`decision ${d.id} is '${d.status}' — only a pending decision can be answered`);
@@ -30,7 +33,7 @@ export function answerDecision(g: Galaxy, input: { decisionId: number; answer: "
   const moon = loadMoon(g, d.target_id);
   const scope = moonScope(g, moon);
   const status = (): MoonStatus => loadMoon(g, d.target_id).status as MoonStatus;
-  const resolve = (): void => { append(g.db, { kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome: input.answer } }); };
+  const resolve = (): void => { append(g.db, { kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome: input.answer, via: viaOf(input) } }); };
   if (input.answer === "mine") { resolve(); return { moonStatus: status(), parked: false }; }
   // "not mine" parks first and resolves last: a crash in between leaves a parked moon with the question still pending,
   // and answering again takes the already-adrift path below and only resolves it.

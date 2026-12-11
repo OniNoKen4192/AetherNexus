@@ -28,7 +28,7 @@ export async function command(name: string, body: object): Promise<CommandResult
   let res: Response;
   try {
     res = await fetch(`/api/commands/${encodeURIComponent(name)}`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, via: "page" }),   // every order from the page says so; the server stores it on the decisions it answers
     });
   } catch (e) { return { ok: false, status: 0, message: e instanceof Error ? e.message : String(e) }; }
   let json: { result?: unknown; voyageId?: unknown; error?: unknown; details?: unknown } = {};

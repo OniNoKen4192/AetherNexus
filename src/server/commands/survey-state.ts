@@ -2,6 +2,7 @@ import { rowToEvent, type NexusEvent } from "../../db/events.js";
 import type { Row } from "../../db/open.js";
 import type { Galaxy } from "../galaxy.js";
 import { pidAlive } from "../lock.js";
+import type { Via } from "./via.js";
 
 export type SurveyStatus = "none" | "in_flight" | "charted" | "rejected" | "adrift";
 export type SurveyView = {
@@ -74,7 +75,7 @@ const SURVEY_DECISIONS = new Set(["survey_rejected", "territory_concern", "rate_
  * What sets a planet's last survey aside, for the caller's own transaction: an adrift survey ship is superseded and
  * released, and the survey's decisions are resolved with `outcome` (`resent` for a new survey, `by_hand` for an amend).
  */
-export function setSurveyAside(g: Galaxy, planetId: string, scope: { system_id: string; planet_id: string }, outcome: "resent" | "by_hand"): NexusEvent[] {
+export function setSurveyAside(g: Galaxy, planetId: string, scope: { system_id: string; planet_id: string }, outcome: "resent" | "by_hand", via: Via): NexusEvent[] {
   const cur = surveyView(g, planetId); const events: NexusEvent[] = [];
   if (cur.status === "adrift" && cur.voyage_id) {
     const parked = g.db.get<Voyage>("voyages.byId", { id: cur.voyage_id })!;
@@ -83,7 +84,7 @@ export function setSurveyAside(g: Galaxy, planetId: string, scope: { system_id: 
   }
   for (const d of g.db.all<{ id: number; kind: string }>("decisions.pendingByTarget", { target_id: planetId })) {
     if (SURVEY_DECISIONS.has(d.kind) || (d.kind === "adrift" && cur.status === "adrift")) {
-      events.push({ kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome } });
+      events.push({ kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome, via } });
     }
   }
   return events;

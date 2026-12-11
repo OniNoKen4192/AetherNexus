@@ -18,6 +18,7 @@ import { pendingPlanetTree, setSurveyAside, surveyView } from "./survey-state.js
 import { otherTerritories } from "./territory.js";
 import { refuseIfAwaitingMerge } from "./landed.js";
 import { stopCovering, stopMessage } from "./traffic.js";
+import { viaOf, type Via } from "./via.js";
 
 /**
  * A survey ship reads a planet's code and comes back with the task specs for its stream. It flies read-only and its
@@ -147,7 +148,7 @@ function surveyPrompt(g: Galaxy, planet: PlanetRow & { stream_id: string }, prev
 export async function sendSurvey(g: Galaxy, input: {
   planetId: string; provider?: string; override?: boolean; surveyScript?: string;
   onEvent?: (e: AgentEvent) => void; signal?: AbortSignal; onLaunched?: (voyageId: string) => void;
-  timeoutMs?: number; recallPollMs?: number;
+  timeoutMs?: number; recallPollMs?: number; via?: Via;
 }): Promise<SurveyResult> {
   const { planetId } = input;
   const planet = loadPlanet(g, planetId);
@@ -214,7 +215,7 @@ export async function sendSurvey(g: Galaxy, input: {
     beforeLaunch: () => {
       const again = surveyRefusal(g, planetId);
       if (again) throw new Refusal(again);
-      return setSurveyAside(g, planetId, scope, "resent");
+      return setSurveyAside(g, planetId, scope, "resent", viaOf(input));
     },
   });
 
@@ -406,7 +407,7 @@ export function recallStaleSurvey(g: Galaxy, input: { planetId: string }): { voy
  * Answer the main-tree question a survey flight raised. "mine": the question is resolved and the survey's reply is
  * recorded. "not mine": the reply is discarded as a check rejection, written with the resolution in one transaction.
  */
-export function answerSurveyTree(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine" }): SurveyResult {
+export function answerSurveyTree(g: Galaxy, input: { decisionId: number; answer: "mine" | "not_mine"; via?: Via }): SurveyResult {
   const d = g.db.get<DecisionRow>("decisions.byId", { id: input.decisionId });
   if (!d) throw new Refusal(`no decision ${input.decisionId}`);
   if (d.status !== "pending") throw new Refusal(`decision ${d.id} is '${d.status}' — only a pending decision can be answered`);
@@ -417,7 +418,7 @@ export function answerSurveyTree(g: Galaxy, input: { decisionId: number; answer:
   let voyageId = "";
   try { voyageId = String((JSON.parse(d.reasoning ?? "{}") as { voyage_id?: unknown }).voyage_id ?? ""); } catch { voyageId = ""; }
   const voyage = g.db.get<VoyageRow>("voyages.byId", { id: voyageId });
-  const resolved: NexusEvent = { kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome: input.answer } };
+  const resolved: NexusEvent = { kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome: input.answer, via: viaOf(input) } };
   const back = voyage?.status === "docked" && surveyView(g, planetId).unrecorded;
   if (!voyage || !back) {
     // The flight that raised the question brought nothing back (it went adrift, ran dry or was recalled): only the answer is recorded.
