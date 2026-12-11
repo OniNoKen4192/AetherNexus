@@ -96,6 +96,8 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string; 
 
 **`approveMap` on a map drawn under a split** (`view.split?.prospect` is set, or the file carries the block). In the existing approval transaction, in this order: `map.approved` (with `brief` and `split`), the decision's resolution (as today), `prospect.sighted`, `frontier.ordered`. Inside that transaction, before anything is returned: when `prospects.byId` finds the new id, throw `Refusal`: `prospect '<id>' already exists — approve with a file that gives the rest another id (nexus map show --out, nexus map approve --file)`. Then the planets are assigned as today. `edited` is also true when the file's prospect block differs from the waiting one (id, title, purpose or `buildsOnThis`).
 
+**The check of an approval without a file.** Since task .03 the approval's map check runs in mode `split` for such a map, and today `approveMap` builds the checked map with `prospect: null`, so approving a waiting split map without a file is refused (`…the prospect block is missing`; seen in task .03's review). Hand the waiting map's prospect (`view.split.prospect`) to that check, so an untouched split map passes it; the map check itself is not changed.
+
 **Finishing a half-assigned approval** (the status `approved` branch) sights nothing and returns `sighted: null`.
 
 **`showMap`** renders the prospect block of a waiting or approved split map (from `view.split.prospect`).
