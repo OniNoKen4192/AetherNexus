@@ -160,3 +160,45 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — contract correction (deviation 1 rejected as implemented)
+- **Original sha256**: 1e18ac76a831bc5f11cfe59e6e6ab51c844ec139ab625c0d3aeae896a7101b97
+- **Verdict ref**: FIX, FRONTIER-FLIGHTS-PIECE-1.04, lanes-reviewer, round 0
+- **Deviation**: the spec asked for `sighted: string | null` on every result, which clashes with existing whole-object deep-equals of `approveMap`'s result that this task may not edit (`tests/server/map-recovery.test.mjs`). The implementer hid `sighted: null` as a non-enumerable property. That is rejected: no hidden properties.
+- **Reason accepted**: the contract is corrected instead. `approveMap` returns `{ systemId, streams, assigned, edited, finished, sighted?: string }`. `sighted` is an ordinary own enumerable key holding the new prospect's id, present only when this call appended `prospect.sighted`; otherwise the key is absent (not null, not undefined). Finishing a half-assigned approval and approving a map that was not split return no `sighted` key.
+- **Affected paths**: `src/server/commands/map.ts`, `tests/server/map-split-approve.test.mjs`
+- **Acceptance criteria**: criterion 7 reads "… approving again returns `finished: true` and a result with no `sighted` key …"; criterion 10 reads "… no `prospect.sighted`, and the result has no `sighted` key"; new criterion 12: after a split approval `Object.keys(result)` includes `sighted` and `JSON.parse(JSON.stringify(result)).sighted` is the new id.
+
+### A2 — 2026-12-11 — accepted deviation
+- **Original sha256**: 1e18ac76a831bc5f11cfe59e6e6ab51c844ec139ab625c0d3aeae896a7101b97
+- **Verdict ref**: FIX, FRONTIER-FLIGHTS-PIECE-1.04, lanes-reviewer, round 0
+- **Deviation**: the approval without a file hands the waiting prospect to the map check and, for that one check, answers `prospectTaken` with `false`.
+- **Reason accepted**: criterion 5 wants the in-transaction refusal (`prospect '<id>' already exists — approve with a file …`), and the map check's own finding would refuse first with other words. The in-transaction check is the authoritative one and always runs on this path: a split map without a prospect block is refused by the map check before it. The `--file` path keeps the map check's taken-id finding.
+- **Affected paths**: `src/server/commands/map.ts`
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-12-11 — accepted deviation
+- **Original sha256**: 1e18ac76a831bc5f11cfe59e6e6ab51c844ec139ab625c0d3aeae896a7101b97
+- **Verdict ref**: FIX, FRONTIER-FLIGHTS-PIECE-1.04, lanes-reviewer, round 0
+- **Deviation**: `map.approved.payload.split` is `{ kept, note, prospect: { id, title, purpose, builds_on, sector_id } }`; the spec's payload had no `note`.
+- **Reason accepted**: the approved view's `split` is `{ kept, note, prospect }` and is read from this payload alone, so the note has to be on it.
+- **Affected paths**: `src/server/commands/map.ts`, `src/server/commands/map-state.ts`
+- **Acceptance criteria**: unchanged
+
+### A4 — 2026-12-11 — contract addition (deviation 4 rejected as implemented)
+- **Original sha256**: 1e18ac76a831bc5f11cfe59e6e6ab51c844ec139ab625c0d3aeae896a7101b97
+- **Verdict ref**: FIX, FRONTIER-FLIGHTS-PIECE-1.04, lanes-reviewer, round 0
+- **Deviation**: when the system's original prospect row is not found (`prospects.bySystem` empty; not reachable through commands, only through a fabricated `prospect.opened`), the implementation approved the map, sighted nothing and still returned `sighted: <id>`.
+- **Reason accepted**: the spec was silent. A split map whose rest cannot be sighted is not approved: inside the approval transaction, after the taken-id check, a map that carries a prospect block and has no original prospect row throws a `Refusal` containing `is not on record`, and nothing is written.
+- **Affected paths**: `src/server/commands/map.ts`, `tests/server/map-split-approve.test.mjs`
+- **Acceptance criteria**: new criterion 13: with the original prospect moved to another system by an appended `prospect.opened`, `approveMap` throws a `Refusal` containing `is not on record`; no `map.approved` and no `prospect.sighted` exist; the map is still `ready`.
+
+### A5 — 2026-12-11 — accepted deviation
+- **Original sha256**: 1e18ac76a831bc5f11cfe59e6e6ab51c844ec139ab625c0d3aeae896a7101b97
+- **Verdict ref**: FIX, FRONTIER-FLIGHTS-PIECE-1.04, lanes-reviewer, round 0
+- **Deviation**: criterion 7's failing assign is made by intercepting `g.db.run("planets.assign")` on its second call, not by appending events as `tests/server/map-recovery.test.mjs` does; the eleven criteria are covered by five tests.
+- **Reason accepted**: the interception runs the real approval transaction and the real crash point, which hand-appended events would not. Each criterion is still traceable to assertions.
+- **Affected paths**: `tests/server/map-split-approve.test.mjs`
+- **Acceptance criteria**: unchanged, except that criterion 8's `status === "approved"` assertion is required by FIX1.
