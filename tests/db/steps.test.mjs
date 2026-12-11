@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { appendSteps, trySteps } from "../../dist/db/events.js";
-import { dumpProjections } from "../../dist/db/rebuild.js";
+import { dumpProjections, rebuild } from "../../dist/db/rebuild.js";
 import { Refusal } from "../../dist/server/errors.js";
 import { worldWithStreams } from "../fixtures/waterfall.mjs";
 
@@ -10,6 +10,12 @@ const event = (kind, payload) => ({ kind, payload });
 const unchanged = (w, beforeId, beforeProjections) => {
   assert.equal(maxId(w), beforeId);
   assert.equal(dumpProjections(w.g.db), beforeProjections);
+};
+const finish = (w) => {
+  const before = dumpProjections(w.g.db);
+  rebuild(w.g.db);
+  assert.equal(dumpProjections(w.g.db), before);
+  w.cleanup();
 };
 
 test("appendSteps applies each step before the next and rolls the whole transaction back on a throw", async () => {
@@ -28,7 +34,7 @@ test("appendSteps applies each step before the next and rolls the whole transact
     () => [event("prospect.sighted", { id: "p2", title: "P", purpose: "P", builds_on: [] })],
     () => { throw new Error("stop"); },
   ]), /stop/);
-  unchanged(w, beforeId, before); w.cleanup();
+  unchanged(w, beforeId, before); finish(w);
 });
 
 test("trySteps reports every refusal, always rolls back, and preserves the next event id", async () => {
@@ -41,9 +47,15 @@ test("trySteps reports every refusal, always rolls back, and preserves the next 
     { label: "five", step: () => [] },
   ], (error) => error instanceof Refusal ? error.message : null);
   assert.deepEqual(findings, ["two: no", "four: never"]); unchanged(w, beforeId, before);
-  assert.deepEqual(trySteps(w.g.db, [{ label: "ok", step: () => [] }], () => null), []); unchanged(w, beforeId, before);
-  assert.throws(() => trySteps(w.g.db, [{ label: "bad", step: () => { throw new Error("boom"); } }], () => null), /boom/);
+  assert.deepEqual(trySteps(w.g.db, [
+    { label: "ok", step: () => [event("sector.added", { id: "dry", title: "D", goal: "G" })] },
+  ], () => null), []);
+  unchanged(w, beforeId, before);
+  assert.throws(() => trySteps(w.g.db, [
+    { label: "before", step: () => [event("sector.added", { id: "transient", title: "T", goal: "G" })] },
+    { label: "bad", step: () => { assert.ok(w.g.db.get("sectors.byId", { id: "transient" })); throw new Error("boom"); } },
+  ], () => null), /boom/);
   unchanged(w, beforeId, before);
   const [row] = appendSteps(w.g.db, [() => [event("sector.added", { id: "real", title: "R", goal: "G" })]]);
-  assert.equal(row.id, beforeId + 1); w.cleanup();
+  assert.equal(row.id, beforeId + 1); finish(w);
 });
