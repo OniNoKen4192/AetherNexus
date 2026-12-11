@@ -14,6 +14,8 @@ import { mayResend } from "../commands/park.js";
 import { shakedownReturned } from "../commands/shakedown.js";
 import { shakedownView } from "../commands/shakedown-state.js";
 import { suiteBusy } from "../suite.js";
+import { nextToOpen } from "../commands/expedition.js";
+import { expeditionDue } from "../commands/frontier-state.js";
 
 export type Rung = "manual" | "verdicts" | "roundabout" | "highways";
 
@@ -36,7 +38,7 @@ export type PlannedAction = {
     | "survey" | "park_stale_survey" | "recall_stale_survey"
     | "draw_map" | "finish_map" | "fail_stale_map" | "recall_stale_map"
     | "shakedown" | "finish_shakedown" | "fail_stale_shakedown" | "recall_stale_shakedown"
-    | "check_landing";
+    | "check_landing" | "open_prospect" | "return_expedition";
   taskId: string;
   /** true when this would be the first delivery sent to the moon under its current assignment */
   first: boolean;
@@ -50,6 +52,10 @@ export type PlannedAction = {
   planetId?: string;
   /** Present only for a system action. */
   systemId?: string;
+  /** Present only on open_prospect. */
+  prospectId?: string;
+  /** Present only on return_expedition. */
+  expeditionId?: string;
 };
 
 export type Hold = { taskId: string; role: Role; provider: string; reason: "dry" | "low"; until?: string; planetId?: string;
@@ -226,9 +232,15 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
     free: g.config.scheduler.max_concurrent_ships - inFlight.length,
     providerUse,
   };
-  const actions: PlannedAction[] = [...planetPlanned];
+  const dueExpedition = atLeast(rung, "verdicts") ? expeditionDue(g) : null;
+  const actions: PlannedAction[] = [
+    ...(dueExpedition ? [{ action: "return_expedition" as const, taskId: "", first: false, expeditionId: dueExpedition }] : []),
+    ...planetPlanned,
+  ];
   const holds: Hold[] = [];
 
+  const prospectId = rung === "highways" ? nextToOpen(g) : null;
+  if (prospectId) actions.push({ action: "open_prospect", taskId: "", first: false, prospectId });
   actions.push(...systemCleanupPlanned, ...staleMapPlanned, ...finishMapPlanned);
   for (const candidate of mapCandidates) {
     if (!candidate.needsFlight) {
