@@ -87,3 +87,21 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — accepted deviation
+- **Original sha256**: 1eb08fa257434feef4ac98017a005cf57f3cf12fe5d1e47a2b17a4be23e9f424
+- **Verdict ref**: APPROVE (fix round 1), FRONTIER-COURSE.02, lanes-reviewer
+- **Deviation**: The existing test "course blocks amend recorded entries and findings keep command wording" was rewritten in place instead of kept as it was: `p1` is now sighted with `buildsOn: ["base"]` and amended with `{ title: "New title", purpose: "", sector: null, buildsOn: undefined }` (was `{ title: "", purpose: "New purpose", sector: null }`). No test now asserts on applied state that an empty title keeps a prospect's title while a new purpose is applied.
+- **Reason accepted**: criterion 10 of this delta spec prescribes that amendment for a recorded prospect, which conflicts with "keep the three existing tests" when the same prospect is used. The dropped case stays guarded indirectly: `amendProspectStep` refuses an empty title, so the cycle case and the open-prospect case (both with `title: ""`) would each report a different or an extra finding if `courseSteps` passed an empty title through.
+- **Affected paths**: `tests/server/course-apply.test.mjs`
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-11 — accepted deviation
+- **Original sha256**: 1eb08fa257434feef4ac98017a005cf57f3cf12fe5d1e47a2b17a4be23e9f424
+- **Verdict ref**: APPROVE (fix round 1), FRONTIER-COURSE.02, lanes-reviewer
+- **Deviation**: The unused import `rowToEvent` was removed from `tests/server/course-apply.test.mjs`.
+- **Reason accepted**: neutral; the import was unused and the same line was edited to add `appendAll`.
+- **Affected paths**: `tests/server/course-apply.test.mjs`
+- **Acceptance criteria**: unchanged

@@ -1,4 +1,4 @@
-import { append, appendAll } from "../../db/events.js";
+import { append, appendSteps, type Step } from "../../db/events.js";
 import { SAFE_ID, idError } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
@@ -6,7 +6,7 @@ import { frontierView, prospectState, type ProspectState } from "./frontier-stat
 
 type SectorRow = { id: string; status: "open" | "closed" };
 type ProspectRow = {
-  id: string; builds_on: string; status: "sighted" | "dropped"; system_id: string | null; expedition_id: string | null;
+  id: string; builds_on: string; status: "sighted" | "dropped"; system_id: string | null; expedition_id: string | null; sector_id: string | null;
 };
 
 const has = (value: object, key: string): boolean => Object.hasOwn(value, key);
@@ -58,27 +58,37 @@ function validateBuildsOn(g: Galaxy, id: string, buildsOn: string[], amended: bo
   }
 }
 
-export function addSector(g: Galaxy, input: { id: string; title: string; goal: string }): { id: string } {
+export function addSectorStep(g: Galaxy, input: { id: string; title: string; goal: string }): Step {
   const title = clean(input.title); const goal = clean(input.goal);
-  append(g.db, { kind: "sector.added", payload: { id: input.id, title, goal } }, () => {
+  return () => {
     validId(input.id);
     requireText(title, "title", input.id); requireText(goal, "goal", input.id);
     if (g.db.get("sectors.byId", { id: input.id })) throw new Refusal(`sector '${input.id}' already exists`);
-  });
+    return [{ kind: "sector.added", payload: { id: input.id, title, goal } }];
+  };
+}
+
+export function addSector(g: Galaxy, input: { id: string; title: string; goal: string }): { id: string } {
+  appendSteps(g.db, [addSectorStep(g, input)]);
   return { id: input.id };
 }
 
-export function amendSector(g: Galaxy, input: { id: string; title?: string; goal?: string }): { id: string } {
+export function amendSectorStep(g: Galaxy, input: { id: string; title?: string; goal?: string }): Step {
   const title = given(input, "title") ? clean(input.title!) : undefined;
   const goal = given(input, "goal") ? clean(input.goal!) : undefined;
   const payload = { id: input.id, ...(title !== undefined ? { title } : {}), ...(goal !== undefined ? { goal } : {}) };
-  append(g.db, { kind: "sector.amended", payload }, () => {
+  return () => {
     validId(input.id);
     if (!g.db.get("sectors.byId", { id: input.id })) throw new Refusal(`unknown sector '${input.id}'`);
     if (!given(input, "title") && !given(input, "goal")) throw new Refusal(`sector '${input.id}' has nothing to change`);
     if (title !== undefined) requireText(title, "title", input.id);
     if (goal !== undefined) requireText(goal, "goal", input.id);
-  });
+    return [{ kind: "sector.amended", payload }];
+  };
+}
+
+export function amendSector(g: Galaxy, input: { id: string; title?: string; goal?: string }): { id: string } {
+  appendSteps(g.db, [amendSectorStep(g, input)]);
   return { id: input.id };
 }
 
@@ -92,11 +102,11 @@ export function closeSector(g: Galaxy, input: { id: string }): { id: string } {
   return { id: input.id };
 }
 
-export function sightProspect(g: Galaxy, input: { id: string; title: string; purpose: string; sectorId?: string; buildsOn?: string[] }): { id: string; position: number } {
+export function sightProspectStep(g: Galaxy, input: { id: string; title: string; purpose: string; sectorId?: string; buildsOn?: string[] }): Step {
   const title = clean(input.title); const purpose = clean(input.purpose);
   const buildsOn = input.buildsOn ?? [];
   const payload = { id: input.id, title, purpose, ...(given(input, "sectorId") ? { sector_id: input.sectorId } : {}), builds_on: buildsOn };
-  append(g.db, { kind: "prospect.sighted", payload }, () => {
+  return () => {
     validId(input.id);
     requireText(title, "title", input.id); requireText(purpose, "purpose", input.id);
     if (prospect(g, input.id)) throw new Refusal(`prospect '${input.id}' already exists`);
@@ -107,11 +117,16 @@ export function sightProspect(g: Galaxy, input: { id: string; title: string; pur
       if (sector.status === "closed") throw new Refusal(`sector '${input.sectorId}' is closed`);
     }
     validateBuildsOn(g, input.id, buildsOn, false);
-  });
+    return [{ kind: "prospect.sighted", payload }];
+  };
+}
+
+export function sightProspect(g: Galaxy, input: { id: string; title: string; purpose: string; sectorId?: string; buildsOn?: string[] }): { id: string; position: number } {
+  appendSteps(g.db, [sightProspectStep(g, input)]);
   return { id: input.id, position: g.db.get<{ position: number }>("prospects.byId", { id: input.id })!.position };
 }
 
-export function amendProspect(g: Galaxy, input: { id: string; title?: string; purpose?: string; sectorId?: string | null; buildsOn?: string[] }): { id: string } {
+export function amendProspectStep(g: Galaxy, input: { id: string; title?: string; purpose?: string; sectorId?: string | null; buildsOn?: string[] }): Step {
   const title = given(input, "title") ? clean(input.title!) : undefined;
   const purpose = given(input, "purpose") ? clean(input.purpose!) : undefined;
   const payload: Record<string, unknown> = { id: input.id };
@@ -119,15 +134,17 @@ export function amendProspect(g: Galaxy, input: { id: string; title?: string; pu
   if (purpose !== undefined) payload["purpose"] = purpose;
   if (given(input, "sectorId")) payload["sector_id"] = input.sectorId;
   if (given(input, "buildsOn")) payload["builds_on"] = input.buildsOn;
-  append(g.db, { kind: "prospect.amended", payload }, () => {
+  return () => {
     validId(input.id);
-    requireLiveProspect(g, input.id);
+    const current = requireLiveProspect(g, input.id);
     if (!["title", "purpose", "sectorId", "buildsOn"].some((key) => given(input, key))) throw new Refusal(`prospect '${input.id}' has nothing to change`);
     if (title !== undefined) requireText(title, "title", input.id);
     if (purpose !== undefined) requireText(purpose, "purpose", input.id);
     if (input.sectorId !== undefined && input.sectorId !== null) {
       validId(input.sectorId);
-      if (!g.db.get("sectors.byId", { id: input.sectorId })) throw new Refusal(`unknown sector '${input.sectorId}'`);
+      const sector = g.db.get<SectorRow>("sectors.byId", { id: input.sectorId });
+      if (!sector) throw new Refusal(`unknown sector '${input.sectorId}'`);
+      if (sector.status === "closed" && current.sector_id !== input.sectorId) throw new Refusal(`sector '${input.sectorId}' is closed`);
     }
     const state = prospectState(g, input.id)!;
     if ((state === "opened" || state === "landed") && (given(input, "purpose") || given(input, "buildsOn"))) {
@@ -143,7 +160,12 @@ export function amendProspect(g: Galaxy, input: { id: string; title?: string; pu
         }
       }
     }
-  });
+    return [{ kind: "prospect.amended", payload }];
+  };
+}
+
+export function amendProspect(g: Galaxy, input: { id: string; title?: string; purpose?: string; sectorId?: string | null; buildsOn?: string[] }): { id: string } {
+  appendSteps(g.db, [amendProspectStep(g, input)]);
   return { id: input.id };
 }
 
@@ -153,21 +175,25 @@ function stateWords(state: ProspectState): string {
   return state;
 }
 
-export function dropProspect(g: Galaxy, input: { id: string }): { id: string } {
-  append(g.db, { kind: "prospect.dropped", payload: { id: input.id } }, () => {
+export function dropProspectStep(g: Galaxy, input: { id: string }): Step {
+  return () => {
     validId(input.id);
     requireLiveProspect(g, input.id);
     const state = prospectState(g, input.id)!;
     if (state !== "sighted") throw new Refusal(`prospect '${input.id}' is ${stateWords(state)}`);
     const dependents = g.db.all<ProspectRow>("prospects.all").filter((row) => row.status !== "dropped" && (JSON.parse(row.builds_on) as string[]).includes(input.id));
     if (dependents.length) throw new Refusal(`prospect '${input.id}' is still needed by ${dependents.map((row) => `'${row.id}'`).join(", ")}`);
-  });
+    return [{ kind: "prospect.dropped", payload: { id: input.id } }];
+  };
+}
+
+export function dropProspect(g: Galaxy, input: { id: string }): { id: string } {
+  appendSteps(g.db, [dropProspectStep(g, input)]);
   return { id: input.id };
 }
 
-export function orderFrontier(g: Galaxy, input: { order: string[] }): { order: string[] } {
-  let full: string[] = [];
-  appendAll(g.db, () => {
+export function orderFrontierStep(g: Galaxy, input: { order: string[] }): Step {
+  return () => {
     if (input.order.length === 0) throw new Refusal("the frontier order must not be empty");
     const seen = new Set<string>();
     for (const id of input.order) {
@@ -178,10 +204,14 @@ export function orderFrontier(g: Galaxy, input: { order: string[] }): { order: s
       if (prospectState(g, id) !== "sighted") throw new Refusal(`prospect '${id}' is no longer on the frontier`);
     }
     const current = frontierView(g).frontier.map((entry) => entry.id);
-    full = [...input.order, ...current.filter((id) => !seen.has(id))];
+    const full = [...input.order, ...current.filter((id) => !seen.has(id))];
     return [{ kind: "frontier.ordered", payload: { order: full } }];
-  });
-  return { order: full };
+  };
+}
+
+export function orderFrontier(g: Galaxy, input: { order: string[] }): { order: string[] } {
+  const [row] = appendSteps(g.db, [orderFrontierStep(g, input)]);
+  return { order: row!.payload["order"] as string[] };
 }
 
 export function showFrontier(g: Galaxy): string {

@@ -1,5 +1,5 @@
 import { landingSettings } from "../../config/schema.js";
-import { appendAll, type NexusEvent } from "../../db/events.js";
+import { appendAll, appendSteps, type NexusEvent, type Step } from "../../db/events.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { settleExpedition } from "./expedition-return.js";
@@ -25,10 +25,8 @@ function settleFirst(g: Galaxy): void {
   try { settleExpedition(g); } catch { /* the command that follows says what stands */ }
 }
 
-export function setOutExpedition(g: Galaxy, input: { prospects: string[]; via?: Via }): { id: string; prospects: string[] } {
-  settleFirst(g);
-  let id = "";
-  appendAll(g.db, () => {
+export function setOutStep(g: Galaxy, input: { prospects: string[]; via?: Via }): Step {
+  return () => {
     if (input.prospects.length === 0) throw new Refusal("an expedition needs at least one prospect");
     const seen = new Set<string>();
     for (const prospectId of input.prospects) {
@@ -50,10 +48,15 @@ export function setOutExpedition(g: Galaxy, input: { prospects: string[]; via?: 
       }
     }
     const count = g.db.get<{ n: number }>("expeditions.count")?.n ?? 0;
-    id = `E-${count + 1}`;
+    const id = `E-${count + 1}`;
     return [{ kind: "expedition.set_out", payload: { id, prospects: input.prospects, via: viaOf(input) } }];
-  });
-  return { id, prospects: input.prospects };
+  };
+}
+
+export function setOutExpedition(g: Galaxy, input: { prospects: string[]; via?: Via }): { id: string; prospects: string[] } {
+  settleFirst(g);
+  const [row] = appendSteps(g.db, [setOutStep(g, input)]);
+  return { id: row!.payload["id"] as string, prospects: input.prospects };
 }
 
 export function putBackProspect(g: Galaxy, input: { id: string; note: string; via?: Via }): { id: string; expeditionId: string; returned: boolean } {
