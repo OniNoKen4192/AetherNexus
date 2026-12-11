@@ -157,10 +157,10 @@ test("9. an unrecorded return is cleared by its result or being set aside", () =
 
 test("10. drawing history keeps only unanswered facts since discard", () => withWorld((w) => {
   drawn(w, "v1", [stream("a")], "M1"); append(w.g.db, { kind: "map.set_aside", system_id: w.systemId, payload: { outcome: "redrawn", note: "N" } }); rejected(w, "v2", "check", ["F"]);
-  assert.deepEqual(mapHistory(w.g, w.systemId), { lastMap: { overview: "M1", streams: [stream("a")] }, note: "N", findings: ["F"], questions: [] });
+  assert.deepEqual(mapHistory(w.g, w.systemId), { lastMap: { overview: "M1", streams: [stream("a")] }, note: "N", findings: ["F"], questions: [], split: null });
   drawn(w, "v3", [], "M2"); assert.deepEqual(mapHistory(w.g, w.systemId).findings, []);
   rejected(w, "v3", "questions", ["Q"]); assert.deepEqual(mapHistory(w.g, w.systemId).questions, ["Q"]);
-  append(w.g.db, { kind: "map.set_aside", system_id: w.systemId, payload: { outcome: "discarded" } }); assert.deepEqual(mapHistory(w.g, w.systemId), { lastMap: null, note: null, findings: [], questions: [] });
+  append(w.g.db, { kind: "map.set_aside", system_id: w.systemId, payload: { outcome: "discarded" } }); assert.deepEqual(mapHistory(w.g, w.systemId), { lastMap: null, note: null, findings: [], questions: [], split: null });
   drawn(w, "v4", [stream("b")], "M3"); assert.equal(mapHistory(w.g, w.systemId).lastMap.overview, "M3");
 }));
 

@@ -9,7 +9,7 @@ Until now you created each system yourself, one at a time. The frontier lets you
 - **The frontier.** The ordered list of prospects still waiting. The order is yours; it is the order you mean to work them in.
 - **Expedition.** The prospects the fleet works on now. You send one by naming prospects from the frontier; it **sets out**, and it **returns** by itself when every one of its prospects has either landed or been **put back**. One expedition is out at a time.
 
-A prospect that is opened becomes an ordinary system (`S-<date>-<prospect id>`) with the prospect's title and purpose as its brief, and from there everything is as before: the orchestrator draws its map, you approve it, the streams are surveyed and delivered, the shakedown runs, you land it.
+A prospect that is opened becomes an ordinary system (`S-<date>-<prospect id>`), and from there everything is as before: the orchestrator draws its map, you approve it, the streams are surveyed and delivered, the shakedown runs, you land it. Two things are different for a prospect's system, both described under "The brief and the split" below: the orchestrator writes the system's brief and you approve it together with the map, and a map that turns out too large can be split.
 
 ## One example run
 
@@ -38,6 +38,7 @@ expedition E-1: 0 of 2 landed; waiting for you: approve the map of CSV import (a
 | Entry | What to do |
 |---|---|
 | `approve the map of <title>` | `nexus map show <system-id>`, then `nexus map approve <system-id>` (or redraw it with a note) |
+| `approve or split the map of <title>` | the same, and the map could also be split: see "The brief and the split" |
 | `look at the map of <title>` | the orchestrator has questions, a drawing failed, or two drawings in a row were rejected: `nexus system show <system-id>` |
 | `land <title>` | the shakedown passed: `nexus system land <system-id>` |
 | `run the shakedown of <title> again` | it passed, but Fleet HQ or the galaxy has moved since: `nexus shakedown run <system-id>` (at `highways` the fleet does this itself and the entry does not appear) |
@@ -47,6 +48,34 @@ expedition E-1: 0 of 2 landed; waiting for you: approve the map of CSV import (a
 | `answer <n> questions in <title>` | decisions on the system, its planets or its tasks: `nexus status` lists them |
 
 A passed shakedown now also opens a request to land the system, so it shows among the decisions like any other question. Landing answers it. Every answered decision records where the answer came from: the command line, the Bridge page, or (later) a conversation.
+
+## The brief and the split
+
+**The brief.** Your prospect's purpose says what you want. When the orchestrator draws the map of a prospect's system it also writes the system's **brief**: about a page on what is to be built and why, what the code holds today, what is in and out, and what "done" means. It arrives with the map (`nexus map show <system-id>` prints it first, as a `=== BRIEF ===` block), and approving the map approves the brief: from then on it is the system's brief, the one the shakedown reads the finished system against. (Survey crews are told their stream's mission and what the streams before it provide, not the brief.) To change it, redraw with a note, or edit the file from `nexus map show <system-id> --out <path>` and approve with `--file`. A map of a prospect's system without a brief is rejected like any other map that fails its check. Systems you create by hand keep the brief you gave them.
+
+**The split.** Sometimes the map shows that a prospect is more than one system's worth of work. Then `nexus system show <system-id>` (and the Bridge) says so under the waiting map:
+
+```
+  could be split: keep a, b (a group of its own)
+  could be split: keep c, d (a group of its own)
+  nexus map split S-2026-12-11-csv --keep <stream>...
+```
+
+A "group of its own" is a set of streams that depend on nothing outside the set; `(suggested: …)` is a split the orchestrator itself proposes, with its reason. To split, name the streams this system keeps:
+
+```
+nexus map split <system-id> --keep a b [--note "ship the import first"]
+```
+
+That is an answer to the waiting map, like a redraw: the orchestrator draws once more, this time a map of exactly the kept streams with a brief for only them, and it names a **prospect for the rest** (an id, a title, a purpose, and whether the rest builds on this system). The new map waits for you as before; `nexus map show` prints the prospect block at the end, and the line under the map reads `split: keeps a, b; the rest becomes prospect <id> (<title>)`. Nothing has been sighted yet.
+
+When you approve the split map, three things happen together: the kept streams get their planets, the rest is **sighted** as a prospect of its own (same sector unless it has been closed, building on whatever the original built on, plus the original itself if the orchestrator said so), and it goes **first on the frontier**. It is not in the expedition: send it with the next one, or reorder the frontier if it can wait.
+
+- You can edit the rest's id, title or purpose before approving: `nexus map show <system-id> --out <path>`, change the `=== PROSPECT … ===` block, `nexus map approve <system-id> --file <path>`. If the id was taken in the meantime the approval tells you to do exactly that.
+- You may only keep streams the map has, at least one and not all of them, and a kept stream's dependencies must be kept too.
+- A split map cannot be split again. To go back to the whole prospect, discard the map (`nexus map discard <system-id>`) and draw again.
+- A redraw with a note keeps the split; so does a drawing that ran out of fuel or was rejected and is drawn again.
+- No trust rung splits a map: it is always your answer. At `highways` the fleet draws a split drawing again after a fuel wait, as it does any drawing.
 
 ## Rules worth knowing
 
@@ -67,8 +96,8 @@ A passed shakedown now also opens a request to land the system, so it shows amon
 | `verdicts`, `roundabout` | you | as above, and the scheduler writes it if a crash left it unwritten |
 | `highways` | the scheduler, one per pass, in the expedition's order | as above |
 
-No rung sends an expedition, puts a prospect back, approves a map or lands a system. If the scheduler cannot open a prospect it says so on the Bridge (`the scheduler could not open <id>: …`), tries once more, and then leaves it until something about the expedition changes; opening it by hand works at any time.
+No rung sends an expedition, puts a prospect back, approves or splits a map, or lands a system. If the scheduler cannot open a prospect it says so on the Bridge (`the scheduler could not open <id>: …`), tries once more, and then leaves it until something about the expedition changes; opening it by hand works at any time.
 
 ## Not built yet
 
-This is part one. Planned for part two: the orchestrator writes each system's brief from the prospect and what has landed before it (today the brief is the title and the purpose as you wrote them); it proposes new prospects and changes to the frontier's order for you to accept or decline; it can split a prospect that turns out too large; and when an expedition returns it writes a debrief of what landed, what was put back and why.
+Planned next (the **course**): when an expedition returns the orchestrator writes a debrief of what landed, what was put back and why, proposes new prospects and changes to the frontier's order, and proposes the next expedition, all as one thing for you to read and one answer to give.

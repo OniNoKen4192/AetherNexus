@@ -152,3 +152,78 @@ test("the built Bridge contains the map controls and exact wording", async () =>
   assert.ok(!systemMap.includes("confirm("));
   assert.ok(!systemMap.includes("alert("));
 });
+
+test("map snapshots read split fields defensively and default older snapshots", () => {
+  const older = readMap("ready");
+  assert.equal(older.brief, null);
+  assert.deepEqual(older.split_choices, []);
+  assert.equal(older.split, null);
+
+  const split = {
+    kept: ["a", "b"], note: "ship ab first",
+    prospect: { id: "one-rest", title: "The rest", purpose: "Later", buildsOnThis: true },
+  };
+  const value = readMap("ready", {
+    brief: "Draw two coherent streams.",
+    split_choices: [
+      { keep: ["a", "b"], why: "group", reason: null },
+      { keep: "a", why: "suggested", reason: "bad" },
+    ],
+    split,
+  });
+  assert.equal(value.brief, "Draw two coherent streams.");
+  assert.deepEqual(value.split_choices, [{ keep: ["a", "b"], why: "group", reason: null }]);
+  assert.deepEqual(value.split, split);
+  assert.equal(readMap("ready", {
+    split: { kept: ["a"], note: null, prospect: { id: 3, title: "Bad", purpose: "Bad", buildsOnThis: true } },
+  }).split.prospect, null);
+});
+
+test("split choices use the exact page labels", () => {
+  const map = readMap("ready", { split_choices: [
+    { keep: ["a", "b"], why: "group", reason: null },
+    { keep: ["c", "d"], why: "group", reason: null },
+    { keep: ["a"], why: "suggested", reason: "a is useful alone" },
+    { keep: ["a"], why: "suggested", reason: "" },
+  ] });
+  assert.deepEqual(mapModule.splitChoices(map), [
+    { label: "Keep a, b (a group of its own)", keep: ["a", "b"] },
+    { label: "Keep c, d (a group of its own)", keep: ["c", "d"] },
+    { label: "Keep a (suggested: a is useful alone)", keep: ["a"] },
+    { label: "Keep a (suggested)", keep: ["a"] },
+  ]);
+});
+
+test("split commands trim optional notes", () => {
+  assert.deepEqual(mapModule.splitCommand("S-1", ["a", "b"], "  ship ab first  "), {
+    name: "map.split", body: { systemId: "S-1", keep: ["a", "b"], note: "ship ab first" },
+  });
+  assert.deepEqual(mapModule.splitCommand("S-1", ["a"]), {
+    name: "map.split", body: { systemId: "S-1", keep: ["a"] },
+  });
+  assert.deepEqual(mapModule.splitCommand("S-1", ["a"], "   "), {
+    name: "map.split", body: { systemId: "S-1", keep: ["a"] },
+  });
+});
+
+test("split summaries name the prospect only once it exists", () => {
+  const prospect = { id: "one-rest", title: "The rest", purpose: "Later", buildsOnThis: true };
+  assert.equal(mapModule.splitSummary(readMap("ready", {
+    split: { kept: ["a", "b"], note: null, prospect },
+  })), "Split: keeps a, b. The rest becomes prospect one-rest (The rest).");
+  assert.equal(mapModule.splitSummary(readMap("ready")), null);
+  assert.equal(mapModule.splitSummary(readMap("ready", {
+    split: { kept: ["a"], note: null, prospect: null },
+  })), null);
+});
+
+test("split map is an offered page action", () => {
+  assert.deepEqual(mapActionsOf({ map_actions: ["approve_map", "split_map", "bogus"] }), ["approve_map", "split_map"]);
+  assert.deepEqual(mapButtons(["split_map"], readMap("ready")), [
+    { action: "split_map", label: "Split…", needsNote: false },
+  ]);
+});
+
+test("mapCommand builds no command for a split: it never falls through to a discard", () => {
+  assert.throws(() => mapCommand("split_map", "S1"), /no command for 'split_map'/);
+});

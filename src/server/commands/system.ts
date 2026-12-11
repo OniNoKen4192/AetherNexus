@@ -19,7 +19,7 @@ export type PlanetView = Row & { moons: MoonView[] } & (
   | { stage?: undefined }
 );
 export type HqView = { delivered: number; streams: number };
-export type MapAction = "draw_map" | "redraw_map" | "approve_map" | "discard_map";
+export type MapAction = "draw_map" | "redraw_map" | "approve_map" | "split_map" | "discard_map";
 /** `check_landing`: a pull request is open; landing again asks after it. */
 export type SystemAction = "shakedown" | "land" | "land_anyway" | "check_landing";
 
@@ -43,7 +43,7 @@ export function systemActions(g: Galaxy, systemId: string): SystemAction[] {
 
 export { refuseIfLanded } from "./landed.js";
 
-/** What a person may do about the system's map right now, in this order: draw_map, redraw_map, approve_map, discard_map. */
+/** What a person may do about the system's map right now, in this order: draw_map, redraw_map, approve_map, split_map, discard_map. */
 export function mapActions(g: Galaxy, systemId: string): MapAction[] {
   const system = g.db.get<Row>("systems.byId", { id: systemId });
   if (!system) return [];
@@ -60,6 +60,7 @@ export function mapActions(g: Galaxy, systemId: string): MapAction[] {
   if (mayDraw && assigned.length === 0 && String(system["brief"] ?? "").trim() !== "" && !tree) actions.push("draw_map");
   if ((view.status === "ready" || view.status === "rejected" || view.status === "questions") && !tree) actions.push("redraw_map");
   if (view.status === "ready") actions.push("approve_map");
+  if (view.status === "ready" && system["prospect_id"] != null && view.split === null && view.streams.length >= 2 && !tree) actions.push("split_map");
   if (view.status === "ready" || view.status === "rejected" || view.status === "questions" || view.status === "failed"
     || (view.status === "none" && (view.ended !== null || view.unrecorded || pendingMapDecision))) actions.push("discard_map");
   return actions;

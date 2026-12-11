@@ -90,7 +90,7 @@ function ownerWaits(g: Galaxy, system: SystemRow): string[] {
   const waiting: string[] = [];
   const map = mapView(g, system.id);
   const systemDecisions = decisionsOn(g, "system", system.id);
-  if (map.status === "ready") waiting.push(`approve the map of ${title}`);
+  if (map.status === "ready") waiting.push(`${map.split_choices.length > 0 ? "approve or split" : "approve"} the map of ${title}`);
   else if (map.status === "questions" || map.status === "failed"
     || (map.status === "rejected" && systemDecisions.some((decision) => decision.kind === "map_rejected"))) waiting.push(`look at the map of ${title}`);
   const shakedown = shakedownView(g, system.id);

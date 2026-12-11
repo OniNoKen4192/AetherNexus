@@ -33,6 +33,19 @@ function draw(w, reply = good) {
   writeMap(w, w.system.systemId, reply);
   return nexus(w, "map", "draw", w.system.systemId, "--provider", "fake", "--quiet");
 }
+function setupProspect() {
+  const w = setup();
+  assert.equal(nexus(w, "prospect", "sight", "one", "--title", "One", "--purpose", "p").code, 0);
+  assert.equal(nexus(w, "expedition", "set-out", "one").code, 0);
+  const opened = nexus(w, "prospect", "open", "one", "--json");
+  assert.equal(opened.code, 0, opened.err);
+  w.system = JSON.parse(opened.out);
+  return w;
+}
+const four = () => [mapStream("a"), mapStream("b", { deps: ["a"] }), mapStream("c"), mapStream("d", { deps: ["c"] })];
+const whole = (more = {}) => mapReply({ brief: "Build all four.", streams: four(), ...more });
+const split = () => mapReply({ brief: "Build a and b.", streams: [mapStream("a"), mapStream("b", { deps: ["a"] })],
+  prospect: { id: "one-rest", title: "The rest", purpose: "what is left" } });
 
 test("10 map draw prints success and questions with their exit codes", () => {
   const w = setup();
@@ -231,5 +244,71 @@ test("22 failed drawing prints its failure", () => {
     const failed = nexus(w, "map", "draw", w.system.systemId, "--provider", "fake", "--quiet");
     assert.equal(failed.code, 1);
     assert.match(failed.out, /the drawing failed:/);
+  } finally { w.cleanup(); }
+});
+
+test("24 map split requires keep, refuses refuel, draws the kept streams, and shows the prospect", () => {
+  const w = setupProspect();
+  try {
+    assert.equal(draw(w, whole()).code, 0);
+    const missing = nexus(w, "map", "split", w.system.systemId, "--provider", "fake", "--quiet");
+    assert.notEqual(missing.code, 0);
+    assert.match(missing.err, /missing --keep/);
+    const refuel = nexus(w, "map", "split", w.system.systemId, "--keep", "a", "b", "--refuel", "--provider", "fake", "--quiet");
+    assert.equal(refuel.code, 2);
+    assert.match(refuel.err, /a drawing never refuels/);
+    writeMap(w, w.system.systemId, split());
+    const result = nexus(w, "map", "split", w.system.systemId, "--keep", "a", "b", "--note", "ship ab first", "--provider", "fake", "--quiet");
+    assert.equal(result.code, 0, result.err);
+    assert.match(normalize(result.out), /the rest would become prospect one-rest: approve the map to sight it/);
+    const shown = nexus(w, "map", "show", w.system.systemId);
+    assert.match(shown.out, /Build a and b\./);
+    assert.match(shown.out, /=== PROSPECT one-rest ===/);
+    const system = normalize(nexus(w, "system", "show", w.system.systemId).out);
+    assert.match(system, /  split: keeps a, b; the rest becomes prospect one-rest \(The rest\)/);
+    const approved = nexus(w, "map", "approve", w.system.systemId);
+    assert.equal(approved.code, 0, approved.err);
+    assert.match(normalize(approved.out), /  prospect one-rest sighted, first on the frontier\n$/);
+  } finally { w.cleanup(); }
+});
+
+test("25 system show prints group and suggested split choices with the split command", () => {
+  const grouped = setupProspect();
+  try {
+    assert.equal(draw(grouped, whole()).code, 0);
+    const shown = normalize(nexus(grouped, "system", "show", grouped.system.systemId).out);
+    assert.match(shown, /  could be split: keep a, b \(a group of its own\)/);
+    assert.match(shown, /  could be split: keep c, d \(a group of its own\)/);
+    assert.match(shown, new RegExp(`  nexus map split ${grouped.system.systemId} --keep <stream>\\.\\.\\.`));
+  } finally { grouped.cleanup(); }
+  const suggested = setupProspect();
+  try {
+    assert.equal(draw(suggested, mapReply({ brief: "Build a and b.", streams: [mapStream("a"), mapStream("b")],
+      split: { keep: ["a"], reason: "a is useful alone" } })).code, 0);
+    const shown = normalize(nexus(suggested, "system", "show", suggested.system.systemId).out);
+    assert.match(shown, /  could be split: keep a \(suggested: a is useful alone\)/);
+  } finally { suggested.cleanup(); }
+});
+
+test("26 usage includes map split", () => {
+  const w = setup();
+  try {
+    const usage = nexus(w, "help");
+    assert.match(normalize(usage.out + usage.err), /  map split <system-id> --keep <stream>\.\.\. \[--note <text>\] \[--provider <p>\] \[--override\] \[--quiet\]/);
+  } finally { w.cleanup(); }
+});
+
+test("27 system show says that a split stands while no split map is waiting, and how to go back", () => {
+  const w = setupProspect();
+  try {
+    assert.equal(draw(w, whole()).code, 0);
+    writeMap(w, w.system.systemId, mapReply({ brief: "Build a.", streams: [mapStream("a")], prospect: { id: "one-rest" } }));
+    const rejected = nexus(w, "map", "split", w.system.systemId, "--keep", "a", "b", "--provider", "fake", "--quiet");
+    assert.equal(rejected.code, 2, rejected.err);
+    const line = `  split standing: the drawing keeps a, b (nexus map discard ${w.system.systemId} goes back to the whole prospect)`;
+    assert.ok(normalize(nexus(w, "system", "show", w.system.systemId).out).split("\n").includes(line));
+    assert.ok(normalize(nexus(w, "status").out).split("\n").includes(line));
+    assert.equal(nexus(w, "map", "discard", w.system.systemId).code, 0);
+    assert.doesNotMatch(nexus(w, "system", "show", w.system.systemId).out, /split standing/);
   } finally { w.cleanup(); }
 });

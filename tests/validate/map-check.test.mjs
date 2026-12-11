@@ -4,7 +4,7 @@ import { mapCheck, parseMap, renderMap } from "../../dist/validate/map-check.js"
 import { mapReply, mapStream } from "../fixtures/map.mjs";
 
 const TRACKED = ["src/a/one.js", "src/a/two.js", "src/b/one.js", "src/shared/util.js", "docs/readme.md", "package.json"];
-const input = (over = {}) => ({ maxStreams: 6, takenStreams: [], tracked: TRACKED, unsurveyable: () => null, ...over });
+const input = (over = {}) => ({ maxStreams: 6, takenStreams: [], tracked: TRACKED, unsurveyable: () => null, mode: "plain", ...over });
 const check = (text, over) => mapCheck(parseMap(text), input(over));
 const one = (block, over) => check(mapReply({ streams: [block] }), over);
 const ids = (parsed) => parsed.streams.map((s) => s.id);
@@ -261,4 +261,168 @@ test("renderMap round-trips", () => {
   assert.deepEqual(mapCheck(p, input({ tracked: [] })), []);
   const q = parseMap(renderMap({ status: "QUESTIONS", overview: "", streams: [], questions: "Which parser?" }));
   assert.deepEqual([q.status, q.questions, q.findings, q.streams], ["QUESTIONS", "Which parser?", [], []]);
+});
+
+// ---- the brief, the split suggestion and the prospect block
+
+const { streamGroups, keepRefusal } = await import("../../dist/validate/map-check.js");
+const four = () => [mapStream("a"), mapStream("b", { deps: ["a"] }), mapStream("c"), mapStream("d", { deps: ["c"] })];
+const splitInput = (over = {}) => ({ mode: "split", splitFrom: { kept: ["a", "b"], patterns: ["src/a/**", "src/b/**"] }, prospectTaken: () => false, ...over });
+const splitMapText = (over = {}) => mapReply({ brief: "Build a and b.", streams: [mapStream("a"), mapStream("b", { deps: ["a"] })], prospect: { id: "rest" }, ...over });
+
+test("parseMap reads a brief, a split suggestion and a prospect block", () => {
+  const p = parseMap(mapReply({
+    brief: "Build the thing.\n\nIn two paragraphs.", streams: four(),
+    split: { keep: ["a", "b"], reason: "a and b are useful alone" },
+    prospect: { id: "rest", title: "The rest", purpose: "two\nlines", buildsOn: "this" },
+  }));
+  assert.deepEqual(p.findings, []);
+  assert.equal(p.brief, "Build the thing.\n\nIn two paragraphs.");
+  assert.deepEqual(p.split, { keep: ["a", "b"], reason: "a and b are useful alone" });
+  assert.deepEqual(p.prospect, { id: "rest", title: "The rest", purpose: "two\nlines", buildsOnThis: true });
+  assert.deepEqual(ids(p), ["a", "b", "c", "d"]); assert.equal(p.overview, "overview");
+});
+
+test("a text without the three blocks parses to an empty brief, no split and no prospect", () => {
+  const p = parseMap(mapReply({ streams: [mapStream("a")] }));
+  assert.equal(p.brief, ""); assert.equal(p.split, null); assert.equal(p.prospect, null);
+});
+
+test("renderMap writes the three blocks and parseMap reads them back; without them the text is as before", () => {
+  const streams = parseMap(mapReply({ streams: four() })).streams;
+  const m = { status: "DRAWN", overview: "why", streams, questions: "", brief: "Build it.", split: { keep: ["a", "b"], reason: "useful alone" }, prospect: { id: "rest", title: "The rest", purpose: "what is left\nover two lines", buildsOnThis: false } };
+  const back = parseMap(renderMap(m));
+  assert.deepEqual(back.findings, []);
+  assert.equal(back.brief, m.brief); assert.deepEqual(back.split, m.split); assert.deepEqual(back.prospect, m.prospect); assert.deepEqual(back.streams, streams);
+  const plain = { status: "DRAWN", overview: "why", streams, questions: "" };
+  assert.equal(renderMap({ ...plain, brief: "", split: null, prospect: null }), renderMap(plain));
+  assert.ok(!renderMap(plain).includes("BRIEF") && !renderMap(plain).includes("SPLIT") && !renderMap(plain).includes("PROSPECT"));
+});
+
+test("a status line inside a prospect block decides nothing", () => {
+  const p = parseMap(mapReply({ streams: [mapStream("a")], prospect: { id: "rest", purpose: "MAP: QUESTIONS\nis only text here" } }));
+  assert.equal(p.status, "DRAWN"); assert.deepEqual(p.findings, []);
+  assert.equal(p.prospect.purpose, "MAP: QUESTIONS\nis only text here");
+});
+
+test("the prospect block's own shape: two blocks, a block cut short, a Builds on that says neither", () => {
+  const block = (id, builds = "none") => [`=== PROSPECT ${id} ===`, "Title: T", "Purpose:", "p", `Builds on: ${builds}`, "=== END PROSPECT ==="].join("\n");
+  const base = mapReply({ streams: [mapStream("a")] });
+  const two = parseMap(`${base}\n${block("one")}\n${block("two")}\n`);
+  assert.deepEqual(two.findings, ["the text has two prospect blocks"]); assert.equal(two.prospect.id, "one");
+  const cut = parseMap(`${base}\n=== PROSPECT rest ===\nTitle: T\nPurpose:\np\nBuilds on: none\n`);
+  assert.deepEqual(cut.findings, ["prospect block rest has no end marker (the text was cut short)"]);
+  assert.deepEqual(parseMap(`${base}\n${block("rest", "the first one")}\n`).findings, ["prospect rest: 'Builds on' must be 'this' or 'none'"]);
+  assert.deepEqual(parseMap(`${base}\n=== PROSPECT rest ===\nTitle: T\nPurpose:\np\n=== END PROSPECT ===\n`).findings, ["prospect rest: 'Builds on' must be 'this' or 'none'"]);
+  assert.deepEqual(parseMap(`${base}\n  === BRIEF ===\n`).findings, ["unknown marker line: === BRIEF ==="]);
+});
+
+test("streamGroups gives the connected groups in map order", () => {
+  const s = (text) => parseMap(mapReply({ streams: text })).streams;
+  assert.deepEqual(streamGroups(s(four())), [["a", "b"], ["c", "d"]]);
+  assert.deepEqual(streamGroups(s([mapStream("a"), mapStream("b", { deps: ["a"] }), mapStream("c", { deps: ["b"] })])), [["a", "b", "c"]]);
+  assert.deepEqual(streamGroups(s([mapStream("x"), mapStream("y"), mapStream("z", { deps: ["x", "nowhere"] })])), [["x", "z"], ["y"]]);
+  assert.deepEqual(streamGroups([]), []);
+});
+
+test("keepRefusal says why a kept set is no split", () => {
+  const streams = parseMap(mapReply({ streams: four() })).streams;
+  assert.equal(keepRefusal(streams, []), "a split keeps at least one stream");
+  assert.equal(keepRefusal(streams, ["a", "a"]), "stream 'a' is named more than once");
+  assert.equal(keepRefusal(streams, ["a", "zz"]), "'zz' is not a stream of this map");
+  assert.equal(keepRefusal(streams, ["a", "b", "c", "d"]), "a split that keeps every stream is no split");
+  assert.equal(keepRefusal(streams, ["b"]), "b depends on a, which is not kept");
+  assert.equal(keepRefusal(streams, ["a", "b"]), null);
+  assert.equal(keepRefusal(streams, ["a"]), null, "a stream may be kept without what builds on it");
+});
+
+test("a prospect's map needs a brief, and its split suggestion must be one the owner could take", () => {
+  const p = { mode: "prospect" };
+  assert.deepEqual(check(mapReply({ streams: four() }), p), ["the map has no brief"]);
+  assert.deepEqual(check(mapReply({ brief: "Build it.", streams: four() }), p), []);
+  assert.deepEqual(check(mapReply({ brief: "Build it.", streams: four(), split: { keep: ["a", "b"], reason: "alone" } }), p), []);
+  assert.deepEqual(check(mapReply({ brief: "Build it.", streams: four(), split: { keep: ["b"], reason: "alone" } }), p), ["split: b depends on a, which is not kept"]);
+  assert.deepEqual(check(mapReply({ brief: "Build it.", streams: four(), split: { keep: [], reason: "alone" } }), p), ["the split block names no stream to keep"]);
+  assert.deepEqual(check(mapReply({ brief: "Build it.", streams: four(), prospect: { id: "rest" } }), p), ["a prospect block belongs only to a split map"]);
+});
+
+test("a split map passes with its brief, the kept streams and the prospect block", () => {
+  assert.deepEqual(check(splitMapText(), splitInput()), []);
+  assert.deepEqual(check(splitMapText({ streams: [mapStream("a")] }), splitInput()), ["'b': a kept stream is missing from the split map"]);
+});
+
+test("a split map is turned away for each thing it gets wrong", () => {
+  const kept = [mapStream("a"), mapStream("b", { deps: ["a"] })];
+  assert.deepEqual(check(mapReply({ brief: "B.", streams: kept }), splitInput()), ["a split map names the prospect for the rest: the prospect block is missing"]);
+  assert.deepEqual(check(splitMapText({ prospect: { id: "-rest" } }), splitInput()), ["prospect '-rest': not a valid id"]);
+  assert.deepEqual(check(splitMapText({ prospect: { id: "rest", title: "" } }), splitInput()), ["prospect 'rest': no title"]);
+  assert.deepEqual(check(splitMapText({ prospect: { id: "rest", purpose: "" } }), splitInput()), ["prospect 'rest': no purpose"]);
+  assert.deepEqual(check(splitMapText(), splitInput({ prospectTaken: (id) => id === "rest" })), ["prospect 'rest': a prospect already holds that id"]);
+  assert.deepEqual(check(splitMapText({ streams: [...kept, mapStream("c")] }), splitInput()), ["'c': not one of the kept streams (a, b)"]);
+  assert.deepEqual(check(splitMapText({ streams: [mapStream("a", { territory: ["src/a/**", "src/extra/**"] }), mapStream("b", { deps: ["a"] })] }), splitInput()),
+    ["a: territory 'src/extra/**' was not in the kept streams' territory"]);
+  assert.deepEqual(check(splitMapText({ split: { keep: ["a"], reason: "again" } }), splitInput()), ["a split map cannot suggest another split"]);
+  assert.deepEqual(check(mapReply({ streams: kept, prospect: { id: "rest" } }), splitInput()), ["the map has no brief"]);
+});
+
+test("a plain map with a brief and a split block has exactly the findings it has without them", () => {
+  const streams = [mapStream("a"), mapStream("b", { deps: ["a"], provides: "" })];
+  const without = check(mapReply({ streams }));
+  assert.deepEqual(check(mapReply({ streams, brief: "A habit.", split: { keep: ["b"], reason: "wrong, and ignored" } })), without);
+  assert.deepEqual(check(mapReply({ streams: four(), brief: "A habit.", split: { keep: [], reason: "" } })), []);
+  assert.deepEqual(check(mapReply({ streams: four(), prospect: { id: "rest" } })), ["a prospect block belongs only to a split map"]);
+});
+
+test("a split block that cannot be read for certain is a finding where a split counts, and nothing in a plain map", () => {
+  const withSplit = (lines) => `${mapReply({ brief: "B.", streams: four() })}\n=== SPLIT ===\n${lines.join("\n")}\n`;
+  const p = { mode: "prospect" };
+  assert.deepEqual(check(withSplit(["Keep: a, b", "Reason: first", "Keep: c, d"]), p), ["split: 'Keep' is given twice"]);
+  assert.deepEqual(parseMap(withSplit(["Keep: a, b", "Reason: first", "Keep: c, d"])).split.keep, ["a", "b"], "the first Keep stands");
+  assert.deepEqual(check(withSplit(["Keep: a,", "b", "Reason: r"]), p), ["split: text that belongs to no field: b"]);
+  assert.deepEqual(check(withSplit(["Keep: a, b", "Reason: one", "Reason: two"]), p), ["split: 'Reason' is given twice"]);
+  const twice = `${withSplit(["Keep: a, b", "Reason: r"])}=== SPLIT ===\nReason: again\n`;
+  assert.deepEqual(check(twice, p), ["the text has two split blocks", "split: 'Reason' is given twice"]);
+  for (const text of [withSplit(["Keep: a, b", "Reason: first", "Keep: c, d"]), withSplit(["Keep: a,", "b"]), twice]) assert.deepEqual(check(text), [], "plain");
+  assert.equal(parseMap(withSplit(["Keep: a, b", "Reason: r", "MAP: QUESTIONS"])).status, "DRAWN", "a status line inside the split block decides nothing");
+});
+
+test("two brief blocks are a finding wherever a brief counts", () => {
+  const text = `MAP: DRAWN\n=== BRIEF ===\none\n=== OVERVIEW ===\no\n${mapStream("a")}\n=== BRIEF ===\ntwo\n`;
+  assert.deepEqual(check(text, { mode: "prospect" }), ["the text has two brief blocks"]);
+  assert.deepEqual(check(text), []);
+});
+
+test("a prospect block that cannot be read for certain is a finding", () => {
+  const block = (lines) => `${mapReply({ brief: "B.", streams: [mapStream("a"), mapStream("b", { deps: ["a"] })] })}\n=== PROSPECT rest ===\n${lines.join("\n")}\n=== END PROSPECT ===\n`;
+  const f = (lines) => check(block(lines), splitInput());
+  assert.deepEqual(f(["Title: T", "Purpose:", "p", "Builds on: none", "Builds on: this"]), ["prospect rest: 'Builds on' is given twice"]);
+  assert.equal(parseMap(block(["Title: T", "Purpose:", "p", "Builds on: none", "Builds on: this"])).prospect.buildsOnThis, false, "the first stands");
+  assert.deepEqual(f(["Title: T", "Purpose:", "It", "Builds on: this", "more purpose", "Builds on: none"]), ["prospect rest: text that belongs to no field: more purpose", "prospect rest: 'Builds on' is given twice"]);
+  assert.deepEqual(f(["Title: T", "second line", "Purpose:", "p", "Builds on: none"]), ["prospect rest: the title is more than one line"]);
+  assert.deepEqual(f(["Title: T", "Purpose:", "p", "Title: sneaky", "Builds on: none"]), ["prospect rest: 'Title' is given twice"]);
+  assert.deepEqual(f(["loose text", "Title: T", "Purpose:", "p", "Builds on: none"]), ["prospect rest: text that belongs to no field: loose text"]);
+  assert.deepEqual(f(["Title: T", "Purpose:", "p", "Builds on: none", "trailing"]), ["prospect rest: text that belongs to no field: trailing"]);
+});
+
+test("a purpose or a reason that holds a field head does not round-trip silently", () => {
+  const streams = parseMap(mapReply({ streams: [mapStream("a"), mapStream("b", { deps: ["a"] })] })).streams;
+  const text = renderMap({ status: "DRAWN", overview: "o", streams, questions: "", brief: "B.", prospect: { id: "rest", title: "T", purpose: "first\nTitle: sneaky\nlast", buildsOnThis: false } });
+  assert.deepEqual(check(text, splitInput()), ["prospect rest: 'Title' is given twice", "prospect rest: text that belongs to no field: last"]);
+});
+
+test("a split map is never checked without what was split and the prospects that exist", () => {
+  assert.throws(() => check(splitMapText(), { mode: "split", splitFrom: { kept: ["a", "b"], patterns: ["src/a/**", "src/b/**"] } }), /checked against what was split/);
+  assert.throws(() => check(splitMapText(), { mode: "split", prospectTaken: () => false }), /checked against what was split/);
+});
+
+test("a prospect block inside a stream block, and the reverse, are findings", () => {
+  const inside = ["MAP: DRAWN", "=== STREAM a ===", "Mission: m", "=== PROSPECT rest ===", "Title: T", "=== END PROSPECT ===", "=== END STREAM ==="].join("\n");
+  assert.ok(parseMap(inside).findings.includes("prospect block rest starts inside stream block a"));
+  const reverse = ["MAP: DRAWN", "=== PROSPECT rest ===", "Title: T", "=== STREAM a ===", "Mission: m", "=== END STREAM ===", "=== END PROSPECT ==="].join("\n");
+  assert.ok(parseMap(reverse).findings.includes("stream block a starts inside prospect block rest"));
+});
+
+test("a plain map with a stream after an ignored split block keeps that stream", () => {
+  const text = `${mapReply({ streams: [mapStream("a")] })}\n=== SPLIT ===\nKeep: a\nReason: r\n${mapStream("b")}\n`;
+  assert.deepEqual(ids(parseMap(text)), ["a", "b"]); assert.deepEqual(check(text), []);
 });

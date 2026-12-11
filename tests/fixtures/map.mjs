@@ -22,12 +22,21 @@ export function mapStream(id, { mission = `do ${id}`, territory = [`src/${id}/**
   ].join("\n");
 }
 
-/** The reply text. streams: block texts (from mapStream). */
-export function mapReply({ status = "DRAWN", overview = "overview", streams = [], questions } = {}) {
+/**
+ * The reply text. streams: block texts (from mapStream).
+ *   brief     text for a `=== BRIEF ===` block before the overview
+ *   split     { keep: string[], reason } for a `=== SPLIT ===` suggestion
+ *   prospect  { id, title?, purpose?, buildsOn?: "this" | "none" } for the prospect block of a split map
+ * Left out, each writes nothing.
+ */
+export function mapReply({ status = "DRAWN", overview = "overview", streams = [], questions, brief, split, prospect } = {}) {
   return [
     ...(status ? [`MAP: ${status}`, ""] : []),
+    ...(brief !== undefined ? ["=== BRIEF ===", brief, ""] : []),
     "=== OVERVIEW ===", overview, "",
     ...streams.flatMap((block) => [block, ""]),
+    ...(split !== undefined ? ["=== SPLIT ===", `Keep: ${split.keep.join(", ")}`, `Reason: ${split.reason ?? ""}`, ""] : []),
+    ...(prospect !== undefined ? [`=== PROSPECT ${prospect.id} ===`, `Title: ${prospect.title ?? "The rest"}`, "Purpose:", prospect.purpose ?? "what is left", "", `Builds on: ${prospect.buildsOn ?? "none"}`, "=== END PROSPECT ===", ""] : []),
     ...(questions !== undefined ? ["=== QUESTIONS ===", questions, ""] : []),
   ].join("\n");
 }
@@ -43,10 +52,12 @@ export function scriptMap(w, systemId, reply, name = `map-${systemId}`, extra = 
 /**
  * A map of `streams` ({ id, deps?, tasks? }[]) for the system, plus, per stream, a survey that charts its tasks
  * (default: one task `<id>.01`) and an implement script per task, so a whole waterfall runs on the fake provider.
- * Each stream's territory is `src/<id>/**`. Returns the reply text.
+ * Each stream's territory is `src/<id>/**`. The reply carries a brief, so it serves a prospect's system too. Returns the reply text.
  */
 export function drawnWorld(w, systemId, streams) {
+  // The brief is what a system opened from a prospect must be told; a hand-made system's map ignores the block.
   const reply = mapReply({
+    brief: `Build ${streams.map((stream) => stream.id).join(", ")}.`,
     overview: `${streams.length} ${streams.length === 1 ? "stream" : "streams"}.`,
     streams: streams.map((stream) => mapStream(stream.id, { deps: stream.deps ?? [], provides: `src/${stream.id}/ and what it exports` })),
   });

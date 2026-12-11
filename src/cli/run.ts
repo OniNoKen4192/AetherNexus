@@ -16,7 +16,8 @@ import { dockCargo } from "../server/commands/dock.js";
 import { sendSupplies, sendTransfer, type TransferResult } from "../server/commands/transfer.js";
 import { replyMoon, cancelDelivery, retireShip, parkStaleMoon, recoverStrandedShips } from "../server/commands/park.js";
 import { sendSurvey, type SurveyResult } from "../server/commands/survey.js";
-import { approveMap, discardMap, drawMap, redrawMap, showMap, type MapResult } from "../server/commands/map.js";
+import { approveMap, discardMap, drawMap, redrawMap, showMap, splitMap, type MapResult } from "../server/commands/map.js";
+import { mapView } from "../server/commands/map-state.js";
 import { runShakedown, showShakedown } from "../server/commands/shakedown.js";
 import { landSystem } from "../server/commands/landing.js";
 import { setAutomationLevel } from "../server/commands/config.js";
@@ -52,6 +53,7 @@ const USAGE = `usage: nexus [--json] <command>
   survey send <planet-id> [--provider <p>] [--override] [--quiet]
   map draw <system-id> [--provider <p>] [--override] [--quiet]
   map redraw <system-id> --note <text> [--provider <p>] [--override] [--quiet]
+  map split <system-id> --keep <stream>... [--note <text>] [--provider <p>] [--override] [--quiet]
   map show <system-id> [--out <path>]
   shakedown run <system-id> [--provider <p>] [--override] [--quiet]
   shakedown show <system-id> [--out <path>]
@@ -152,7 +154,7 @@ function parse(argv: string[]) {
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, "mission-file": { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
         goal: { type: "string" }, purpose: { type: "string" }, "purpose-file": { type: "string" }, sector: { type: "string" }, "builds-on": { type: "string", multiple: true },
-        provider: { type: "string" }, note: { type: "string" }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
+        provider: { type: "string" }, note: { type: "string" }, keep: { type: "string", multiple: true }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
       },
     });
   } catch (e) { throw new Refusal((e as Error).message); }
@@ -243,7 +245,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     const r = status(g, c1);
     return out(r, () => [...(r.expedition?.status === "out" ? [r.expedition.line] : []), ...stopLines(r.stops), statusTable(r, (id) => String(g.db.get("ships.byId", { id })?.["name"] ?? id)), ...r.systems.flatMap((system) => {
       const shown = showSystem(g, String(system["id"]));
-      return ["", String(system["id"]), ...waterfallLines(shown)];
+      return ["", String(system["id"]), ...waterfallLines({ ...shown, systemId: String(system["id"]) })];
     })].join("\n"));
   }
   if (c0 === "events") {
@@ -296,7 +298,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "system show": {
       const r = showSystem(g, need(rest[0], "<system-id>"));
       const stops = status(g, String(r.system["id"])).stops;
-      return out(r, () => [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines(r)].join("\n"));
+      return out(r, () => [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines({ ...r, systemId: String(r.system["id"]) })].join("\n"));
     }
     case "system land": {
       const systemId = need(rest[0], "<system-id>");
@@ -344,14 +346,19 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       return;
     }
     case "map draw":
-    case "map redraw": {
+    case "map redraw":
+    case "map split": {
       if (o.refuel) throw new Refusal("a drawing never refuels");
       const systemId = need(rest[0], "<system-id>");
       const input = { systemId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) };
       const r = await interruptible((signal) => c1 === "redraw"
         ? redrawMap(g, { ...input, note: need(o.note, "--note"), signal })
-        : drawMap(g, { ...input, signal }));
-      out(r.value, () => mapLines(systemId, r.value).join("\n"));
+        : c1 === "split"
+          ? splitMap(g, { ...input, keep: [need(o.keep?.[0], "--keep"), ...(o.keep ?? []).slice(1), ...rest.slice(1)], ...(o.note ? { note: o.note } : {}), signal })
+          : drawMap(g, { ...input, signal }));
+      out(r.value, () => [...mapLines(systemId, r.value), ...(c1 === "split" && r.value.outcome === "drawn" && mapView(g, systemId).split?.prospect
+        ? [`the rest would become prospect ${mapView(g, systemId).split!.prospect!.id}: approve the map to sight it`]
+        : [])].join("\n"));
       if (r.value.outcome === "failed") process.exitCode = 1;
       else if (r.value.outcome !== "drawn") process.exitCode = 2;
       return;
@@ -394,7 +401,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       }
       const systemId = need(rest[0], "<system-id>");
       const r = approveMap(g, { systemId, ...(text !== undefined ? { text } : {}) });
-      return out(r, () => `${r.finished ? "assigning finished" : r.edited ? "map approved as edited" : "map approved"}: ${r.streams.join(", ")}${r.assigned.map((id) => `\n  planet assigned for stream ${id}`).join("")}`);
+      return out(r, () => `${r.finished ? "assigning finished" : r.edited ? "map approved as edited" : "map approved"}: ${r.streams.join(", ")}${r.assigned.map((id) => `\n  planet assigned for stream ${id}`).join("")}${r.sighted ? `\n  prospect ${r.sighted} sighted, first on the frontier` : ""}`);
     }
     case "map discard": {
       const systemId = need(rest[0], "<system-id>");

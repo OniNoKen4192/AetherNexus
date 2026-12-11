@@ -8,7 +8,11 @@ import { mapReply, mapStream, scriptMap } from "../fixtures/map.mjs";
 import { append, rowToEvent } from "../../dist/db/events.js";
 import { rebuild, dumpProjections } from "../../dist/db/rebuild.js";
 import { assignPlanet } from "../../dist/server/commands/assign.js";
-import { drawMap, approveMap, discardMap } from "../../dist/server/commands/map.js";
+import { drawMap, approveMap, discardMap, splitMap } from "../../dist/server/commands/map.js";
+import { mapView } from "../../dist/server/commands/map-state.js";
+import { openProspect } from "../../dist/server/commands/expedition.js";
+import { systemIdFor } from "../../dist/server/commands/system.js";
+import { sentWorld } from "../fixtures/frontier.mjs";
 import { parseMap } from "../../dist/validate/map-check.js";
 import { stopTraffic } from "../../dist/server/commands/traffic.js";
 import { setAutomationLevel } from "../../dist/server/commands/config.js";
@@ -236,4 +240,55 @@ test("10 highways includes roundabout and the four rungs are ordered", async () 
     assert.throws(() => setAutomationLevel(w.g, { level: "autopilot" }));
     stable(w);
   } finally { w.cleanup(); }
+});
+
+const four = () => [mapStream("a"), mapStream("b", { deps: ["a"] }), mapStream("c"), mapStream("d", { deps: ["c"] })];
+const splitReply = () => mapReply({ brief: "Build a and b.", streams: [mapStream("a"), mapStream("b", { deps: ["a"] })], prospect: { id: "one-rest" } });
+async function waitingProspectMap() {
+  const w = await sentWorld(["one"]);
+  openProspect(w.g, { id: "one" });
+  const systemId = systemIdFor("one");
+  scriptMap(w, systemId, mapReply({ brief: "Build all four.", streams: four() }));
+  assert.equal((await drawMap(w.g, { systemId })).outcome, "drawn");
+  return { ...w, systemId };
+}
+
+test("11 at highways a split drawing that hit the wall is drawn again as a split", async () => {
+  const w = await waitingProspectMap(); let running;
+  try {
+    scriptMap(w, w.systemId, splitReply(), undefined, { steps: [{ error: { classification: "rate_limited", message: "wall", resets_in_ms: 200 } }] });
+    assert.equal((await splitMap(w.g, { systemId: w.systemId, keep: ["a", "b"], note: "ship ab first" })).outcome, "out_of_fuel");
+    const untilTime = events(w).findLast((e) => e.kind === "fuel.exhausted").payload.until;
+    assert.deepEqual(actions(w, "highways"), []);
+    w.g.now = () => Date.parse(untilTime) + 1;
+    assert.deepEqual(actions(w, "highways"), [{ action: "draw_map", taskId: "", first: false, systemId: w.systemId }]);
+    for (const rung of ["manual", "verdicts", "roundabout"]) assert.deepEqual(actions(w, rung), []);
+    scriptMap(w, w.systemId, splitReply());
+    const from = maxId(w);
+    setAutomationLevel(w.g, { level: "highways" }); running = await pass(w);
+    await until(() => events(w).some((e) => e.id > from && e.kind === "map.drawn")); await sleep(50); await running.scheduler.settled();
+    const view = mapView(w.g, w.systemId);
+    assert.equal(view.status, "ready");
+    assert.deepEqual(view.split.kept, ["a", "b"]);
+    assert.equal(view.split.note, "ship ab first");
+    assert.equal(view.split.prospect.id, "one-rest");
+    assert.deepEqual(view.streams.map((s) => s.id), ["a", "b"]);
+    assert.equal(events(w).filter((e) => e.kind === "map.set_aside" && e.payload.outcome === "split").length, 1);
+    assert.equal(events(w).some((e) => e.kind === "prospect.sighted" && e.payload.id === "one-rest"), false);
+    stable(w);
+  } finally { if (running) await close(running); w.cleanup(); }
+});
+
+test("12 no pass ever plans a split: a map that could be split waits for its owner at every rung", async () => {
+  const w = await waitingProspectMap(); let running;
+  try {
+    assert.equal(mapView(w.g, w.systemId).split_choices.length, 2);
+    for (const rung of ["manual", "verdicts", "roundabout", "highways"]) assert.deepEqual(actions(w, rung), []);
+    const from = maxId(w);
+    setAutomationLevel(w.g, { level: "highways" }); running = await pass(w); await sleep(100); await running.scheduler.settled();
+    assert.deepEqual(events(w).filter((e) => e.id > from && (e.kind === "map.set_aside" || e.kind === "voyage.launched")), []);
+    assert.equal(mapView(w.g, w.systemId).status, "ready");
+    assert.equal(mapView(w.g, w.systemId).split, null);
+    stable(w);
+  } finally { if (running) await close(running); w.cleanup(); }
 });
