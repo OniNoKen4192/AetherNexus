@@ -69,7 +69,8 @@ export function expeditionFacts(g: Galaxy, expeditionId: string): ExpeditionFact
       }
     }
   }
-  const tokens = [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([provider, total]) => ({ provider, ...total }));
+  const tokens = [...totals].filter(([, total]) => total.input !== 0 || total.output !== 0)
+    .sort(([a], [b]) => a.localeCompare(b)).map(([provider, total]) => ({ provider, ...total }));
   return { expedition_id: expedition.id, set_out: expedition.set_out_ts, returned: expedition.returned_ts, prospects, splits, tokens };
 }
 
@@ -78,8 +79,8 @@ export function factsText(facts: ExpeditionFacts): string {
   for (const prospect of facts.prospects) {
     if (prospect.outcome === "put_back") lines.push(`${prospect.title} (${prospect.id}) was put back: ${prospect.note}`);
     else {
-      lines.push(`${prospect.title} (${prospect.id}) landed ${prospect.landed.slice(0, 10)}; the shakedown ${prospect.shakedown === "passed" ? "passed" : "had findings overruled by the owner"}; ${prospect.notes} notes.`);
-      for (const finding of prospect.overruled) lines.push(`Overruled finding: ${finding.finding}. Note: ${finding.note}`);
+      const overruled = prospect.overruled.map((finding) => ` Overruled finding: ${finding.finding}. Note: ${finding.note}.`).join("");
+      lines.push(`${prospect.title} (${prospect.id}) landed ${prospect.landed.slice(0, 10)}; the shakedown ${prospect.shakedown === "passed" ? "passed" : "had findings overruled by the owner"};${overruled} ${prospect.notes} notes.`);
     }
   }
   for (const split of facts.splits) lines.push(`${split.title} (${split.sighted}) split from ${split.from}.`);
