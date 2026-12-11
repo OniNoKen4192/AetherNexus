@@ -1,11 +1,12 @@
 import { rowToEvent, type NexusEvent } from "../../db/events.js";
 import type { Row } from "../../db/open.js";
-import type { MapStream } from "../../validate/map-check.js";
+import { streamGroups, type MapProspect, type MapStream } from "../../validate/map-check.js";
 import type { Galaxy } from "../galaxy.js";
 import { pidAlive } from "../lock.js";
 import type { Via } from "./via.js";
 
 export type MapStatus = "none" | "drawing" | "ready" | "rejected" | "questions" | "failed" | "approved";
+export type SplitChoice = { keep: string[]; why: "group" | "suggested"; reason: string | null };
 export type MapView = {
   status: MapStatus;
   voyage_id: string | null;
@@ -24,10 +25,12 @@ export type MapView = {
   stale: boolean;
   unrecorded: boolean;
   rejectionsInARow: number;
+  split_choices: SplitChoice[];
+  split: { kept: string[]; note: string | null; prospect: MapProspect | null } | null;
 };
 
 type Voyage = { id: string; provider: string | null; status: string; report: string | null; last_event_id: number };
-type System = { map_event_id: number | null; map_from: "orchestrator" | "hand" | null };
+type System = { map_event_id: number | null; map_from: "orchestrator" | "hand" | null; prospect_id: string | null };
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -114,6 +117,8 @@ export function mapView(g: Galaxy, systemId: string): MapView {
   const discarded = newestEvent?.kind === "map.set_aside" && newestEvent.payload["outcome"] === "discarded"
     && !launchedAfter(g, voyages.at(-1), newestEvent.id);
   const note = redrawNote(events);
+  const standingSplit = mapHistory(g, systemId).split;
+  const split = standingSplit ? { kept: standingSplit.kept, note: standingSplit.note, prospect: null } : null;
   const hasRecord = newestDocked ? events.some((event) => (event.kind === "map.drawn" || event.kind === "map.rejected") && event.payload["voyage_id"] === newestDocked.id) : false;
   const setAsideAfterDock = newestDocked ? events.some((event) => event.kind === "map.set_aside" && event.id > newestDocked.last_event_id) : false;
   const unrecorded = newestDocked !== undefined && !hasRecord && !setAsideAfterDock;
@@ -121,6 +126,7 @@ export function mapView(g: Galaxy, systemId: string): MapView {
     provider: null, streams: [] as (MapStream & { stage: number })[], overview: null, brief: null, findings: [] as string[], notes: [] as string[], note,
     edited: false, assigned: 0, map_from: system?.map_from === "orchestrator" ? "orchestrator" as const : "hand" as const,
     discarded, ended: null, stale: false, unrecorded, rejectionsInARow,
+    split_choices: [] as SplitChoice[], split,
   };
 
   if (system?.map_event_id != null) {
@@ -157,8 +163,23 @@ export function mapView(g: Galaxy, systemId: string): MapView {
     && (!deciding || newestVoyage.last_event_id > deciding.id) ? newestVoyage.status : null;
   if (deciding?.kind === "drawn") {
     const payload = deciding.event!.payload; const voyageId = typeof payload["voyage_id"] === "string" ? payload["voyage_id"] : null;
+    const suggested = object(payload["suggested"]);
+    const choices: SplitChoice[] = [];
+    const finalStreams = staged(streams(payload["streams"]));
+    if (system?.prospect_id != null && standingSplit === null && finalStreams.length >= 2) {
+      const groups = streamGroups(finalStreams);
+      if (groups.length > 1) for (const keep of groups) choices.push({ keep, why: "group", reason: null });
+      if (suggested && Array.isArray(suggested["keep"]) && typeof suggested["reason"] === "string") {
+        choices.push({ keep: strings(suggested["keep"]), why: "suggested", reason: suggested["reason"] });
+      }
+    }
+    const prospectRow = object(payload["prospect"]);
+    const prospect: MapProspect | null = prospectRow && typeof prospectRow["id"] === "string" && typeof prospectRow["title"] === "string"
+      && typeof prospectRow["purpose"] === "string" && typeof prospectRow["buildsOnThis"] === "boolean"
+      ? { id: prospectRow["id"], title: prospectRow["title"], purpose: prospectRow["purpose"], buildsOnThis: prospectRow["buildsOnThis"] } : null;
     return { ...common, status: "ready", voyage_id: voyageId, provider: voyageProvider(voyages, voyageId), streams: staged(streams(payload["streams"])),
-      overview: typeof payload["overview"] === "string" ? payload["overview"] : null,
+      overview: typeof payload["overview"] === "string" ? payload["overview"] : null, split_choices: choices,
+      split: split ? { ...split, prospect } : null,
       brief: typeof payload["brief"] === "string" ? payload["brief"] : null, notes: strings(payload["notes"]), ended };
   }
   if (deciding?.kind === "rejected") {
@@ -173,13 +194,17 @@ export function mapView(g: Galaxy, systemId: string): MapView {
   return { ...common, status: "none", voyage_id: null, ended };
 }
 
-export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: string; streams: MapStream[]; brief?: string } | null; note: string | null; findings: string[]; questions: string[] } {
+export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: string; streams: MapStream[]; brief?: string } | null; note: string | null; findings: string[]; questions: string[];
+  split: { kept: string[]; patterns: string[]; note: string | null } | null } {
   const all = g.db.all<Row>("events.mapBySystem", { system_id: systemId }).map(rowToEvent);
   const discardAt = newestMatching(all, (event) => event.kind === "map.set_aside" && event.payload["outcome"] === "discarded")?.id ?? 0;
   const events = all.filter((event) => event.id > discardAt);
   const drawn = newestMatching(events, (event) => event.kind === "map.drawn");
   const check = newestMatching(events, (event) => event.kind === "map.rejected" && event.payload["kind"] === "check");
   const question = newestMatching(events, (event) => event.kind === "map.rejected" && event.payload["kind"] === "questions");
+  const splitEvent = newestMatching(events, (event) => event.kind === "map.set_aside" && event.payload["outcome"] === "split");
+  const split = splitEvent ? { kept: strings(splitEvent.payload["kept"]), patterns: strings(splitEvent.payload["patterns"]),
+    note: typeof splitEvent.payload["note"] === "string" ? splitEvent.payload["note"] : null } : null;
   const lastMap = drawn ? {
     overview: typeof drawn.payload["overview"] === "string" ? drawn.payload["overview"] : "",
     streams: streams(drawn.payload["streams"]),
@@ -190,6 +215,7 @@ export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: 
     note: redrawNote(all),
     findings: check && (!drawn || check.id > drawn.id) ? strings(check.payload["findings"]) : [],
     questions: question && (!drawn || question.id > drawn.id) ? strings(question.payload["findings"]) : [],
+    split,
   };
 }
 
@@ -206,13 +232,15 @@ export function clearMapTrouble(g: Galaxy, systemId: string, outcome: string, vi
   return events;
 }
 
-export function setMapAside(g: Galaxy, systemId: string, outcome: "redrawn" | "discarded" | "by_hand", via: Via, note?: string): NexusEvent[] {
-  const view = mapView(g, systemId); const trouble = clearMapTrouble(g, systemId, outcome, via);
+export function setMapAside(g: Galaxy, systemId: string, outcome: "redrawn" | "discarded" | "by_hand" | "split", via: Via, note?: string,
+  split?: { kept: string[]; patterns: string[] }): NexusEvent[] {
+  const view = mapView(g, systemId); const trouble = clearMapTrouble(g, systemId, outcome === "split" ? "redrawn" : outcome, via);
   const stands = view.status === "ready" || view.status === "rejected" || view.status === "questions" || view.status === "failed"
-    || view.unrecorded || view.ended !== null || trouble.length > 0 || outcome === "redrawn";
+    || view.unrecorded || view.ended !== null || trouble.length > 0 || outcome === "redrawn" || outcome === "split";
   if (!stands) return [];
   const trimmed = typeof note === "string" ? note.trim() : "";
-  return [{ kind: "map.set_aside", system_id: systemId, payload: { outcome, ...(trimmed ? { note: trimmed } : {}) } }, ...trouble];
+  return [{ kind: "map.set_aside", system_id: systemId, payload: { outcome,
+    ...(outcome === "split" ? { kept: split?.kept ?? [], patterns: split?.patterns ?? [] } : {}), ...(trimmed ? { note: trimmed } : {}) } }, ...trouble];
 }
 
 export function pendingSystemTree(g: Galaxy, systemId: string): { id: number; reasoning: string } | undefined {
@@ -224,7 +252,11 @@ export function pendingSystemTree(g: Galaxy, systemId: string): { id: number; re
 export function mapLine(view: MapView): string {
   if (view.status === "approved") return view.assigned === view.streams.length ? "map approved" : `map approved, ${view.assigned} of ${view.streams.length} planets assigned`;
   if (view.status === "drawing") return `drawing the map (${view.provider})`;
-  if (view.status === "ready") return "map ready for approval";
+  if (view.status === "ready") {
+    if (view.split?.prospect) return `map ready for approval (split: ${view.split.prospect.id} goes to the frontier)`;
+    if (view.split_choices.length > 0) return "map ready for approval (could be split)";
+    return "map ready for approval";
+  }
   if (view.status === "rejected") return view.findings[0] ? `map rejected: ${view.findings[0]}` : "map rejected";
   if (view.status === "questions") return view.findings[0] ? `the orchestrator has questions: ${view.findings[0]}` : "the orchestrator has questions";
   if (view.status === "failed") return `the drawing failed: ${view.findings[0] ?? "unknown"}`;

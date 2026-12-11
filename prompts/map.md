@@ -36,7 +36,7 @@ A stream is one line of work that a separate crew builds on a branch of its own.
 - **Refer to code by path and name, never by line number.** Lines move before the work starts.
 - **Stream ids are short and plain**: lower-case letters, digits, `-` and `.`, such as `parser` or `api-client`. Each id is used once.
 
-## When the brief cannot be cut
+{{split_rules}}## When the brief cannot be cut
 
 If the brief cannot be cut without an answer from the owner (two readings that lead to different maps, a decision only the owner can make), do not guess. Answer `MAP: QUESTIONS` and ask, one question per line. Asking is the useful answer: the owner replies with a note and the map is drawn again. A reply with questions draws nothing, whatever else it contains.
 
@@ -76,7 +76,7 @@ Provides:
 nothing
 === END STREAM ===
 
-Every stream block has all four parts: `Mission:`, `Territory:` with one `- <glob>` line per pattern, a `Depends on:` line (stream ids separated by commas, or `none`), and `Provides:`.
+{{split_shape}}Every stream block has all four parts: `Mission:`, `Territory:` with one `- <glob>` line per pattern, a `Depends on:` line (stream ids separated by commas, or `none`), and `Provides:`.
 
 Or, when the brief cannot be cut:
 

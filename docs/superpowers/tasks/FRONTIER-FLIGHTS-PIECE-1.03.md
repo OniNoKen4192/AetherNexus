@@ -205,3 +205,29 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — accepted deviation
+- **Original sha256**: 29c2bc912198488f1048aa8dec9b5d767181222cd9b85465d8a949dc7b776f74
+- **Verdict ref**: FIX (round 0 review), FRONTIER-FLIGHTS-PIECE-1.03, lanes-reviewer
+- **Deviation**: `tests/server/map-state.test.mjs` (not in Touch) gained `split: null` in two deep-equals of `mapHistory`'s whole result, both in test "10. drawing history keeps only unanswered facts since discard" (lines 160 and 163). The Interfaces note said "that ONE expectation".
+- **Reason accepted**: Do-NOT-touch exception (b) allows the edit without a count; "ONE" was the spec author's imprecision (controller's ruling). The file's diff is nothing but those two additions.
+- **Affected paths**: tests/server/map-state.test.mjs
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-11 — accepted deviation
+- **Original sha256**: 29c2bc912198488f1048aa8dec9b5d767181222cd9b85465d8a949dc7b776f74
+- **Verdict ref**: FIX (round 0 review), FRONTIER-FLIGHTS-PIECE-1.03, lanes-reviewer
+- **Deviation**: three criteria are asserted more loosely than worded. Criterion 4: the resolved decision is found by its outcome `redrawn`, not by kind `approve_map`. Criterion 9: the two group choices after a discard are compared by `keep` only. Criterion 10: the rebuild check runs at the end of every world, after one further refused `splitMap` in criterion 4's world.
+- **Reason accepted**: in each case a regression in the behaviour still fails the test as written; the refused call writes nothing.
+- **Affected paths**: tests/server/map-split.test.mjs
+- **Acceptance criteria**: unchanged for 4, 9 and 10. The gaps at 7(b) and 7(c) are not accepted; see FRONTIER-FLIGHTS-PIECE-1.03-FIX1.
+
+### A3 — 2026-12-11 — accepted deviation
+- **Original sha256**: 29c2bc912198488f1048aa8dec9b5d767181222cd9b85465d8a949dc7b776f74
+- **Verdict ref**: FIX (round 0 review), FRONTIER-FLIGHTS-PIECE-1.03, lanes-reviewer
+- **Deviation**: in `src/server/commands/map.ts`, `brief_shape` in mode split reads "The brief for the kept streams."; the module-private `historyText`, `mapPrompt` and `draw` each take one optional extra parameter (`plannedSplit` / `splitKeep`), so the split drawing's own prompt names the kept streams before `map.set_aside` exists.
+- **Reason accepted**: the prompt is built before the launch transaction that writes the set-aside, so the planned split must be handed in. Exported signatures match the spec. The wording follows "the brief covers only what stays".
+- **Affected paths**: src/server/commands/map.ts
+- **Acceptance criteria**: unchanged
