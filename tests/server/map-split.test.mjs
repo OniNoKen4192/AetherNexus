@@ -6,7 +6,7 @@ import { rowToEvent } from "../../dist/db/events.js";
 import { dumpProjections, rebuild } from "../../dist/db/rebuild.js";
 import { openProspect } from "../../dist/server/commands/expedition.js";
 import { approveMap, discardMap, drawMap, redrawMap, splitMap } from "../../dist/server/commands/map.js";
-import { mapLine, mapView } from "../../dist/server/commands/map-state.js";
+import { mapHistory, mapLine, mapView } from "../../dist/server/commands/map-state.js";
 import { Refusal } from "../../dist/server/errors.js";
 import { mapActions, systemIdFor } from "../../dist/server/commands/system.js";
 import { sentWorld } from "../fixtures/frontier.mjs";
@@ -164,4 +164,77 @@ test("a standing split survives fuel loss, rejection, and a later redraw note", 
   const prompts = watch(redrawn); scriptMap(redrawn, redrawn.systemId, splitReply());
   assert.equal((await redrawMap(redrawn.g, { systemId: redrawn.systemId, note: "smaller brief" })).outcome, "drawn");
   assert.match(prompts[0], /ship ab first/); assert.match(prompts[0], /smaller brief/); finish(redrawn);
+});
+
+test("a discard that lands while a split reply is being recorded wins: nothing is recorded", async () => {
+  const w = await waitingWorld();
+  scriptMap(w, w.systemId, splitReply());
+  const planning = w.g.config.planning; const max = planning.max_streams; let fired = false;
+  Object.defineProperty(planning, "max_streams", { configurable: true, get() {
+    if (!fired) {
+      const v = mapView(w.g, w.systemId);
+      if (v.unrecorded && v.status !== "drawing") { fired = true; discardMap(w.g, { systemId: w.systemId }); }
+    }
+    return max;
+  } });
+  await assert.rejects(splitMap(w.g, { systemId: w.systemId, keep: ["a", "b"], note: "ship ab first" }),
+    (error) => error instanceof Refusal && error.message.endsWith("was set aside before it was recorded"));
+  assert.equal(fired, true);
+  const discarded = asides(w).find((event) => event.payload.outcome === "discarded");
+  assert.ok(discarded);
+  assert.deepEqual(events(w).filter((event) => event.id > discarded.id && (event.kind === "map.drawn" || event.kind === "map.rejected")), []);
+  assert.equal(mapView(w.g, w.systemId).status, "none");
+  assert.equal(mapView(w.g, w.systemId).split, null);
+  assert.equal(mapActions(w.g, w.systemId).includes("approve_map"), false);
+  assert.equal(mapActions(w.g, w.systemId).includes("split_map"), false);
+  finish(w);
+});
+
+test("a discard that lands while a split reply is being turned away wins: nothing is recorded", async () => {
+  const w = await waitingWorld();
+  scriptMap(w, w.systemId, splitReply({ streams: [mapStream("a"), mapStream("b", { deps: ["a"] }), mapStream("c")] }));
+  const planning = w.g.config.planning; const max = planning.max_streams; let fired = false;
+  Object.defineProperty(planning, "max_streams", { configurable: true, get() {
+    if (!fired) {
+      const v = mapView(w.g, w.systemId);
+      if (v.unrecorded && v.status !== "drawing") { fired = true; discardMap(w.g, { systemId: w.systemId }); }
+    }
+    return max;
+  } });
+  await assert.rejects(splitMap(w.g, { systemId: w.systemId, keep: ["a", "b"] }),
+    (error) => error instanceof Refusal && error.message.endsWith("was set aside before it was recorded"));
+  assert.equal(fired, true);
+  const discarded = asides(w).find((event) => event.payload.outcome === "discarded");
+  assert.ok(discarded);
+  assert.deepEqual(events(w).filter((event) => event.id > discarded.id && (event.kind === "map.drawn" || event.kind === "map.rejected")), []);
+  assert.equal(mapView(w.g, w.systemId).status, "none");
+  assert.equal(mapView(w.g, w.systemId).split, null);
+  assert.equal(mapActions(w.g, w.systemId).includes("approve_map"), false);
+  assert.equal(mapActions(w.g, w.systemId).includes("split_map"), false);
+  assert.deepEqual(mapHistory(w.g, w.systemId).findings, []);
+  finish(w);
+});
+
+test("after a rejection and after a redraw the split still stands and the next map is checked as a split map", async () => {
+  const rejected = await waitingWorld();
+  scriptMap(rejected, rejected.systemId, splitReply({ streams: [mapStream("a")] }));
+  assert.equal((await splitMap(rejected.g, { systemId: rejected.systemId, keep: ["a", "b"] })).outcome, "rejected");
+  scriptMap(rejected, rejected.systemId, splitReply());
+  assert.equal((await drawMap(rejected.g, { systemId: rejected.systemId })).outcome, "drawn");
+  assert.deepEqual(mapView(rejected.g, rejected.systemId).split, { kept: ["a", "b"], note: null,
+    prospect: { id: "one-rest", title: "The rest", purpose: "what is left", buildsOnThis: false } });
+  finish(rejected);
+
+  const redrawn = await waitingWorld();
+  scriptMap(redrawn, redrawn.systemId, splitReply());
+  assert.equal((await splitMap(redrawn.g, { systemId: redrawn.systemId, keep: ["a", "b"], note: "ship ab first" })).outcome, "drawn");
+  scriptMap(redrawn, redrawn.systemId, splitReply());
+  assert.equal((await redrawMap(redrawn.g, { systemId: redrawn.systemId, note: "smaller brief" })).outcome, "drawn");
+  assert.equal(mapView(redrawn.g, redrawn.systemId).split.prospect.id, "one-rest");
+  assert.equal(mapLine(mapView(redrawn.g, redrawn.systemId)), "map ready for approval (split: one-rest goes to the frontier)");
+  scriptMap(redrawn, redrawn.systemId, wholeReply());
+  const result = await redrawMap(redrawn.g, { systemId: redrawn.systemId, note: "all of it" });
+  assert.equal(result.outcome, "rejected");
+  assert.ok(result.findings.includes("'c': not one of the kept streams (a, b)"));
+  finish(redrawn);
 });

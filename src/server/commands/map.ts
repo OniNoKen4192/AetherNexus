@@ -81,8 +81,8 @@ function modeOf(g: Galaxy, systemId: string): "plain" | "prospect" | "split" {
 
 /** What the map check is told about this system as it stands now. */
 function checkInput(g: Galaxy, systemId: string): MapCheckInput {
-  const mode = modeOf(g, systemId);
   const split = mapHistory(g, systemId).split;
+  const mode = split !== null ? "split" : loadSystem(g, systemId).prospect_id === null ? "plain" : "prospect";
   return {
     maxStreams: g.config.planning.max_streams,
     takenStreams: assignedPlanets(g, systemId).map((planet) => planet.stream_id).filter((id): id is string => id !== null),
@@ -310,6 +310,11 @@ function recordedFor(g: Galaxy, systemId: string, voyageId: string): MapResult |
   return { outcome: "drawn", voyageId, streams: (ev.payload["streams"] as unknown[]).length, notes: (ev.payload["notes"] as string[] | undefined) ?? [], decisionId: waiting?.id ?? 0 };
 }
 
+/** Whether this drawing was set aside after it came back. */
+function setAsideAfterDock(g: Galaxy, systemId: string, voyage: VoyageRow): boolean {
+  return mapEvents(g, systemId).some((e) => e.kind === "map.set_aside" && e.id > (voyage.last_event_id ?? 0));
+}
+
 /**
  * One transaction: the rejection and, when the owner must look, the decision (questions at once; check findings the
  * second time in a row). Written once however often it is called. `also` is written with it (the answer to a tree question).
@@ -319,6 +324,8 @@ function rejectMap(g: Galaxy, system: SystemRow, voyageId: string, kind: "check"
   let decision = false; let written = false;
   appendAll(g.db, () => {
     if (recordedFor(g, system.id, voyageId)) return [];
+    const voyage = g.db.get<VoyageRow>("voyages.byId", { id: voyageId });
+    if (voyage && setAsideAfterDock(g, system.id, voyage)) throw new Refusal(`the drawing '${voyageId}' was set aside before it was recorded`);
     written = true;
     const row = mapView(g, system.id).rejectionsInARow;
     const events: NexusEvent[] = [{ kind: "map.rejected", ...scope, voyage_id: voyageId, payload: { voyage_id: voyageId, kind, findings } }];
@@ -347,8 +354,7 @@ export function recordMap(g: Galaxy, systemId: string, voyageId: string): MapRes
   if (!voyage || voyage.role !== "map" || voyage.system_id !== systemId || voyage.status !== "docked") throw new Refusal(`voyage '${voyageId}' is not a drawing of the map of ${nameOf(system)} that came back`);
   const before = recordedFor(g, systemId, voyageId);
   if (before) return before;
-  const aside = mapEvents(g, systemId).some((e) => e.kind === "map.set_aside" && e.id > (voyage.last_event_id ?? 0));
-  if (aside) throw new Refusal(`the drawing '${voyageId}' was set aside before it was recorded`);
+  if (setAsideAfterDock(g, systemId, voyage)) throw new Refusal(`the drawing '${voyageId}' was set aside before it was recorded`);
 
   let raw = "";
   try { raw = String((JSON.parse(voyage.report ?? "null") as MapReport | null)?.raw ?? ""); } catch { raw = ""; }
@@ -359,15 +365,17 @@ export function recordMap(g: Galaxy, systemId: string, voyageId: string): MapRes
     const questions = lines(parsed.questions);
     return rejectMap(g, system, voyageId, "questions", questions.length ? questions : ["the orchestrator has questions but named none"]);
   }
-  const findings = mapCheck(parsed, checkInput(g, systemId));
+  const input = checkInput(g, systemId);
+  const findings = mapCheck(parsed, input);
   if (findings.length > 0) return rejectMap(g, system, voyageId, "check", findings);
 
   // A reply that draws and still says something under QUESTIONS is drawn; what it said is kept beside the map.
   const notes = lines(parsed.questions);
-  const mode = modeOf(g, systemId);
+  const mode = input.mode;
   let decisionId = 0;
   const rows = appendAll(g.db, () => {
     if (recordedFor(g, systemId, voyageId)) return [];
+    if (setAsideAfterDock(g, systemId, voyage)) throw new Refusal(`the drawing '${voyageId}' was set aside before it was recorded`);
     const view = mapView(g, systemId);
     if (view.status === "approved" || view.status === "drawing") throw new Refusal(`the map of ${nameOf(system)} has moved on: the drawing '${voyageId}' is not recorded`);
     return [
