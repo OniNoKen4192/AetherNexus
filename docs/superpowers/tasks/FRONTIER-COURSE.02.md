@@ -199,3 +199,13 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — accepted deviation
+- **Original sha256**: a74110e546c5c395df23c4bb71025b1e61e006f470fa48a58f48b490352279a1
+- **Verdict ref**: FIX (round 0), FRONTIER-COURSE.02, lanes-reviewer
+- **Deviation**: Round 0 came back BLOCKED: the spec required the new closed-sector rule on `amendProspect` and also that `tests/server/frontier.test.mjs` pass unedited, while that file's test "a closed sector is accepted when a prospect is amended" asserted the old behaviour. The controller ruled that the rule stands and replaced that one test with "a prospect cannot be moved into a closed sector; one already there stays and can be amended". The delegate did not edit the file.
+- **Reason accepted**: the rule is the approved design (`docs/superpowers/specs/2026-12-11-frontier-flights-design.md` §7.3, "Closed sectors"); the replaced test asserted exactly what the design removes; the replacement asserts the design's wording, including that a prospect already in a sector closed later stays and can be amended.
+- **Affected paths**: `tests/server/frontier.test.mjs` (that one test and nothing else)
+- **Acceptance criteria**: criterion 13 reads "the five existing test files pass, unedited apart from that one test"; all others unchanged.
