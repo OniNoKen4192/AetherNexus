@@ -1,7 +1,7 @@
 import { append, appendAll, rowToEvent, type NexusEvent } from "../../db/events.js";
 import type { AgentEvent, MapReport } from "../../providers/adapter.js";
 import { pipelineAllowlist } from "../../validate/gate.js";
-import { mapCheck, parseMap, renderMap, type MapCheckInput, type MapStream, type ParsedMap } from "../../validate/map-check.js";
+import { keepRefusal, mapCheck, parseMap, renderMap, type MapCheckInput, type MapStream, type ParsedMap } from "../../validate/map-check.js";
 import { promptPath, refuseIfAtCap, refuseIfSkyFull, renderPrompt, runVoyage, systemFailEvents } from "../dispatch.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
@@ -75,17 +75,22 @@ export function mapRefusal(g: Galaxy, systemId: string, opts: { redraw?: boolean
 
 /** Which map form this system uses. */
 function modeOf(g: Galaxy, systemId: string): "plain" | "prospect" | "split" {
+  if (mapHistory(g, systemId).split !== null) return "split";
   return loadSystem(g, systemId).prospect_id === null ? "plain" : "prospect";
 }
 
 /** What the map check is told about this system as it stands now. */
 function checkInput(g: Galaxy, systemId: string): MapCheckInput {
+  const mode = modeOf(g, systemId);
+  const split = mapHistory(g, systemId).split;
   return {
     maxStreams: g.config.planning.max_streams,
     takenStreams: assignedPlanets(g, systemId).map((planet) => planet.stream_id).filter((id): id is string => id !== null),
     tracked: trackedAtHq(g, systemId),
     unsurveyable: (streamId) => streamClash(g, systemId, streamId) ?? heldElsewhere(g, systemId, streamId),
-    mode: modeOf(g, systemId),
+    mode,
+    ...(mode === "split" && split ? { splitFrom: { kept: split.kept, patterns: split.patterns },
+      prospectTaken: (id: string) => g.db.get("prospects.byId", { id }) !== undefined } : {}),
   };
 }
 
@@ -101,10 +106,12 @@ function heldElsewhere(g: Galaxy, systemId: string, streamId: string): string | 
 }
 
 /** What a drawing after the first is told: everything the system's history holds since the last discard. */
-function historyText(g: Galaxy, systemId: string, note: string | undefined): string {
+function historyText(g: Galaxy, systemId: string, note: string | undefined, plannedSplit?: { kept: string[]; note: string | null }): string {
   const history = mapHistory(g, systemId);
   const said = note ?? history.note;
   const parts: string[] = [];
+  const split = plannedSplit ?? history.split;
+  if (split) parts.push(`### The owner split this map\n\nKept streams: ${split.kept.join(", ")}${split.note ? `\n\n${split.note}` : ""}`);
   if (history.lastMap) parts.push(`### The last map that came back\n\n${renderMap({ status: "DRAWN", overview: history.lastMap.overview, streams: history.lastMap.streams, questions: "",
     ...(Object.hasOwn(history.lastMap, "brief") ? { brief: history.lastMap.brief! } : {}) }).trim()}`);
   if (said) parts.push(`### The owner's note\n\n${said}`);
@@ -114,21 +121,31 @@ function historyText(g: Galaxy, systemId: string, note: string | undefined): str
   return `## What came before\n\nThis is not the first drawing of this map. This map must answer all of it.\n\n${parts.join("\n\n")}\n`;
 }
 
-function mapPrompt(g: Galaxy, system: SystemRow, note: string | undefined): string {
+function mapPrompt(g: Galaxy, system: SystemRow, note: string | undefined, plannedSplit?: { kept: string[]; note: string | null }): string {
   const exclusions = [...new Set([...pipelineAllowlist(g.config.pipeline), ...g.config.routing.security_routed, ...g.config.routing.do_not_touch])];
-  const mode = modeOf(g, system.id);
-  const prospect = mode === "prospect" ? g.db.all<ProspectRow>("prospects.bySystem", { system_id: system.id })[0] : undefined;
+  const mode = plannedSplit ? "split" : modeOf(g, system.id);
+  const prospect = mode !== "plain" ? g.db.all<ProspectRow>("prospects.bySystem", { system_id: system.id })[0] : undefined;
+  const split = plannedSplit ?? mapHistory(g, system.id).split;
+  const splitRules = mode === "prospect"
+    ? `## Splitting the map\n\nWhen the kept streams are worth landing by themselves, you may add an \`=== SPLIT ===\` block after the streams with \`Keep: <stream ids>\` and \`Reason:\`. Every stream a kept stream depends on must be kept too. This is a suggestion the owner may take or leave.\n\n`
+    : mode === "split" ? `## The split\n\nThe owner split this map. Draw only the kept streams (${split!.kept.join(", ")}), under their own ids. A territory may use only patterns those streams already had. The brief covers only what stays. Add exactly one \`=== PROSPECT <new id> ===\` block for everything left out, with \`Title:\`, \`Purpose:\` written for someone who has not seen this map, and \`Builds on: this\` when the rest needs this work landed first, or \`Builds on: none\` otherwise. Do not suggest another split.\n\n` : "";
+  const splitShape = mode === "prospect"
+    ? `[Optional, only when suggesting a split:]\n=== SPLIT ===\nKeep: first-stream-id\nReason: Why the kept streams are worth landing by themselves.\n\n`
+    : mode === "split" ? `=== PROSPECT new-prospect-id ===\nTitle: The rest\nPurpose:\nWhat remains, written for someone who has not seen this map.\n\nBuilds on: none\n=== END PROSPECT ===\n\n` : "";
   return renderPrompt(promptPath("map.md"), {
     system_id: system.id,
     title: prospect?.title ?? nameOf(system),
-    work_label: mode === "prospect" ? "Purpose" : "Brief",
-    brief: mode === "prospect" ? (prospect?.purpose ?? "").trim() : (system.brief ?? "").trim(),
-    brief_rules: mode === "prospect" ? `## Rules for the brief\n\nWrite a \`=== BRIEF ===\` block before the overview. State what is to be built and why, what the code holds today using real paths and names, what is in and what is out, and what \"done\" means for someone who later reads the whole system. Write about a page. The owner approves the brief together with the map. A map without it is rejected.\n\n` : "",
-    brief_shape: mode === "prospect" ? "=== BRIEF ===\nThe brief for the whole system.\n\n" : "",
+    work_label: mode !== "plain" ? "Purpose" : "Brief",
+    brief: mode !== "plain" ? (prospect?.purpose ?? "").trim() : (system.brief ?? "").trim(),
+    brief_rules: mode !== "plain" ? `## Rules for the brief\n\nWrite a \`=== BRIEF ===\` block before the overview. State what is to be built and why, what the code holds today using real paths and names, what is in and what is out, and what \"done\" means for someone who later reads the whole system. Write about a page. The owner approves the brief together with the map. A map without it is rejected.\n\n` : "",
+    brief_shape: mode === "split" ? "=== BRIEF ===\nThe brief for the kept streams.\n\n"
+      : mode === "prospect" ? "=== BRIEF ===\nThe brief for the whole system.\n\n" : "",
+    split_rules: splitRules,
+    split_shape: splitShape,
     base_sha: system.base_sha ?? "(unknown)",
     exclusions: exclusions.map((entry) => `- ${entry}`).join("\n"),
     max_streams: String(g.config.planning.max_streams),
-    history: historyText(g, system.id, note),
+    history: historyText(g, system.id, note, plannedSplit),
   });
 }
 
@@ -147,7 +164,7 @@ function unrecordedVoyage(g: Galaxy, systemId: string): VoyageRow | undefined {
   return mapVoyages(g, systemId).filter((voyage) => voyage.status === "docked").at(-1);
 }
 
-async function draw(g: Galaxy, input: DrawInput, redraw: boolean): Promise<MapResult> {
+async function draw(g: Galaxy, input: DrawInput, redraw: boolean, splitKeep?: string[]): Promise<MapResult> {
   const { systemId } = input;
   const system = loadSystem(g, systemId);
   const note = input.note?.trim() ? input.note.trim() : undefined;
@@ -187,7 +204,7 @@ async function draw(g: Galaxy, input: DrawInput, redraw: boolean): Promise<MapRe
   // The orchestrator reads Fleet HQ's own checkout: the integration branch, recreated if it was deleted by hand.
   const worktree = hqWorktree(g, systemId);
 
-  let prompt = mapPrompt(g, system, note);
+  let prompt = mapPrompt(g, system, splitKeep ? undefined : note, splitKeep ? { kept: splitKeep, note: note ?? null } : undefined);
   if (input.mapScript) { const at = prompt.indexOf("\n"); prompt = `${prompt.slice(0, at)}\nFAKE-SCRIPT: ${input.mapScript}${prompt.slice(at)}`; }
   const scope: Scope = { system_id: systemId };
   if (choice.reroutedFrom) {
@@ -202,8 +219,17 @@ async function draw(g: Galaxy, input: DrawInput, redraw: boolean): Promise<MapRe
     // Under the write lock: the map may still be drawn (two senders cannot both draw), and what this drawing answers is
     // settled with the launch. A note is written down here, so it outlives a drawing that never comes back.
     beforeLaunch: () => {
+      if (splitKeep) {
+        const splitRefusal = splitMapRefusal(g, system, splitKeep);
+        if (splitRefusal) throw new Refusal(splitRefusal);
+      }
       const again = mapRefusal(g, systemId, { redraw });
       if (again) throw new Refusal(again);
+      if (splitKeep) {
+        const view = mapView(g, systemId); const kept = new Set(splitKeep);
+        const patterns = [...new Set(view.streams.filter((stream) => kept.has(stream.id)).flatMap((stream) => stream.territory))];
+        return setMapAside(g, systemId, "split", viaOf(input), note, { kept: splitKeep, patterns });
+      }
       return note !== undefined ? setMapAside(g, systemId, "redrawn", viaOf(input), note) : clearMapTrouble(g, systemId, "redrawn", viaOf(input));
     },
   });
@@ -249,6 +275,30 @@ export async function redrawMap(g: Galaxy, input: DrawInput & { note: string }):
   const history = mapHistory(g, input.systemId);
   if (!history.lastMap && history.findings.length === 0 && history.questions.length === 0) throw new Refusal("there is no map to redraw — draw one first");
   return draw(g, input, true);
+}
+
+function splitMapRefusal(g: Galaxy, system: SystemRow, keep: string[]): string | null {
+  const name = nameOf(system);
+  if (system.prospect_id === null) return `system ${name} was not opened from a prospect — only a prospect's map can be split`;
+  if (mapHistory(g, system.id).split !== null) return `the map of ${name} is already split — discard it to start again from the whole prospect`;
+  const view = mapView(g, system.id);
+  if (view.status !== "ready") return `no map of ${name} is waiting — a split is the answer to a waiting map`;
+  return keepRefusal(view.streams, keep);
+}
+
+/** Split a prospect's waiting map, then draw the kept streams again and name the prospect for the rest. */
+export async function splitMap(g: Galaxy, input: DrawInput & { keep: string[] }): Promise<MapResult> {
+  const system = loadSystem(g, input.systemId);
+  if (system.prospect_id === null || mapHistory(g, input.systemId).split !== null) throw new Refusal(splitMapRefusal(g, system, input.keep)!);
+  const back = unrecordedVoyage(g, input.systemId);
+  if (back) {
+    const tree = pendingSystemTree(g, input.systemId);
+    if (tree) throw new Refusal(treeQuestion(system, tree.id));
+    recordMap(g, input.systemId, back.id);
+  }
+  const refusal = splitMapRefusal(g, system, input.keep);
+  if (refusal) throw new Refusal(refusal);
+  return draw(g, input, true, input.keep);
 }
 
 /** What is already on record for this drawing, if anything. */
@@ -314,6 +364,7 @@ export function recordMap(g: Galaxy, systemId: string, voyageId: string): MapRes
 
   // A reply that draws and still says something under QUESTIONS is drawn; what it said is kept beside the map.
   const notes = lines(parsed.questions);
+  const mode = modeOf(g, systemId);
   let decisionId = 0;
   const rows = appendAll(g.db, () => {
     if (recordedFor(g, systemId, voyageId)) return [];
@@ -321,9 +372,11 @@ export function recordMap(g: Galaxy, systemId: string, voyageId: string): MapRes
     if (view.status === "approved" || view.status === "drawing") throw new Refusal(`the map of ${nameOf(system)} has moved on: the drawing '${voyageId}' is not recorded`);
     return [
       { kind: "map.drawn", ...scope, voyage_id: voyageId, payload: { voyage_id: voyageId, streams: parsed.streams, overview: parsed.overview, notes,
-        ...(modeOf(g, systemId) === "plain" ? {} : { brief: parsed.brief }) } },
+        ...(mode === "plain" ? {} : { brief: parsed.brief }),
+        ...(mode === "prospect" && parsed.split ? { suggested: parsed.split } : {}),
+        ...(mode === "split" && parsed.prospect ? { prospect: parsed.prospect } : {}) } },
       { kind: "decision.opened", ...scope, payload: { kind: "approve_map", target_kind: "system", target_id: systemId,
-        reasoning: `the map of ${nameOf(system)} is drawn: ${parsed.streams.length} ${parsed.streams.length === 1 ? "stream" : "streams"} (${parsed.streams.map((stream) => stream.id).join(", ")}). Approve it (nexus map approve), have it redrawn with a note, or discard it.` } },
+        reasoning: `the map of ${nameOf(system)} is drawn: ${parsed.streams.length} ${parsed.streams.length === 1 ? "stream" : "streams"} (${parsed.streams.map((stream) => stream.id).join(", ")})${mode === "split" ? `; the rest would become prospect ${parsed.prospect!.id}` : ""}. Approve it (nexus map approve), have it redrawn with a note, or discard it.` } },
     ];
   });
   if (rows.length === 0) return recordedFor(g, systemId, voyageId)!;
