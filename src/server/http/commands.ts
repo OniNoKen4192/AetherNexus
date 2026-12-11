@@ -12,7 +12,7 @@ import { createSystem } from "../commands/system.js";
 import { runShakedown, showShakedown } from "../commands/shakedown.js";
 import { landSystem } from "../commands/landing.js";
 import { sendSurvey } from "../commands/survey.js";
-import { approveMap, discardMap, drawMap, redrawMap, showMap } from "../commands/map.js";
+import { approveMap, discardMap, drawMap, redrawMap, showMap, splitMap } from "../commands/map.js";
 import { sendSupplies, sendTransfer } from "../commands/transfer.js";
 import { resumeTraffic, stopTraffic } from "../commands/traffic.js";
 import { addSector, amendProspect, amendSector, closeSector, dropProspect, orderFrontier, showFrontier, sightProspect } from "../commands/frontier.js";
@@ -53,6 +53,7 @@ const COMMANDS: Record<string, Definition> = {
   "survey.send": { fields: { planetId: s(), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start(i["planetId"] as string, ({ signal, onLaunched }) => sendSurvey(g, { ...(i as { planetId: string; provider?: string; override?: boolean }), signal, onLaunched })) },
   "map.draw": { fields: { systemId: s(), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start(i["systemId"] as string, ({ signal, onLaunched }) => drawMap(g, { ...(i as { systemId: string; provider?: string; override?: boolean }), signal, onLaunched })) },
   "map.redraw": { fields: { systemId: s(), note: s(), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start(i["systemId"] as string, ({ signal, onLaunched }) => redrawMap(g, { ...(i as { systemId: string; note: string; provider?: string; override?: boolean }), signal, onLaunched })) },
+  "map.split": { fields: { systemId: s(), keep: strings(), note: s(true), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start(i["systemId"] as string, ({ signal, onLaunched }) => splitMap(g, { ...(i as { systemId: string; keep: string[]; note?: string; provider?: string; override?: boolean }), signal, onLaunched })) },
   "map.approve": { fields: { systemId: s(), text: s(true) }, run: (g, _r, i) => approveMap(g, i as Parameters<typeof approveMap>[1]) },
   "map.discard": { fields: { systemId: s() }, run: (g, _r, i) => discardMap(g, i as Parameters<typeof discardMap>[1]) },
   "map.show": { fields: { systemId: s() }, run: (g, _r, i) => ({ text: showMap(g, i["systemId"] as string) }) },
@@ -135,7 +136,7 @@ export async function runCommand(g: Galaxy, runner: VoyageRunner, name: string, 
   if (!Object.hasOwn(COMMANDS, name)) throw new UnknownCommand(`unknown command '${name}'`);
   const command = COMMANDS[name]!;
   const result = await command.run(g, runner, validate(body, command.fields));
-  if (name === "delivery.send" || name === "customs.send" || name === "survey.send" || name === "map.draw" || name === "map.redraw" || name === "shakedown.run") {
+  if (name === "delivery.send" || name === "customs.send" || name === "survey.send" || name === "map.draw" || name === "map.redraw" || name === "map.split" || name === "shakedown.run") {
     const answer = result as { launched: boolean; voyageId?: string; result?: unknown };
     if (answer.launched) return { status: 202, body: { voyageId: answer.voyageId! } };
     return { status: 200, body: { result: answer.result } };

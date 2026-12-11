@@ -139,3 +139,45 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — accepted deviation
+- **Original sha256**: 977bcf2b2ba2534f400f414d9a750e70f5ced47737618548a16246c7ded5122f
+- **Verdict ref**: APPROVE, FRONTIER-FLIGHTS-PIECE-1.05, lanes-reviewer (round 0)
+- **Deviation**: `nexus map split` prints `the rest would become prospect <id>: approve the map to sight it` for a `drawn` outcome only when `mapView(g, systemId).split?.prospect` exists.
+- **Reason accepted**: a split map that passes the map check always names a prospect (rule 12), so the condition only keeps the line from printing `undefined`.
+- **Affected paths**: `src/cli/run.ts`
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-11 — accepted deviation
+- **Original sha256**: 977bcf2b2ba2534f400f414d9a750e70f5ced47737618548a16246c7ded5122f
+- **Verdict ref**: APPROVE, FRONTIER-FLIGHTS-PIECE-1.05, lanes-reviewer (round 0)
+- **Deviation**: `--keep` is a repeatable option, and every positional after the system id is also a kept stream (`--keep a b`, `--keep a --keep b` and `<id> b --keep a` all keep a and b; the flag's values come first).
+- **Reason accepted**: the spec's own command `--keep a b` needs it, because `parseArgs` gives a repeatable option one value per flag. It matches how `frontier order <id>...` and `expedition set-out <prospect-id>...` take their lists, and it also accepts the repeated-flag form of `--territory` and `--depends-on`. A word that is not a stream of the map is refused by `splitMap`.
+- **Affected paths**: `src/cli/run.ts`
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-12-11 — accepted deviation (correction to the Context)
+- **Original sha256**: 977bcf2b2ba2534f400f414d9a750e70f5ced47737618548a16246c7ded5122f
+- **Verdict ref**: APPROVE, FRONTIER-FLIGHTS-PIECE-1.05, lanes-reviewer (round 0)
+- **Deviation**: the Context calls the stored outcome `split`. That is the outcome of `map.set_aside`; the `approve_map` decision the split answers is resolved `redrawn` (task .03, by design). Criterion 2's test finds the `decision.resolved` event by outcome `redrawn` and the system id and asserts `via: "page"`; it does not assert the decision's kind.
+- **Reason accepted**: the code is as designed and the Context sentence was loose. The test's world holds exactly one such event on that system, so the assertion is not ambiguous.
+- **Affected paths**: `tests/http/map-commands.test.mjs`
+- **Acceptance criteria**: criterion 2 reads: a body with `via: "page"` stores `via: "page"` on the `decision.resolved` event (outcome `redrawn`) that the split wrote for the `approve_map` decision.
+
+### A4 — 2026-12-11 — accepted deviation
+- **Original sha256**: 977bcf2b2ba2534f400f414d9a750e70f5ced47737618548a16246c7ded5122f
+- **Verdict ref**: APPROVE, FRONTIER-FLIGHTS-PIECE-1.05, lanes-reviewer (round 0)
+- **Deviation**: the suggested-choice test uses a two-stream map, and the `nexus status` path of `waterfallLines` gets `systemId` and has no test.
+- **Reason accepted**: criterion 5 names `nexus system show` only. The reviewer's probe showed `nexus status` printing the same lines. Recorded as a minor for the final review.
+- **Affected paths**: `tests/cli/map.test.mjs`, `src/cli/run.ts`
+- **Acceptance criteria**: unchanged
+
+### A5 — 2026-12-11 — accepted deviation
+- **Original sha256**: 977bcf2b2ba2534f400f414d9a750e70f5ced47737618548a16246c7ded5122f
+- **Verdict ref**: APPROVE, FRONTIER-FLIGHTS-PIECE-1.05, lanes-reviewer (round 0)
+- **Deviation**: the new CLI tests are numbered 24 to 26; the last existing one is 22.
+- **Reason accepted**: cosmetic; test titles are unique.
+- **Affected paths**: `tests/cli/map.test.mjs`
+- **Acceptance criteria**: unchanged
