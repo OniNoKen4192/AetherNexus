@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { append } from "../../dist/db/events.js";
+import { append, rowToEvent } from "../../dist/db/events.js";
 import { startStreams } from "../fixtures/waterfall.mjs";
 import { mapReply, mapStream, scriptMap } from "../fixtures/map.mjs";
 
@@ -166,5 +166,40 @@ test("23 snapshot reports dry map fuel", async () => {
     assert.equal(system.waiting_on_fuel.provider, "fake");
     assert.equal(system.waiting_on_fuel.reason, "dry");
     assert.equal(system.hq_line, "waiting on fake fuel");
+  } finally { await x.close(); }
+});
+
+test("24 map.split validates keep, refuses unknown streams, launches, and carries via", async () => {
+  const x = await startStreams([], { map: true });
+  try {
+    await x.api("/api/commands/prospect.sight", { method: "POST", body: { id: "one", title: "One", purpose: "p" } });
+    await x.api("/api/commands/expedition.set_out", { method: "POST", body: { prospects: ["one"] } });
+    const opened = await x.api("/api/commands/prospect.open", { method: "POST", body: { id: "one" } });
+    const systemId = opened.json.result.systemId;
+    const whole = mapReply({ brief: "Build all four.", streams: [
+      mapStream("a"), mapStream("b", { deps: ["a"] }), mapStream("c"), mapStream("d", { deps: ["c"] }),
+    ] });
+    scriptMap(x.w, systemId, whole);
+    const drawn = await x.api("/api/commands/map.draw", { method: "POST", body: { systemId } });
+    assert.equal(drawn.status, 202);
+    await waitFor(x, (value) => value.systems.find((system) => system.id === systemId)?.map.status === "ready");
+
+    const missing = await x.api("/api/commands/map.split", { method: "POST", body: { systemId } });
+    assert.equal(missing.status, 400);
+    assert.match(missing.json.error, /keep/);
+    const unknown = await x.api("/api/commands/map.split", { method: "POST", body: { systemId, keep: ["a", "zz"] } });
+    assert.equal(unknown.status, 409);
+    assert.match(unknown.json.error, /'zz' is not a stream of this map/);
+
+    scriptMap(x.w, systemId, mapReply({ brief: "Build a and b.", streams: [mapStream("a"), mapStream("b", { deps: ["a"] })],
+      prospect: { id: "one-rest", title: "The rest", purpose: "what is left" } }));
+    const split = await x.api("/api/commands/map.split", { method: "POST", body: { systemId, keep: ["a", "b"], via: "page" } });
+    assert.equal(split.status, 202);
+    assert.equal(typeof split.json.voyageId, "string");
+    const snapshot = await waitFor(x, (value) => value.systems.find((system) => system.id === systemId)?.map.split?.prospect?.id === "one-rest");
+    assert.deepEqual(snapshot.systems.find((system) => system.id === systemId).map.split.kept, ["a", "b"]);
+    const resolved = x.w.g.db.all("events.since", { id: 0 }).map(rowToEvent)
+      .find((event) => event.kind === "decision.resolved" && event.payload.outcome === "redrawn" && event.system_id === systemId);
+    assert.equal(resolved.payload.via, "page");
   } finally { await x.close(); }
 });

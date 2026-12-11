@@ -27,7 +27,7 @@ export function statusTable(st: { moons: Row[]; voyages: Row[] }, shipName: (id:
 }
 
 /** One line per assigned planet of a shown system, then the Fleet HQ line; barren planets are not listed. */
-export function waterfallLines(shown: { hq: HqView; planets: PlanetView[]; hq_line?: string; map?: MapView }): string[] {
+export function waterfallLines(shown: { hq: HqView; planets: PlanetView[]; hq_line?: string; map?: MapView; systemId?: string }): string[] {
   const lines = shown.planets.flatMap((planet) => {
     if (planet.stage === undefined) return [];
     return [planet.stage === null
@@ -37,7 +37,13 @@ export function waterfallLines(shown: { hq: HqView; planets: PlanetView[]; hq_li
   const hq = `Fleet HQ: ${shown.hq_line ?? `${shown.hq.delivered} of ${shown.hq.streams} streams delivered`}`;
   const streams = shown.map?.status === "ready" ? shown.map.streams.map((stream) =>
     `  ${stream.id}  stage ${stream.stage}  ${stream.territory.join(", ")}  depends on ${stream.dependsOn.length ? stream.dependsOn.join(", ") : "nothing"}`) : [];
-  return [...lines, hq, ...streams];
+  const splits = shown.map?.status === "ready" ? shown.map.split_choices.map((choice) =>
+    `  could be split: keep ${choice.keep.join(", ")} (${choice.why === "group" ? "a group of its own" : `suggested: ${choice.reason}`})`) : [];
+  const splitCommand = splits.length > 0 && shown.systemId !== undefined ? [`  nexus map split ${shown.systemId} --keep <stream>...`] : [];
+  const prospect = shown.map?.status === "ready" && shown.map.split?.prospect
+    ? [`  split: keeps ${shown.map.split.kept.join(", ")}; the rest becomes prospect ${shown.map.split.prospect.id} (${shown.map.split.prospect.title})`]
+    : [];
+  return [...lines, hq, ...streams, ...splits, ...splitCommand, ...prospect];
 }
 
 export function fleetTable(ships: Row[]): string {
