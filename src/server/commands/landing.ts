@@ -1,6 +1,7 @@
 import { landingSettings } from "../../config/schema.js";
 import { GitRefusal } from "../../core/git.js";
 import { reasonWord } from "../../core/words.js";
+import { settleExpedition } from "./expedition-return.js";
 import { appendAll, rowToEvent, type NexusEvent } from "../../db/events.js";
 import type { Row } from "../../db/open.js";
 import type { Finding } from "../../validate/shakedown-check.js";
@@ -70,6 +71,7 @@ function move(g: Galaxy, system: SystemRow, on: { branch: string; after: string;
     if (remove.length > 0) g.git.removeLandingFiles(remove);
     g.git.landFastForward(on.branch, on.after);
   }, true);
+  try { settleExpedition(g); } catch { /* the landing is on record; the return is repeated later */ }
   return { outcome: "landed", systemId: system.id, via: "merge", branch: on.branch, sha: on.after, overruled: on.overruled, removed: on.removed };
 }
 
@@ -171,6 +173,7 @@ export function checkLanding(g: Galaxy, systemId: string): LandResult | null {
     merge_commit: got.mergeCommit, hq_sha: opened.headSha, overruled: opened.overruled, ...(opened.note !== null ? { note: opened.note } : {}) } }] : []));
   let pull: string[] = [];
   try { const blockers = g.git.landingBlockers(opened.headSha); pull = [...blockers.same, ...blockers.different].sort(); } catch { pull = []; }
+  try { settleExpedition(g); } catch { /* the landing is on record; the return is repeated later */ }
   return { outcome: "landed", systemId: system.id, via: "pull_request", branch: opened.branch, sha: got.mergeCommit ?? opened.headSha, overruled: opened.overruled.length, removed: [], pull };
 }
 

@@ -1,4 +1,6 @@
 import type { Galaxy } from "../galaxy.js";
+import { mapView } from "./map-state.js";
+import { landingView, pendingLand, shakedownView } from "./shakedown-state.js";
 
 export type ProspectState = "sighted" | "in_expedition" | "opened" | "landed" | "dropped";
 export type ProspectView = {
@@ -9,12 +11,23 @@ export type ProspectView = {
 export type SectorView = {
   id: string; title: string; goal: string; status: "open" | "closed"; prospects: number; landed: number;
 };
+export type ExpeditionView = {
+  id: string; status: "out" | "returned"; set_out_ts: string; returned_ts: string | null;
+  prospects: { id: string; title: string; state: ProspectState; system_id: string | null; put_back: string | null; waits_for: string[] }[];
+  landed: number; waiting_on_owner: string[]; line: string;
+};
 
 type ProspectRow = {
   id: string; title: string; purpose: string; sector_id: string | null; builds_on: string; position: number;
   status: "sighted" | "dropped"; system_id: string | null; expedition_id: string | null;
 };
 type SectorRow = { id: string; title: string; goal: string; status: "open" | "closed" };
+type ExpeditionRow = { id: string; status: "out" | "returned"; set_out_ts: string; returned_ts: string | null };
+type ExpeditionProspectRow = { prospect_id: string; put_back_event_id: number | null; put_back_note: string | null };
+type SystemRow = { id: string; title: string | null };
+type PlanetRow = { id: string };
+type MoonRow = { task_id: string | null };
+type DecisionRow = { kind: string; target_kind: string; target_id: string };
 
 function stateOf(g: Galaxy, row: ProspectRow): ProspectState {
   if (row.status === "dropped") return "dropped";
@@ -51,4 +64,85 @@ export function frontierView(g: Galaxy): { sectors: SectorView[]; frontier: Pros
     frontier: views.filter((prospect) => prospect.state === "sighted"),
     elsewhere: views.filter((prospect) => prospect.state === "in_expedition" || prospect.state === "opened" || prospect.state === "landed"),
   };
+}
+
+const MAP_DECISION_KINDS = new Set(["approve_map", "map_rejected", "map_questions", "map_failed"]);
+const QUESTION_EXCLUSIONS = new Set([...MAP_DECISION_KINDS, "land"]);
+
+function decisionsOn(g: Galaxy, targetKind: string, targetId: string): DecisionRow[] {
+  return g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: targetId })
+    .filter((decision) => decision.target_kind === targetKind && decision.target_id === targetId);
+}
+
+function questionCount(g: Galaxy, systemId: string): number {
+  let count = decisionsOn(g, "system", systemId).filter((decision) => !QUESTION_EXCLUSIONS.has(decision.kind)).length;
+  for (const planet of g.db.all<PlanetRow>("planets.bySystem", { system_id: systemId })) {
+    count += decisionsOn(g, "planet", planet.id).filter((decision) => !QUESTION_EXCLUSIONS.has(decision.kind)).length;
+    for (const moon of g.db.all<MoonRow>("moons.byPlanet", { planet_id: planet.id })) {
+      if (moon.task_id !== null) count += decisionsOn(g, "moon", moon.task_id).filter((decision) => !QUESTION_EXCLUSIONS.has(decision.kind)).length;
+    }
+  }
+  return count;
+}
+
+function ownerWaits(g: Galaxy, system: SystemRow): string[] {
+  const title = system.title?.trim() || system.id;
+  const waiting: string[] = [];
+  const map = mapView(g, system.id);
+  const systemDecisions = decisionsOn(g, "system", system.id);
+  if (map.status === "ready") waiting.push(`approve the map of ${title}`);
+  else if (map.status === "questions" || map.status === "failed"
+    || (map.status === "rejected" && systemDecisions.some((decision) => decision.kind === "map_rejected"))) waiting.push(`look at the map of ${title}`);
+  if (pendingLand(g, system.id)) waiting.push(`land ${title}`);
+  else {
+    const shakedown = shakedownView(g, system.id);
+    if ((shakedown.status === "problems" || shakedown.status === "suite_failed") && !shakedown.stale) waiting.push(`look at the shakedown of ${title}`);
+  }
+  if (landingView(g, system.id).status === "awaiting_merge") waiting.push(`merge the pull request of ${title}`);
+  const questions = questionCount(g, system.id);
+  if (questions > 0) waiting.push(`answer ${questions} ${questions === 1 ? "question" : "questions"} in ${title}`);
+  return waiting;
+}
+
+export function expeditionView(g: Galaxy): ExpeditionView | null {
+  const count = g.db.get<{ n: number }>("expeditions.count")?.n ?? 0;
+  const expedition = g.db.get<ExpeditionRow>("expeditions.out")
+    ?? (count > 0 ? g.db.get<ExpeditionRow>("expeditions.byId", { id: `E-${count}` }) : undefined);
+  if (!expedition) return null;
+  const rows = g.db.all<ExpeditionProspectRow>("expeditionProspects.byExpedition", { expedition_id: expedition.id });
+  const prospects = rows.map((row) => {
+    const prospect = g.db.get<ProspectRow>("prospects.byId", { id: row.prospect_id })!;
+    const buildsOn = JSON.parse(prospect.builds_on) as string[];
+    return {
+      id: prospect.id, title: prospect.title, state: prospectState(g, prospect.id)!, system_id: prospect.system_id,
+      put_back: row.put_back_event_id === null ? null : row.put_back_note,
+      waits_for: buildsOn.filter((id) => prospectState(g, id) !== "landed"),
+    };
+  });
+  const landed = prospects.filter((prospect) => prospect.put_back === null && prospect.state === "landed").length;
+  const waiting_on_owner = expedition.status === "returned" ? [] : prospects.flatMap((prospect) => {
+    if (prospect.put_back !== null || prospect.system_id === null || prospect.state === "landed") return [];
+    const system = g.db.get<SystemRow>("systems.byId", { id: prospect.system_id });
+    return system ? ownerWaits(g, system) : [];
+  });
+  const active = prospects.filter((prospect) => prospect.put_back === null).length;
+  const putBack = prospects.length - active;
+  let line = expedition.status === "out"
+    ? `expedition ${expedition.id}: ${landed} of ${active} landed`
+    : `expedition ${expedition.id} returned ${(expedition.returned_ts ?? "").slice(0, 10)}: ${landed} landed, ${putBack} put back`;
+  if (expedition.status === "out" && waiting_on_owner.length > 0) {
+    line += `; waiting for you: ${waiting_on_owner[0]}`;
+    if (waiting_on_owner.length > 1) line += ` (and ${waiting_on_owner.length - 1} more)`;
+  }
+  return {
+    id: expedition.id, status: expedition.status, set_out_ts: expedition.set_out_ts, returned_ts: expedition.returned_ts,
+    prospects, landed, waiting_on_owner, line,
+  };
+}
+
+export function expeditionDue(g: Galaxy): string | null {
+  const expedition = g.db.get<ExpeditionRow>("expeditions.out");
+  if (!expedition) return null;
+  const rows = g.db.all<ExpeditionProspectRow>("expeditionProspects.byExpedition", { expedition_id: expedition.id });
+  return rows.every((row) => row.put_back_event_id !== null || prospectState(g, row.prospect_id) === "landed") ? expedition.id : null;
 }
