@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { worldWithStreams } from "../fixtures/waterfall.mjs";
 import { sentWorld, sight } from "../fixtures/frontier.mjs";
-import { deliveredWorld } from "../fixtures/shakedown.mjs";
+import { mapReply, mapStream, scriptMap } from "../fixtures/map.mjs";
+import { deliveredWorld, finding, scriptShakedown, shakedownReply } from "../fixtures/shakedown.mjs";
 import { append, appendAll, rowToEvent } from "../../dist/db/events.js";
 import { rebuild, dumpProjections } from "../../dist/db/rebuild.js";
 import { Refusal } from "../../dist/server/errors.js";
@@ -11,6 +12,7 @@ import { expeditionDue, expeditionView, frontierView, prospectState } from "../.
 import { settleExpedition } from "../../dist/server/commands/expedition-return.js";
 import { putBackProspect, setOutExpedition, showExpedition } from "../../dist/server/commands/expedition.js";
 import { landSystem } from "../../dist/server/commands/landing.js";
+import { drawMap } from "../../dist/server/commands/map.js";
 import { runShakedown } from "../../dist/server/commands/shakedown.js";
 
 const events = (w) => w.g.db.all("events.all").map(rowToEvent);
@@ -191,5 +193,92 @@ test("plain text includes put-back rows and owner work, and has an empty form", 
     "Waiting for you",
     "  answer 1 question in Waterfall",
   ].join("\n"));
+  finish(w);
+});
+
+test("setting out with no via records the command", async () => {
+  const w = await worldWithStreams([]);
+  sight(w, "p1"); sight(w, "p2", { buildsOn: ["p1"] });
+  const before = events(w).length;
+  assert.deepEqual(setOutExpedition(w.g, { prospects: ["p1", "p2"] }), { id: "E-1", prospects: ["p1", "p2"] });
+  assert.equal(events(w).length, before + 1);
+  assert.equal(last(w).kind, "expedition.set_out");
+  assert.deepEqual(last(w).payload, { id: "E-1", prospects: ["p1", "p2"], via: "command" });
+  finish(w);
+});
+
+test("a prospect put back after opening is not counted while the expedition is out", async () => {
+  const w = await sentWorld(["p1", "p2", "p3"]);
+  open(w, "p1");
+  assert.equal(expeditionView(w.g).line, "expedition E-1: 0 of 3 landed");
+  const systemBefore = { ...w.g.db.get("systems.byId", { id: w.systemId }) };
+  assert.deepEqual(putBackProspect(w.g, { id: "p1", note: "  not this time  " }), { id: "p1", expeditionId: "E-1", returned: false });
+  const view = expeditionView(w.g);
+  assert.equal(view.line, "expedition E-1: 0 of 2 landed");
+  assert.equal(view.landed, 0);
+  assert.deepEqual(view.prospects[0], { id: "p1", title: "Title p1", state: "opened", system_id: w.systemId, put_back: "not this time", waits_for: [] });
+  assert.equal(frontierView(w.g).frontier.some((entry) => entry.id === "p1"), false);
+  assert.deepEqual({ ...w.g.db.get("systems.byId", { id: w.systemId }) }, systemBefore);
+  finish(w);
+});
+
+test("waiting: a drawn map asks for approval and is not counted as a question", async () => {
+  const w = await worldWithStreams([], { map: true });
+  scriptMap(w, w.systemId, mapReply({ streams: [mapStream("a"), mapStream("b", { deps: ["a"] })] }));
+  sight(w, "m"); w.expedition = setOutExpedition(w.g, { prospects: ["m"] }); open(w, "m");
+  assert.equal((await drawMap(w.g, { systemId: w.systemId })).outcome, "drawn");
+  assert.deepEqual(w.g.db.all("decisions.pendingByTarget", { target_id: w.systemId }).map((row) => row.kind), ["approve_map"]);
+  const view = expeditionView(w.g);
+  assert.deepEqual(view.waiting_on_owner, ["approve the map of Waterfall"]);
+  assert.equal(view.line, "expedition E-1: 0 of 1 landed; waiting for you: approve the map of Waterfall");
+  finish(w);
+});
+
+test("waiting: a map with questions or rejected twice asks the owner to look at it", async () => {
+  const questions = await sentWorld(["m"]); open(questions, "m");
+  append(questions.g.db, { kind: "map.rejected", system_id: questions.systemId, payload: { voyage_id: "v", kind: "questions", findings: ["which?"] } });
+  assert.deepEqual(expeditionView(questions.g).waiting_on_owner, ["look at the map of Waterfall"]);
+  append(questions.g.db, { kind: "decision.opened", system_id: questions.systemId, payload: { kind: "map_questions", target_kind: "system", target_id: questions.systemId, reasoning: "" } });
+  assert.deepEqual(expeditionView(questions.g).waiting_on_owner, ["look at the map of Waterfall"]);
+  finish(questions);
+
+  const rejected = await sentWorld(["m"]); open(rejected, "m");
+  append(rejected.g.db, { kind: "map.rejected", system_id: rejected.systemId, payload: { voyage_id: "v", kind: "check", findings: ["bad"] } });
+  assert.deepEqual(expeditionView(rejected.g).waiting_on_owner, []);
+  append(rejected.g.db, { kind: "decision.opened", system_id: rejected.systemId, payload: { kind: "map_rejected", target_kind: "system", target_id: rejected.systemId, reasoning: "" } });
+  assert.deepEqual(expeditionView(rejected.g).waiting_on_owner, ["look at the map of Waterfall"]);
+  finish(rejected);
+});
+
+test("waiting: a passed shakedown asks the owner to land", async () => {
+  const w = await deliveredWorld();
+  sight(w, "s"); w.expedition = setOutExpedition(w.g, { prospects: ["s"] }); open(w, "s");
+  assert.equal((await runShakedown(w.g, { systemId: w.systemId, recallPollMs: 20 })).outcome, "passed");
+  const view = expeditionView(w.g);
+  assert.deepEqual(view.waiting_on_owner, ["land Waterfall"]);
+  assert.equal(view.line, "expedition E-1: 0 of 1 landed; waiting for you: land Waterfall");
+  finish(w);
+});
+
+test("waiting: a shakedown that found problems asks the owner to look at it", async () => {
+  const w = await deliveredWorld();
+  sight(w, "s"); w.expedition = setOutExpedition(w.g, { prospects: ["s"] }); open(w, "s");
+  scriptShakedown(w, w.systemId, shakedownReply({ status: "PROBLEMS", findings: [finding(1)] }));
+  assert.equal((await runShakedown(w.g, { systemId: w.systemId, recallPollMs: 20 })).outcome, "problems");
+  assert.deepEqual(expeditionView(w.g).waiting_on_owner, ["look at the shakedown of Waterfall"]);
+  finish(w);
+});
+
+test("waiting: questions are counted on the system and its planets and its tasks", async () => {
+  const w = await worldWithStreams([{ id: "a", moons: [{ id: "a.01" }] }]);
+  sight(w, "p"); w.expedition = setOutExpedition(w.g, { prospects: ["p"] }); open(w, "p");
+  append(w.g.db, { kind: "decision.opened", system_id: w.systemId, payload: { kind: "main_tree_changed", target_kind: "system", target_id: w.systemId, reasoning: "" } });
+  assert.deepEqual(expeditionView(w.g).waiting_on_owner, ["answer 1 question in Waterfall"]);
+  append(w.g.db, { kind: "decision.opened", system_id: w.systemId, payload: { kind: "survey_rejected", target_kind: "planet", target_id: w.planetOf("a"), reasoning: "" } });
+  assert.deepEqual(expeditionView(w.g).waiting_on_owner, ["answer 2 questions in Waterfall"]);
+  append(w.g.db, { kind: "decision.opened", system_id: w.systemId, payload: { kind: "adrift", target_kind: "moon", target_id: "a.01", reasoning: "" } });
+  const view = expeditionView(w.g);
+  assert.deepEqual(view.waiting_on_owner, ["answer 3 questions in Waterfall"]);
+  assert.equal(view.line, "expedition E-1: 0 of 1 landed; waiting for you: answer 3 questions in Waterfall");
   finish(w);
 });
