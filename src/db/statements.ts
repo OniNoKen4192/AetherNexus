@@ -83,6 +83,7 @@ export const STATEMENTS = {
   "voyages.shakedownBySystem": "SELECT * FROM voyages WHERE system_id = @system_id AND role = 'shakedown' ORDER BY rowid",
   // every plotting of a course, oldest first: a voyage for the galaxy, with no system, planet, moon or ship
   "voyages.courseAll": "SELECT * FROM voyages WHERE role = 'course' ORDER BY rowid",
+  "voyages.ofSystem": "SELECT v.id, v.provider FROM voyages v LEFT JOIN moons m ON m.id = v.moon_id LEFT JOIN planets p ON p.id = COALESCE(v.planet_id, m.planet_id) WHERE v.system_id = @system_id OR p.system_id = @system_id ORDER BY v.rowid",
   // every transfer and supply run of a planet, oldest first
   "voyages.carryByPlanet": "SELECT * FROM voyages WHERE planet_id = @planet_id AND role = 'carry' ORDER BY rowid",
   // every survey flown for a planet, oldest first
