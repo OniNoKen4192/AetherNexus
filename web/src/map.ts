@@ -122,7 +122,9 @@ export function mapCommand(action: MapAction, systemId: string, note?: string): 
   if (action === "draw_map") return { name: "map.draw", body: { systemId } };
   if (action === "redraw_map") return { name: "map.redraw", body: { systemId, note: note?.trim() ?? "" } };
   if (action === "approve_map") return { name: "map.approve", body: { systemId } };
-  return { name: "map.discard", body: { systemId } };
+  if (action === "discard_map") return { name: "map.discard", body: { systemId } };
+  // A split names the streams it keeps: it is built by splitCommand, never here.
+  throw new Error(`mapCommand has no command for '${action}'`);
 }
 
 export function mapNeedsAttention(map: MapView): boolean {

@@ -223,3 +223,7 @@ test("split map is an offered page action", () => {
     { action: "split_map", label: "Split…", needsNote: false },
   ]);
 });
+
+test("mapCommand builds no command for a split: it never falls through to a discard", () => {
+  assert.throws(() => mapCommand("split_map", "S1"), /no command for 'split_map'/);
+});
