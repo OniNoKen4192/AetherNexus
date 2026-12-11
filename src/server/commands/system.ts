@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { append } from "../../db/events.js";
+import { appendAll, type NexusEvent } from "../../db/events.js";
 import type { Row } from "../../db/open.js";
 import { generateSystem } from "../../core/bodies.js";
 import { SAFE_ID, idError } from "../../validate/spec.js";
@@ -71,18 +71,33 @@ function fnv1a(s: string): number {
   return h >>> 0;
 }
 
-export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" | "bug"; title: string; brief: string; seed?: number; byHand?: boolean }): { systemId: string; baseSha: string; planets: number; moons: number } {
+/** The id a system created now from this slug gets. */
+export function systemIdFor(slug: string): string {
+  return `S-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${slug}`;
+}
+
+/**
+ * `prospectId` records which prospect the system was opened from; `baseSha` replaces the main tree's head as the
+ * commit the system is cut from; `alsoAppend`'s events are written in the same transaction, after `system.created`
+ * (it runs inside that transaction, so it may refuse).
+ */
+export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" | "bug"; title: string; brief: string; seed?: number; byHand?: boolean;
+  prospectId?: string; baseSha?: string; alsoAppend?: (systemId: string) => NexusEvent[] }): { systemId: string; baseSha: string; planets: number; moons: number } {
   if (!SAFE_ID.test(input.slug)) throw new Refusal(idError(input.slug));
-  const systemId = `S-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${input.slug}`;
-  const baseSha = g.git.headSha();
+  const systemId = systemIdFor(input.slug);
+  const baseSha = input.baseSha ?? g.git.headSha();
   const integration = `system/${systemId}/integration`;
   const seed = input.seed ?? fnv1a(systemId);
   const theme = g.config.fleet.name_theme;
   const gen = generateSystem(seed, theme);
-  append(g.db, {
-    kind: "system.created", system_id: systemId,
-    payload: { kind: input.kind ?? "feature", title: input.title, brief: input.brief, base_sha: baseSha, integration_branch: integration, seed, theme, planets: gen.planets, map_from: input.byHand === true ? "hand" : "orchestrator" },
-  }, () => { if (g.db.get("systems.byId", { id: systemId })) throw new Refusal(`system '${systemId}' already exists`); });
+  appendAll(g.db, () => {
+    if (g.db.get("systems.byId", { id: systemId })) throw new Refusal(`system '${systemId}' already exists`);
+    return [{
+      kind: "system.created", system_id: systemId,
+      payload: { kind: input.kind ?? "feature", title: input.title, brief: input.brief, base_sha: baseSha, integration_branch: integration, seed, theme, planets: gen.planets,
+        map_from: input.byHand === true ? "hand" : "orchestrator", ...(input.prospectId !== undefined ? { prospect_id: input.prospectId } : {}) },
+    }, ...(input.alsoAppend?.(systemId) ?? [])];
+  });
   // Side effect after commit; tolerate a branch left by a crashed earlier run.
   if (!g.git.branchExists(integration)) g.git.createBranch(integration, baseSha);
   return { systemId, baseSha, planets: gen.planets.length, moons: gen.planets.reduce((n, p) => n + p.moons.length, 0) };
