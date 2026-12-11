@@ -7,7 +7,8 @@ import type { Row } from "../../db/open.js";
 import type { Finding } from "../../validate/shakedown-check.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
-import { LAND, landingView, openLand, resolveLand, shakedownLine, shakedownView, type ShakedownView } from "./shakedown-state.js";
+import { LAND, landedByMerge, landingView, openLand, resolveLand, shakedownLine, shakedownView, type ShakedownView } from "./shakedown-state.js";
+export { landingUnfinished } from "./shakedown-state.js";
 import { viaOf, type Via } from "./via.js";
 import { refuseIfStopped } from "./traffic.js";
 
@@ -42,22 +43,6 @@ function asRefusal<T>(what: string, fn: () => T, anyFailure = false): T {
     }
     throw error;
   }
-}
-
-/** The newest `system.landed` of the system, when it landed by merge. */
-function landedByMerge(g: Galaxy, systemId: string): { branch: string; before: string; after: string; removed: string[]; overruled: number } | null {
-  const event = g.db.all<Row>("events.shakedownBySystem", { system_id: systemId }).map(rowToEvent).filter((e) => e.kind === "system.landed").at(-1);
-  if (!event || event.payload["via"] !== "merge") return null;
-  const p = event.payload; const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-  return { branch: String(p["branch"] ?? ""), before: String(p["head_before"] ?? ""), after: String(p["head_after"] ?? ""),
-    removed: list(p["removed"]).filter((item): item is string => typeof item === "string"), overruled: list(p["overruled"]).length };
-}
-
-/** A landing by merge is on record and the galaxy's branch is still where it was: landing the system again finishes the move. */
-export function landingUnfinished(g: Galaxy, systemId: string): boolean {
-  const on = landedByMerge(g, systemId);
-  if (!on || on.before === on.after) return false;
-  try { return g.git.revParse(`refs/heads/${on.branch}`) === on.before; } catch { return false; }
 }
 
 /** Move the galaxy's branch for a landing that is on record: the pipeline's own copies out of the way first, then the fast-forward. */

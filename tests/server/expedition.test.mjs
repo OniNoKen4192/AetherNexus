@@ -282,3 +282,52 @@ test("waiting: questions are counted on the system and its planets and its tasks
   assert.equal(view.line, "expedition E-1: 0 of 1 landed; waiting for you: answer 3 questions in Waterfall");
   finish(w);
 });
+
+// A return that was due and never written (a crash after the last landing): at `manual` no scheduler repeats it, so
+// the next expedition command does.
+function dueWorld(w) {
+  append(w.g.db, systemCreated("S-p1", "p1"));
+  appendAll(w.g.db, () => [
+    { kind: "prospect.opened", system_id: "S-p1", payload: { id: "p1", expedition_id: "E-1" } },
+    { kind: "system.landed", system_id: "S-p1", payload: { via: "merge", branch: "main", hq_sha: "abc", head_before: "abc", head_after: "abc", overruled: [], removed: [] } },
+  ]);
+  assert.equal(expeditionDue(w.g), "E-1");
+  assert.equal(events(w).filter((e) => e.kind === "expedition.returned").length, 0);
+}
+
+test("a missed return is written when the next expedition is sent", async () => {
+  const w = await sentWorld(["p1"]);
+  dueWorld(w);
+  sight(w, "p9");
+  assert.deepEqual(setOutExpedition(w.g, { prospects: ["p9"] }), { id: "E-2", prospects: ["p9"] });
+  assert.deepEqual(events(w).filter((e) => e.kind === "expedition.returned").map((e) => e.payload.id), ["E-1"]);
+  finish(w);
+});
+
+test("a missed return is written when the expedition is shown, once", async () => {
+  const w = await sentWorld(["p1"]);
+  dueWorld(w);
+  assert.match(showExpedition(w.g), /^expedition E-1 returned \d{4}-\d\d-\d\d: 1 landed, 0 put back/);
+  const before = events(w).length;
+  showExpedition(w.g);
+  assert.equal(events(w).length, before, "showing it again writes nothing");
+  assert.equal(events(w).filter((e) => e.kind === "expedition.returned").length, 1);
+  finish(w);
+});
+
+test("a stale request to land reads as a shakedown to run again, and at highways as nothing for the owner", async () => {
+  const w = await deliveredWorld();
+  sight(w, "p1");
+  setOutExpedition(w.g, { prospects: ["p1"] });
+  append(w.g.db, { kind: "prospect.opened", system_id: w.systemId, payload: { id: "p1", expedition_id: "E-1" } });
+  assert.equal((await runShakedown(w.g, { systemId: w.systemId, recallPollMs: 20 })).outcome, "passed");
+  const title = w.g.db.get("systems.byId", { id: w.systemId }).title;
+  assert.deepEqual(expeditionView(w.g).waiting_on_owner, [`land ${title}`]);
+  w.git("commit", "-q", "--allow-empty", "-m", "the galaxy moves on");   // the shakedown no longer tried what the galaxy holds
+  assert.deepEqual(expeditionView(w.g).waiting_on_owner, [`run the shakedown of ${title} again`]);
+  await assert.rejects(landSystem(w.g, { systemId: w.systemId }), (error) => error instanceof Refusal
+    && error.message === `the shakedown of ${title} is stale (Fleet HQ or the galaxy has moved since): run the shakedown again`);
+  w.g.config.automation.level = "highways";
+  assert.deepEqual(expeditionView(w.g).waiting_on_owner, [], "the fleet runs it again by itself");
+  finish(w);
+});

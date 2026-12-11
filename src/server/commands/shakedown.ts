@@ -74,6 +74,17 @@ const treeQuestion = (system: SystemRow, id: number): string =>
 const pendingOf = (g: Galaxy, systemId: string, kind: string): DecisionRow | undefined =>
   g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: systemId }).find((d) => d.kind === kind && d.target_kind === "system" && d.target_id === systemId);
 
+/**
+ * A round that ends with nothing for the owner to do leaves standing what stood before it. Its claim answered the
+ * request to land, so when what stands is a passed shakedown that is not stale, the request is opened again.
+ */
+function landStandsAgain(g: Galaxy, systemId: string): void {
+  appendAll(g.db, () => {
+    const view = shakedownView(g, systemId);
+    return view.status === "passed" && !view.stale ? openLand(g, systemId, view) : [];
+  });
+}
+
 function stopped(systemId: string, round: number, kind: Stopped, extra: Record<string, unknown> = {}): NexusEvent {
   return { kind: "shakedown.stopped", system_id: systemId, payload: { round, kind, ...extra } };
 }
@@ -371,7 +382,7 @@ export async function runShakedown(g: Galaxy, input: ShakedownInput): Promise<Sh
     return { outcome: "failed", round, reason };
   };
   /** End the round with nothing for the owner to do: what stood before it stands, and the next run carries on. */
-  const leave = (kind: "recalled" | "deferred", reason: string): void => { append(g.db, stopped(systemId, round, kind, { reason })); };
+  const leave = (kind: "recalled" | "deferred", reason: string): void => { append(g.db, stopped(systemId, round, kind, { reason })); landStandsAgain(g, systemId); };
 
   try {
     if (!reuse) {
@@ -520,6 +531,7 @@ export function recallStaleShakedown(g: Galaxy, input: { systemId: string }): { 
       stopped(input.systemId, round, "recalled", { reason: GONE }),
     ];
   });
+  landStandsAgain(g, input.systemId);
   return { round };
 }
 

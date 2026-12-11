@@ -355,3 +355,20 @@ test("a value of undefined counts as not given", async () => {
   assert.deepEqual(last(w).payload, { id: "q", title: "Q", purpose: "P", builds_on: [] });
   finish(w);
 });
+
+test("a prospect in an expedition cannot be amended to build on one outside it", async () => {
+  const { setOutExpedition } = await import("../../dist/server/commands/expedition.js");
+  const w = await worldWithStreams([]);
+  sight(w, "p1"); sight(w, "p2"); sight(w, "outside");
+  setOutExpedition(w.g, { prospects: ["p1", "p2"] });
+  refused(w, () => amendProspect(w.g, { id: "p2", buildsOn: ["outside"] }),
+    "prospect 'p2' is in expedition E-1 and cannot build on 'outside', which is not landed and not in that expedition");
+  refused(w, () => amendProspect(w.g, { id: "p2", buildsOn: ["p1", "outside"] }),
+    "prospect 'p2' is in expedition E-1 and cannot build on 'outside', which is not landed and not in that expedition");
+  amendProspect(w.g, { id: "p2", buildsOn: ["p1"] });
+  assert.deepEqual(JSON.parse(w.g.db.get("prospects.byId", { id: "p2" }).builds_on), ["p1"]);
+  // on the frontier the same amend is allowed: nothing waits on it yet
+  sight(w, "later");
+  amendProspect(w.g, { id: "later", buildsOn: ["outside"] });
+  finish(w);
+});

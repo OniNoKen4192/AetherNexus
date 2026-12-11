@@ -4,6 +4,7 @@ import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { settleExpedition } from "./expedition-return.js";
 import { expeditionView, prospectState, type ProspectState } from "./frontier-state.js";
+import { landingNotIn } from "./shakedown-state.js";
 import { createSystem, systemIdFor } from "./system.js";
 import { stopCovering, stopMessage } from "./traffic.js";
 import { viaOf, type Via } from "./via.js";
@@ -19,7 +20,13 @@ function frontierStateWords(state: ProspectState): string {
   return state;
 }
 
+/** A return that was due and never written (a crash after the last landing) is written now: nothing else repeats it at `manual`. */
+function settleFirst(g: Galaxy): void {
+  try { settleExpedition(g); } catch { /* the command that follows says what stands */ }
+}
+
 export function setOutExpedition(g: Galaxy, input: { prospects: string[]; via?: Via }): { id: string; prospects: string[] } {
+  settleFirst(g);
   let id = "";
   appendAll(g.db, () => {
     if (input.prospects.length === 0) throw new Refusal("an expedition needs at least one prospect");
@@ -76,12 +83,29 @@ function stateWords(state: ProspectState): string {
 }
 
 export function showExpedition(g: Galaxy): string {
+  settleFirst(g);
   const view = expeditionView(g);
   if (view === null) return "no expedition has set out";
   const lines = [view.line];
   view.prospects.forEach((prospect, index) => lines.push(`  ${index + 1}. ${prospect.id}  ${prospect.title}: ${prospect.put_back === null ? stateWords(prospect.state) : `put back — ${prospect.put_back}`}`));
   if (view.waiting_on_owner.length > 0) lines.push("Waiting for you", ...view.waiting_on_owner.map((entry) => `  ${entry}`));
   return lines.join("\n");
+}
+
+/**
+ * Why `ref` cannot be the base of this prospect's system: it does not hold the landing of something the prospect builds
+ * on (a landing on record whose branch has not moved, or a branch that went another way). Null when it holds them all.
+ */
+function baseGap(g: Galaxy, prospect: ProspectRow, ref: string, name: string): string | null {
+  for (const dependency of JSON.parse(prospect.builds_on) as string[]) {
+    const systemId = g.db.get<ProspectRow>("prospects.byId", { id: dependency })?.system_id;
+    const system = systemId ? g.db.get<SystemRow>("systems.byId", { id: systemId }) : undefined;
+    const gap = system ? landingNotIn(g, system.id, ref) : null;
+    if (!system || !gap) continue;
+    if (gap.behind) return `prospect '${prospect.id}' builds on '${dependency}', whose landing is on record but ${gap.branch} has not moved: land ${system.id} again`;
+    return `prospect '${prospect.id}' builds on '${dependency}', but ${name} does not hold its landing: merge ${system.integration_branch} into ${name} yourself`;
+  }
+  return null;
 }
 
 /**
@@ -98,6 +122,13 @@ export function openRefusal(g: Galaxy, id: string): string | null {
   if (stop) return stopMessage(g, stop);
   for (const dependency of JSON.parse(prospect.builds_on) as string[]) {
     if (prospectState(g, dependency) !== "landed") return `prospect '${id}' builds on '${dependency}', which has not landed`;
+  }
+  // Landed on record is not enough: the system is cut from the galaxy's branch, which must hold that work. With a
+  // landing by pull request the base is known only after a fetch, so `openProspect` asks there.
+  const landing = landingSettings(g.config);
+  if (landing.via !== "pull_request") {
+    const gap = baseGap(g, prospect, `refs/heads/${landing.branch}`, landing.branch);
+    if (gap !== null) return gap;
   }
   const out = g.db.get<ExpeditionRow>("expeditions.out");
   if (out) {
@@ -122,10 +153,18 @@ export function nextToOpen(g: Galaxy): string | null {
 
 const firstLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split(/\r?\n/).find((line) => line.trim() !== "")?.trim() ?? "git gave no reason";
 
-/** The commit a new system is cut from: the main tree's head, or after a landing by pull request the remote's branch. */
+/**
+ * The commit a new system is cut from: the head of the galaxy's branch (`landing.branch`, where landings arrive; the
+ * main tree's head when the owner's folder is on that branch), or after a landing by pull request the remote's branch.
+ */
 function openingBase(g: Galaxy): { baseSha: string; from: string } {
   const landing = landingSettings(g.config);
-  if (landing.via !== "pull_request") return { baseSha: g.git.headSha(), from: "main tree" };
+  if (landing.via !== "pull_request") {
+    let baseSha: string;
+    try { baseSha = g.git.revParse(`refs/heads/${landing.branch}`); }
+    catch { throw new Refusal(`the galaxy's branch '${landing.branch}' does not exist, so no system is opened: set landing.branch to the branch systems land on`); }
+    return { baseSha, from: g.git.currentBranch() === landing.branch ? "main tree" : landing.branch };
+  }
   const from = `${landing.remote}/${landing.branch}`;
   try {
     g.git.fetchRemote(landing.remote);
@@ -153,6 +192,8 @@ export function openProspect(g: Galaxy, input: { id: string; via?: Via }): { id:
   if (refusal !== null) throw new Refusal(refusal);
   const prospect = before!;
   const base = openingBase(g);
+  const gap = baseGap(g, prospect, base.baseSha, base.from);
+  if (gap !== null) throw new Refusal(gap);
   const created = createSystem(g, {
     slug: prospect.id, title: prospect.title, brief: `${prospect.title}\n\n${prospect.purpose}`, prospectId: prospect.id, baseSha: base.baseSha,
     alsoAppend: (systemId) => {

@@ -40,6 +40,8 @@ expedition E-1: 0 of 2 landed; waiting for you: approve the map of CSV import (a
 | `approve the map of <title>` | `nexus map show <system-id>`, then `nexus map approve <system-id>` (or redraw it with a note) |
 | `look at the map of <title>` | the orchestrator has questions, a drawing failed, or two drawings in a row were rejected: `nexus system show <system-id>` |
 | `land <title>` | the shakedown passed: `nexus system land <system-id>` |
+| `run the shakedown of <title> again` | it passed, but Fleet HQ or the galaxy has moved since: `nexus shakedown run <system-id>` (at `highways` the fleet does this itself and the entry does not appear) |
+| `land <title> again` | the landing is on record but the galaxy's branch did not move: `nexus system land <system-id>` finishes it, and what builds on it waits until then |
 | `look at the shakedown of <title>` | it found problems or the suite failed: `nexus shakedown show <system-id>` |
 | `merge the pull request of <title>` | the landing went out as a pull request and waits for its merge |
 | `answer <n> questions in <title>` | decisions on the system, its planets or its tasks: `nexus status` lists them |
@@ -48,9 +50,10 @@ A passed shakedown now also opens a request to land the system, so it shows amon
 
 ## Rules worth knowing
 
-- **A prospect opens only from landed work.** `rules` is not opened until `csv` has landed, at any trust rung and with any flag, because its system is cut from the galaxy's branch as the earlier landing left it. With `landing.via: "pull_request"` the base is the remote's branch after a fetch; if the fetch fails nothing is opened and the refusal carries git's own message.
+- **A prospect opens only from landed work.** `rules` is not opened until `csv` has landed, at any trust rung and with any flag, because its system is cut from the galaxy's branch (`landing.branch`, `main` unless you changed it) as the earlier landing left it, whatever branch your own folder is on. "Landed" means the galaxy's branch holds the work: if a landing is on record and the branch did not move, or the branch went another way afterwards, the refusal says so and says what to do. With `landing.via: "pull_request"` the base is the remote's branch after a fetch; if the fetch fails nothing is opened and the refusal carries git's own message.
 - **How many at once.** No more prospects of an expedition are open at a time than `scheduler.max_concurrent_systems` (default 1). Prospects that do not build on each other can run side by side if you raise it.
-- **Putting back.** `nexus prospect put-back <id> --note <why>` takes a prospect out of the expedition. Before it was opened it simply returns to its old place on the frontier. After it was opened, its system stays as it stands and is yours to finish or leave; the prospect no longer counts towards the expedition.
+- **Putting back.** `nexus prospect put-back <id> --note <why>` takes a prospect out of the expedition. Before it was opened it simply returns to its old place on the frontier. After it was opened, its system stays as it stands and is yours to finish or leave: the fleet finishes what was already under way there (a ship in flight, a verdict to record, a dock) and starts nothing new, at any rung, while your own commands still work. The prospect no longer counts towards the expedition.
+- **Changing what a prospect builds on.** `nexus prospect amend <id> --builds-on …` works until the prospect is opened. While it is in an expedition it may only build on prospects of that expedition or on landed ones, the same rule as when the expedition set out.
 - **With no expedition out,** `nexus prospect open <id>` on a prospect from the frontier sends an expedition of one. While an expedition is out, a prospect outside it cannot be opened: put it in the next one.
 - **Dropping.** A prospect can be dropped while it is on the frontier and nothing builds on it. Its id stays taken.
 - **A ground stop on all traffic** stops openings too. The expedition's return is still recorded under a stop, because it only writes down what has already happened.

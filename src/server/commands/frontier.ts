@@ -134,6 +134,15 @@ export function amendProspect(g: Galaxy, input: { id: string; title?: string; pu
       throw new Refusal(`prospect '${input.id}' cannot change its purpose or dependencies; it is a system now: amend the system's planets instead`);
     }
     if (given(input, "buildsOn")) validateBuildsOn(g, input.id, input.buildsOn!, true);
+    // The rule of setting out, kept afterwards: a member that builds on a prospect outside its expedition would never open.
+    if (given(input, "buildsOn") && state === "in_expedition") {
+      const own = prospect(g, input.id)!.expedition_id;
+      for (const dependency of input.buildsOn!) {
+        if (prospect(g, dependency)?.expedition_id !== own && prospectState(g, dependency) !== "landed") {
+          throw new Refusal(`prospect '${input.id}' is in expedition ${own} and cannot build on '${dependency}', which is not landed and not in that expedition`);
+        }
+      }
+    }
   });
   return { id: input.id };
 }

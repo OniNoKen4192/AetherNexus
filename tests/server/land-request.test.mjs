@@ -150,3 +150,18 @@ test("with the request pending the scheduler plans nothing on the system, and a 
   assert.deepEqual(planned(w, "roundabout"), []);
   finish(w);
 });
+
+test("a new run that ends with nothing for the owner leaves the passed shakedown standing, and its request to land with it", async () => {
+  const w = await deliveredWorld();
+  assert.equal((await shake(w)).outcome, "passed");
+  const first = pendingLand(w.g, w.systemId).id;
+  // The owner runs it again and the run is interrupted while the suite runs: the claim has answered the request.
+  const again = await shake(w, { signal: AbortSignal.abort() });
+  assert.equal(again.outcome, "recalled");
+  const view = shakedownView(w.g, w.systemId);
+  assert.deepEqual([view.status, view.stale ?? false], ["passed", false]);
+  assert.deepEqual(lands(w).map((d) => [d.status, d.outcome]), [["resolved", "rerun"], ["pending", null]]);
+  assert.notEqual(pendingLand(w.g, w.systemId).id, first);
+  assert.equal((await land(w)).outcome, "landed");
+  finish(w);
+});

@@ -1,6 +1,6 @@
 import type { Galaxy } from "../galaxy.js";
 import { mapView } from "./map-state.js";
-import { landingView, pendingLand, shakedownView } from "./shakedown-state.js";
+import { landingUnfinished, landingView, pendingLand, shakedownView } from "./shakedown-state.js";
 
 export type ProspectState = "sighted" | "in_expedition" | "opened" | "landed" | "dropped";
 export type ProspectView = {
@@ -93,11 +93,13 @@ function ownerWaits(g: Galaxy, system: SystemRow): string[] {
   if (map.status === "ready") waiting.push(`approve the map of ${title}`);
   else if (map.status === "questions" || map.status === "failed"
     || (map.status === "rejected" && systemDecisions.some((decision) => decision.kind === "map_rejected"))) waiting.push(`look at the map of ${title}`);
-  if (pendingLand(g, system.id)) waiting.push(`land ${title}`);
-  else {
-    const shakedown = shakedownView(g, system.id);
-    if ((shakedown.status === "problems" || shakedown.status === "suite_failed") && !shakedown.stale) waiting.push(`look at the shakedown of ${title}`);
-  }
+  const shakedown = shakedownView(g, system.id);
+  if (pendingLand(g, system.id)) {
+    // A request to land whose shakedown no longer stands cannot be answered by landing. At `highways` the fleet runs
+    // the shakedown again by itself, so nothing waits for the owner there.
+    if (!shakedown.stale) waiting.push(`land ${title}`);
+    else if (!["highways", "autopilot"].includes(g.config.automation.level)) waiting.push(`run the shakedown of ${title} again`);
+  } else if ((shakedown.status === "problems" || shakedown.status === "suite_failed") && !shakedown.stale) waiting.push(`look at the shakedown of ${title}`);
   if (landingView(g, system.id).status === "awaiting_merge") waiting.push(`merge the pull request of ${title}`);
   const questions = questionCount(g, system.id);
   if (questions > 0) waiting.push(`answer ${questions} ${questions === 1 ? "question" : "questions"} in ${title}`);
@@ -121,9 +123,12 @@ export function expeditionView(g: Galaxy): ExpeditionView | null {
   });
   const landed = prospects.filter((prospect) => prospect.put_back === null && prospect.state === "landed").length;
   const waiting_on_owner = expedition.status === "returned" ? [] : prospects.flatMap((prospect) => {
-    if (prospect.put_back !== null || prospect.system_id === null || prospect.state === "landed") return [];
+    if (prospect.put_back !== null || prospect.system_id === null) return [];
     const system = g.db.get<SystemRow>("systems.byId", { id: prospect.system_id });
-    return system ? ownerWaits(g, system) : [];
+    if (!system) return [];
+    // A landing on record whose branch has not moved is the owner's to finish, and what builds on it waits for that.
+    if (prospect.state === "landed") return landingUnfinished(g, system.id) ? [`land ${system.title?.trim() || system.id} again`] : [];
+    return ownerWaits(g, system);
   });
   const active = prospects.filter((prospect) => prospect.put_back === null).length;
   const putBack = prospects.length - active;
@@ -138,6 +143,15 @@ export function expeditionView(g: Galaxy): ExpeditionView | null {
     id: expedition.id, status: expedition.status, set_out_ts: expedition.set_out_ts, returned_ts: expedition.returned_ts,
     prospects, landed, waiting_on_owner, line,
   };
+}
+
+/**
+ * A system whose prospect was put back after it was opened: it is outside every expedition, the owner's commands still
+ * work there, and the scheduler starts nothing new in it.
+ */
+export function putBackSystem(g: Galaxy, systemId: string): boolean {
+  const prospect = g.db.all<ProspectRow>("prospects.bySystem", { system_id: systemId })[0];
+  return prospect !== undefined && prospect.expedition_id === null;
 }
 
 export function expeditionDue(g: Galaxy): string | null {

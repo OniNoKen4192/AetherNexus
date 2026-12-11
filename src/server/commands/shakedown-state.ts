@@ -86,6 +86,34 @@ export function landingView(g: Galaxy, systemId: string): LandingView {
   return { status: "none", via: null, url: null, number: null, landed_ts: null, overruled: [], note: null };
 }
 
+/** The newest `system.landed` of the system, when it landed by merge. */
+export function landedByMerge(g: Galaxy, systemId: string): { branch: string; before: string; after: string; removed: string[]; overruled: number } | null {
+  const event = g.db.all<Row>("events.shakedownBySystem", { system_id: systemId }).map(rowToEvent).filter((e) => e.kind === "system.landed").at(-1);
+  if (!event || event.payload["via"] !== "merge") return null;
+  const p = event.payload; const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  return { branch: String(p["branch"] ?? ""), before: String(p["head_before"] ?? ""), after: String(p["head_after"] ?? ""),
+    removed: list(p["removed"]).filter((item): item is string => typeof item === "string"), overruled: list(p["overruled"]).length };
+}
+
+/** A landing by merge is on record and the galaxy's branch is still where it was: landing the system again finishes the move. */
+export function landingUnfinished(g: Galaxy, systemId: string): boolean {
+  const on = landedByMerge(g, systemId);
+  if (!on || on.before === on.after) return false;
+  try { return g.git.revParse(`refs/heads/${on.branch}`) === on.before; } catch { return false; }
+}
+
+/**
+ * A landing by merge that `ref` does not hold: `behind` when the galaxy's branch is still where it was before the landing.
+ * Null when `ref` holds it, and when nothing can be said (not landed by merge, or a landing that moved nothing).
+ */
+export function landingNotIn(g: Galaxy, systemId: string, ref: string): { branch: string; behind: boolean } | null {
+  const on = landedByMerge(g, systemId);
+  if (!on || on.before === on.after || g.git.isAncestor(on.after, ref)) return null;
+  let behind = false;
+  try { behind = g.git.revParse(`refs/heads/${on.branch}`) === on.before; } catch { behind = false; }
+  return { branch: on.branch, behind };
+}
+
 /**
  * The request a passed shakedown leaves on its system: the owner is asked to land it. It is the system's normal
  * waiting state, not trouble: it stops nothing, a new shakedown answers it (`rerun`) and a landing answers it (`landed`).

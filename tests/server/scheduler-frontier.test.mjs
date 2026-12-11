@@ -125,3 +125,21 @@ test("7 roundabout never opens a prospect", async () => {
     assert.equal(events(w).filter((e) => e.kind === "system.created" && e.system_id === systemIdFor("p1")).length, 0);
   } finally { if (run) await close(run); w.cleanup(); }
 });
+
+test("8 the scheduler starts nothing new in a system whose prospect was put back", async () => {
+  const { putBackProspect } = await import("../../dist/server/commands/expedition.js");
+  const { putBackSystem } = await import("../../dist/server/commands/frontier-state.js");
+  const w = await sentWorld(["p1", "p2"], roles);
+  try {
+    const { systemId } = openProspect(w.g, { id: "p1" });
+    const drawings = () => actions(w, "highways").filter((a) => a.action === "draw_map" && a.systemId === systemId);
+    assert.equal(drawings().length, 1, "an open prospect's map is drawn");
+    assert.equal(putBackSystem(w.g, systemId), false);
+    putBackProspect(w.g, { id: "p1", note: "not now" });
+    assert.equal(putBackSystem(w.g, systemId), true);
+    assert.deepEqual(drawings(), []);
+    assert.deepEqual(actions(w, "highways").filter((a) => a.systemId === systemId), [], "nothing at all is planned there");
+    const hand = w.g.db.all("systems.all").find((s) => s.prospect_id === null);
+    assert.equal(putBackSystem(w.g, hand.id), false, "a system made by hand belongs to no prospect");
+  } finally { w.cleanup(); }
+});
