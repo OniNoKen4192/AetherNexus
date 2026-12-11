@@ -24,6 +24,8 @@ import { systemCargo, type PlanetCargo } from "../cargo-lore.js";
 import { standingStops, stopCovering, trafficActions, type StopView, type TrafficAction } from "./traffic.js";
 import { landingSettings } from "../../config/schema.js";
 import { effectiveRung } from "../scheduler/plan.js";
+import { openRefusal } from "./expedition.js";
+import { expeditionView, frontierView, type ExpeditionView, type ProspectState, type ProspectView, type SectorView } from "./frontier-state.js";
 
 export type Owner = "server" | "other" | "stale";
 export type SpecEntry = { path: string; taskId: string | null; touch: string[]; error: string | null };
@@ -38,6 +40,11 @@ export type PoolView = {
 };
 export type FuelWait = { provider: string; reason: string; until?: string };
 export type RefuelOffer = { provider: string; model: string };
+/** What the owner may do with one prospect now. */
+export type ProspectAction = "open" | "put_back" | "drop";
+export type FrontierAction = "set_out";
+export type FrontierSnapshot = { sectors: SectorView[]; frontier: (ProspectView & { actions: ProspectAction[] })[]; elsewhere: (ProspectView & { actions: ProspectAction[] })[] };
+export type ExpeditionSnapshot = Omit<ExpeditionView, "prospects"> & { prospects: (ExpeditionView["prospects"][number] & { actions: ProspectAction[] })[] };
 type FuelFields = { waiting_on_fuel: FuelWait | null; can_refuel: RefuelOffer | null };
 /** A ship as every read shows it: the row, with `formation` parsed. */
 export type ShipView = Row & { formation: ShipFormation };
@@ -62,6 +69,11 @@ export type Snapshot = {
   weights: string[];
   voyages: VoyageView[];
   fleet: ShipView[]; decisions: Row[]; specs: SpecEntry[]; failures: Failure[];
+  /** Sectors and prospects, each prospect with what may be done with it. */
+  frontier: FrontierSnapshot;
+  /** The expedition that is out, else the last one that returned, else null. */
+  expedition: ExpeditionSnapshot | null;
+  frontier_actions: FrontierAction[];
 };
 export type MoonDetail = {
   moon: Row & FuelFields; spec: string | null;
@@ -175,6 +187,28 @@ function specEntries(g: Galaxy, assigned: Set<string>): SpecEntry[] {
   return out;
 }
 
+/** The frontier and the expedition as the reads give them, with each prospect's actions added here (the views themselves stay as they are). */
+function frontierParts(g: Galaxy): Pick<Snapshot, "frontier" | "expedition" | "frontier_actions"> {
+  const view = frontierView(g);
+  const expedition = expeditionView(g);
+  const out = g.db.get<{ id: string }>("expeditions.out");
+  const aboard = new Set(out === undefined ? [] : g.db.all<{ prospect_id: string; put_back_event_id: number | null }>("expeditionProspects.byExpedition", { expedition_id: out.id })
+    .filter((row) => row.put_back_event_id === null).map((row) => row.prospect_id));
+  const neededBy = new Set(g.db.all<{ builds_on: string; status: string }>("prospects.all")
+    .filter((row) => row.status !== "dropped").flatMap((row) => JSON.parse(row.builds_on) as string[]));
+  const actionsOf = (prospect: { id: string; state: ProspectState }): ProspectAction[] => [
+    ...(openRefusal(g, prospect.id) === null ? ["open" as const] : []),
+    ...(aboard.has(prospect.id) && prospect.state !== "landed" ? ["put_back" as const] : []),
+    ...(prospect.state === "sighted" && !neededBy.has(prospect.id) ? ["drop" as const] : []),
+  ];
+  const withActions = <T extends { id: string; state: ProspectState }>(prospect: T): T & { actions: ProspectAction[] } => ({ ...prospect, actions: actionsOf(prospect) });
+  return {
+    frontier: { sectors: view.sectors, frontier: view.frontier.map(withActions), elsewhere: view.elsewhere.map(withActions) },
+    expedition: expedition === null ? null : { ...expedition, prospects: expedition.prospects.map(withActions) },
+    frontier_actions: out === undefined && view.frontier.length > 0 ? ["set_out"] : [],
+  };
+}
+
 export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; readyToSend?: number }): Snapshot {
   const cursor = g.db.get<{ id: number }>("events.maxId")?.id ?? 0;
   const systems: Snapshot["systems"] = g.db.all("systems.all").map((s) => {
@@ -228,6 +262,7 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
     roles: { implement: g.config.roles.implement, review: g.config.roles.review, plan: g.config.roles.plan, map: g.config.roles.map, shakedown: g.config.roles.shakedown }, systems, pools: pools(g), weights: [...g.catalogue.weights],
     voyages, fleet, decisions: g.db.all("decisions.pending"),
     specs: specEntries(g, assigned), failures: ctx.failures,
+    ...frontierParts(g),
   };
 }
 
@@ -290,7 +325,7 @@ export function moonDetail(g: Galaxy, taskId: string, ctx: OwnerCtx): MoonDetail
   };
 }
 
-export function status(g: Galaxy, systemId?: string): { systems: Row[]; moons: Row[]; voyages: Row[]; decisions: Row[]; stops: StopView[] } {
+export function status(g: Galaxy, systemId?: string): { systems: Row[]; moons: Row[]; voyages: Row[]; decisions: Row[]; stops: StopView[]; expedition: ExpeditionView | null } {
   if (systemId && !g.db.get("systems.byId", { id: systemId })) throw new Refusal(`unknown system '${systemId}'`);
   const systems = systemId ? [g.db.get("systems.byId", { id: systemId })].filter((s): s is Row => !!s) : g.db.all("systems.all");
   const moons: Row[] = []; const voyages: Row[] = [];
@@ -309,7 +344,7 @@ export function status(g: Galaxy, systemId?: string): { systems: Row[]; moons: R
     || (stop.target_kind === "system" && stop.target_id === systemId)
     || (stop.target_kind === "planet" && planetIds.has(stop.target_id))
     || (stop.target_kind === "moon" && moonIds.has(stop.target_id)));
-  return { systems, moons, voyages, decisions: g.db.all("decisions.pending"), stops };
+  return { systems, moons, voyages, decisions: g.db.all("decisions.pending"), stops, expedition: expeditionView(g) };
 }
 
 export function events(g: Galaxy, opts: { since?: number; moon?: string }): EventRow[] {

@@ -45,6 +45,19 @@ const REASON_WORDS: Record<string, string> = {
   shakedown_failed: "shakedown failed",
 };
 
+const PROSPECT_WORDS: Record<string, string> = {
+  sighted: "on the frontier",
+  in_expedition: "in the expedition",
+  opened: "open",
+  landed: "landed",
+  dropped: "dropped",
+};
+
+const EXPEDITION_WORDS: Record<string, string> = {
+  out: "out",
+  returned: "returned",
+};
+
 const plain = (value: unknown): string => (value === null || value === undefined ? "-" : String(value).replaceAll("_", " "));
 const word = (words: Record<string, string>, value: unknown): string => words[String(value)] ?? plain(value);
 
@@ -59,4 +72,8 @@ export const roleWord = (role: unknown): string => word(ROLE_WORDS, role);
 /** A park reason or a decision kind. One typed by a person has no underscores and is shown as typed. */
 export const reasonWord = (reason: unknown): string => word(REASON_WORDS, reason);
 
-export const WORDS = { moon: MOON_WORDS, voyage: VOYAGE_WORDS, ship: SHIP_WORDS, role: ROLE_WORDS, reason: REASON_WORDS };
+/** A prospect's state as the reads give it (`prospectState`). */
+export const prospectStateWord = (state: unknown): string => word(PROSPECT_WORDS, state);
+export const expeditionStatusWord = (status: unknown): string => word(EXPEDITION_WORDS, status);
+
+export const WORDS = { moon: MOON_WORDS, voyage: VOYAGE_WORDS, ship: SHIP_WORDS, role: ROLE_WORDS, reason: REASON_WORDS, prospect: PROSPECT_WORDS, expedition: EXPEDITION_WORDS };

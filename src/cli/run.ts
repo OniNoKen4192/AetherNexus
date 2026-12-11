@@ -21,6 +21,9 @@ import { runShakedown, showShakedown } from "../server/commands/shakedown.js";
 import { landSystem } from "../server/commands/landing.js";
 import { setAutomationLevel } from "../server/commands/config.js";
 import { status, events, fleet } from "../server/commands/query.js";
+import { addSector, amendProspect, amendSector, closeSector, dropProspect, orderFrontier, showFrontier, sightProspect } from "../server/commands/frontier.js";
+import { openProspect, putBackProspect, setOutExpedition, showExpedition } from "../server/commands/expedition.js";
+import { expeditionView, frontierView } from "../server/commands/frontier-state.js";
 import { resumeTraffic, stopCovering, stopMessage, stopTraffic, type StopKind, type StopView } from "../server/commands/traffic.js";
 import { rebuild } from "../db/rebuild.js";
 import { STATEMENTS, type StatementName } from "../db/statements.js";
@@ -65,6 +68,19 @@ const USAGE = `usage: nexus [--json] <command>
   cargo dock <task-id>
   transfer send <planet-id>                carry the planet's cargo to Fleet HQ
   supplies send <planet-id>                carry what the planet depends on from Fleet HQ to it
+  sector add <id> --title <t> --goal <g>
+  sector amend <id> [--title <t>] [--goal <g>]
+  sector close <id>
+  prospect sight <id> --title <t> (--purpose <p> | --purpose-file <path>) [--sector <id>] [--builds-on <id>]...
+  prospect amend <id> [--title <t>] [--purpose <p> | --purpose-file <path>] [--sector <id>] [--builds-on <id>]...
+      (--sector none takes it out of its sector; --builds-on replaces the list; --builds-on none clears it)
+  prospect drop <id>
+  prospect open <id>                       open a prospect as a system, once what it builds on has landed
+  prospect put-back <id> --note <text>     take a prospect out of the expedition that is out
+  frontier                                 the sectors and the prospects, in the frontier's order
+  frontier order <id>...                   the named prospects go to the front, in the order given
+  expedition                               the expedition that is out, or the last one that returned
+  expedition set-out <prospect-id>...
   traffic stop <id> [--note <text>] | --all [--note <text>]
   traffic resume <id> | --all
   status [<system-id>]
@@ -135,6 +151,7 @@ function parse(argv: string[]) {
         json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, overrule: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, "mission-file": { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
+        goal: { type: "string" }, purpose: { type: "string" }, "purpose-file": { type: "string" }, sector: { type: "string" }, "builds-on": { type: "string", multiple: true },
         provider: { type: "string" }, note: { type: "string" }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
       },
     });
@@ -147,17 +164,22 @@ function need(v: string | undefined, what: string): string {
   return v;
 }
 
-/** A planet's mission from the command line: the text itself, or a file's (a long mission does not survive a shell's quoting). */
-function missionOf(o: Opts): string | undefined {
-  if (o["mission-file"] === undefined) return o.mission;
-  if (o.mission !== undefined) throw new Refusal("give at most one of --mission or --mission-file");
-  let text: string;
-  try { text = fs.readFileSync(path.resolve(o["mission-file"]), "utf8"); }
-  catch (e) { throw new Refusal(`cannot read the mission file '${o["mission-file"]}': ${(e as Error).message}`); }
-  text = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
-  if (text === "") throw new Refusal(`the mission file '${o["mission-file"]}' is empty`);
-  return text;
+/** A long text from the command line: the text itself, or a file's (a long text does not survive a shell's quoting). */
+function textOrFile(text: string | undefined, file: string | undefined, what: "mission" | "purpose"): string | undefined {
+  if (file === undefined) return text;
+  if (text !== undefined) throw new Refusal(`give at most one of --${what} or --${what}-file`);
+  let read: string;
+  try { read = fs.readFileSync(path.resolve(file), "utf8"); }
+  catch (e) { throw new Refusal(`cannot read the ${what} file '${file}': ${(e as Error).message}`); }
+  read = read.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+  if (read === "") throw new Refusal(`the ${what} file '${file}' is empty`);
+  return read;
 }
+
+/** A planet's mission: `--mission` or `--mission-file`. */
+const missionOf = (o: Opts): string | undefined => textOrFile(o.mission, o["mission-file"], "mission");
+/** A prospect's purpose: `--purpose` or `--purpose-file`. */
+const purposeOf = (o: Opts): string | undefined => textOrFile(o.purpose, o["purpose-file"], "purpose");
 
 function transferMessage(result: TransferResult, kind: "transfer" | "supplies", planetName: string): string {
   switch (result.outcome) {
@@ -182,7 +204,7 @@ async function run(argv: string[]): Promise<void> {
     out(r, () => `initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`);
     return;
   }
-  if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
+  if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "sector", "prospect", "frontier", "expedition", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
 
   const g = openGalaxy(process.cwd(), process.env["NEXUS_FAKE_SCRIPTS"] ? { scriptsDir: process.env["NEXUS_FAKE_SCRIPTS"] } : {});
   try {
@@ -219,7 +241,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
   // Single-word commands take their argument from the second positional.
   if (c0 === "status") {
     const r = status(g, c1);
-    return out(r, () => [...stopLines(r.stops), statusTable(r, (id) => String(g.db.get("ships.byId", { id })?.["name"] ?? id)), ...r.systems.flatMap((system) => {
+    return out(r, () => [...(r.expedition?.status === "out" ? [r.expedition.line] : []), ...stopLines(r.stops), statusTable(r, (id) => String(g.db.get("ships.byId", { id })?.["name"] ?? id)), ...r.systems.flatMap((system) => {
       const shown = showSystem(g, String(system["id"]));
       return ["", String(system["id"]), ...waterfallLines(shown)];
     })].join("\n"));
@@ -253,6 +275,8 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     const r = events(g, { ...(o.since !== undefined ? { since: Number(o.since) } : {}), ...(o.moon ? { moon: o.moon } : {}) });
     return out(r, () => eventsTable(r));
   }
+  if (c0 === "frontier" && c1 === undefined) return out(frontierView(g), () => showFrontier(g));
+  if (c0 === "expedition" && c1 === undefined) return out(expeditionView(g), () => showExpedition(g));
   if (c0 === "fleet" && c1 === undefined) { const r = fleet(g); return out(r, () => fleetTable(r)); }
   if (c0 === "validate") {
     if (c1 === undefined) throw new Refusal("usage: nexus validate <spec-path> | --selftest");
@@ -400,6 +424,52 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       const planetId = rest[0];
       const r = sendSupplies(g, { planetId });
       return out(r, () => transferMessage(r, "supplies", String(g.db.get("planets.byId", { id: planetId })?.["name"] ?? planetId)));
+    }
+    case "sector add": {
+      const r = addSector(g, { id: need(rest[0], "<sector-id>"), title: need(o.title, "--title"), goal: need(o.goal, "--goal") });
+      return out(r, () => `added sector ${r.id}`);
+    }
+    case "sector amend": {
+      const r = amendSector(g, { id: need(rest[0], "<sector-id>"), ...(o.title !== undefined ? { title: o.title } : {}), ...(o.goal !== undefined ? { goal: o.goal } : {}) });
+      return out(r, () => `amended sector ${r.id}`);
+    }
+    case "sector close": {
+      const r = closeSector(g, { id: need(rest[0], "<sector-id>") });
+      return out(r, () => `closed sector ${r.id}`);
+    }
+    case "prospect sight": {
+      const id = need(rest[0], "<prospect-id>"); const title = need(o.title, "--title");
+      const r = sightProspect(g, { id, title, purpose: need(purposeOf(o), "--purpose or --purpose-file"), ...(o.sector !== undefined ? { sectorId: o.sector } : {}), ...(o["builds-on"] !== undefined ? { buildsOn: o["builds-on"] } : {}) });
+      return out(r, () => `sighted prospect ${r.id}: ${frontierView(g).frontier.findIndex((prospect) => prospect.id === r.id) + 1} on the frontier`);
+    }
+    case "prospect amend": {
+      const id = need(rest[0], "<prospect-id>"); const purpose = purposeOf(o);
+      const sectorId = o.sector === undefined ? undefined : o.sector.toLowerCase() === "none" ? null : o.sector;
+      const buildsOn = o["builds-on"] === undefined ? undefined : o["builds-on"].filter((prospect) => prospect.toLowerCase() !== "none");
+      const r = amendProspect(g, { id, ...(o.title !== undefined ? { title: o.title } : {}), ...(purpose !== undefined ? { purpose } : {}), ...(sectorId !== undefined ? { sectorId } : {}), ...(buildsOn !== undefined ? { buildsOn } : {}) });
+      return out(r, () => `amended prospect ${r.id}`);
+    }
+    case "prospect drop": {
+      const r = dropProspect(g, { id: need(rest[0], "<prospect-id>") });
+      return out(r, () => `dropped prospect ${r.id}`);
+    }
+    case "prospect open": {
+      const r = openProspect(g, { id: need(rest[0], "<prospect-id>") });
+      return out(r, () => `opened prospect ${r.id} as system ${r.systemId}, cut from ${r.from === "main tree" ? "the main tree" : r.from} at ${r.baseSha.slice(0, 8)}`);
+    }
+    case "prospect put-back": {
+      const r = putBackProspect(g, { id: need(rest[0], "<prospect-id>"), note: need(o.note, "--note") });
+      return out(r, () => `put prospect ${r.id} back${r.returned ? `; expedition ${r.expeditionId} has returned` : ""}`);
+    }
+    case "frontier order": {
+      need(rest[0], "<prospect-id>...");
+      const r = orderFrontier(g, { order: rest });
+      return out(r, () => `the frontier is ordered: ${r.order.join(", ")}`);
+    }
+    case "expedition set-out": {
+      need(rest[0], "<prospect-id>...");
+      const r = setOutExpedition(g, { prospects: rest });
+      return out(r, () => `expedition ${r.id} has set out: ${r.prospects.join(", ")}`);
     }
     case "traffic stop": {
       const target = trafficTarget(g, rest[0], o.all === true, "stop");
