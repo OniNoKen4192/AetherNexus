@@ -52,7 +52,7 @@ Affected workflow IDs are `none`: the project has no `review_suite` block.
 export async function splitMap(g: Galaxy, input: DrawInput & { keep: string[] }): Promise<MapResult>;
 //   DrawInput = { via?; systemId: string; provider?: string; override?: boolean; note?: string; onEvent?; signal?; onLaunched?; … }
 //   MapResult as for redrawMap: { outcome: "drawn", voyageId, streams, notes, decisionId, flew? } | { outcome: "rejected", … } | { outcome: "failed" | "recalled" | "out_of_fuel", … } | { outcome: "tree_question", … }
-export function approveMap(g, input): { systemId; streams: string[]; assigned: string[]; edited: boolean; finished: boolean; sighted: string | null };
+export function approveMap(g, input): { systemId; streams: string[]; assigned: string[]; edited: boolean; finished: boolean; sighted?: string };   // `sighted` is a plain key, present only when the approval sighted a prospect
 
 // src/server/commands/map-state.ts
 export type SplitChoice = { keep: string[]; why: "group" | "suggested"; reason: string | null };
@@ -85,7 +85,7 @@ export type MapView = { /* … */ split_choices: SplitChoice[]; split: { kept: s
 **CLI.**
 - Usage text gains, after the `map redraw` line: `  map split <system-id> --keep <stream>... [--note <text>] [--provider <p>] [--override] [--quiet]`.
 - `nexus map split <system-id> --keep a b [--note …]`: `--keep` is required (`need`), `--refuel` is refused as for a drawing (`a drawing never refuels`). It prints what `map redraw` prints for the outcome (`mapLines`), and for `drawn` one more line: `the rest would become prospect <id>: approve the map to sight it` (the id from `mapView(g, systemId).split?.prospect?.id`). Exit codes as `map redraw`. With `--json` the result object is printed as for `map redraw`.
-- `nexus map approve`: when `sighted` is not null the human output gains a last line `  prospect <id> sighted, first on the frontier`.
+- `nexus map approve`: when the result has `sighted` the human output gains a last line `  prospect <id> sighted, first on the frontier`.
 
 **`waterfallLines`** (used by `nexus system show` and `nexus status`), after the waiting map's stream lines:
 - when `map.split_choices` is not empty: one line per choice, `  could be split: keep <ids joined by ", "> (a group of its own)` for `why: "group"` or `  could be split: keep <ids> (suggested: <reason>)` for `why: "suggested"`; then one line `  nexus map split <system-id> --keep <stream>...` — the function gets no system id today: add an optional `systemId?: string` to its `shown` parameter and print this line only when it is given; pass it from both callers in `src/cli/run.ts` if they have it at hand, else leave the line out there.
