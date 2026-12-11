@@ -32,6 +32,7 @@ const ROLE_WORDS: Record<string, string> = {
   carry: "transfer",
   plan: "survey",
   shakedown: "shakedown",
+  course: "course",
 };
 
 const REASON_WORDS: Record<string, string> = {
@@ -43,6 +44,10 @@ const REASON_WORDS: Record<string, string> = {
   galaxy_conflict: "the galaxy conflicts with Fleet HQ",
   shakedown_rejected: "shakedown rejected",
   shakedown_failed: "shakedown failed",
+  set_course: "set the course",
+  course_rejected: "course rejected",
+  course_questions: "questions about the course",
+  course_failed: "plotting failed",
 };
 
 const PROSPECT_WORDS: Record<string, string> = {
@@ -65,7 +70,7 @@ export const moonStatusWord = (status: unknown): string => word(MOON_WORDS, stat
 
 /** "docked" means one thing: cargo was taken in at its destination. A customs, survey or map voyage carries none, so when it is back it has "returned". */
 export const voyageStatusWord = (status: unknown, role: unknown): string =>
-  status === "docked" && (role === "review" || role === "plan" || role === "map" || role === "shakedown") ? "returned" : word(VOYAGE_WORDS, status);
+  status === "docked" && (role === "review" || role === "plan" || role === "map" || role === "shakedown" || role === "course") ? "returned" : word(VOYAGE_WORDS, status);
 
 export const shipStatusWord = (status: unknown): string => word(SHIP_WORDS, status);
 export const roleWord = (role: unknown): string => word(ROLE_WORDS, role);

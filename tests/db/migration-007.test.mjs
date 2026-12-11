@@ -30,7 +30,7 @@ test("007 keeps every voyage row and its indexes; an old system has no map_from"
   const old = new DatabaseSync(file); const before = rawDump(old); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); const indexesBefore = indexes(old); old.close();
   assert.ok(before.voyages.length >= 2, "there are voyages to carry over"); assert.ok(before.verdicts.length >= 1, "and a verdict that points at one");
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "9");
+  assert.equal(schemaVersion(db.raw), "10");
   const after = before009(rawDump(db.raw));   // 009 adds only empty tables and two NULL columns
   for (const v of after.voyages) { assert.equal(v.system_id, null); delete v.system_id; }
   for (const p of after.planets) { assert.equal(p.provides, null); delete p.provides; }
@@ -68,7 +68,7 @@ test("007 changes voyages, planets and systems, and nothing else", () => {
   const norm = (sql) => sql.replace(/\s+/g, " ");
   assert.equal(norm(tableSql(db.raw, "voyages")),
     norm(tableSql(old, "voyages")).replace("ship_id TEXT NOT NULL REFERENCES ships(id)", "ship_id TEXT REFERENCES ships(id)")
-      .replace("('implement','review','carry','plan')", "('implement','review','carry','plan','map','shakedown')")   // 'shakedown' is 008's
+      .replace("('implement','review','carry','plan')", "('implement','review','carry','plan','map','shakedown','course')")   // 'shakedown' is 008's, 'course' 010's
       .replace("direction IN ('hq','planet')))", "direction IN ('hq','planet')), system_id TEXT REFERENCES systems(id))"));
   old.close(); db.close();
 });

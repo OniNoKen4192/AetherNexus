@@ -36,7 +36,7 @@ test("008 keeps every voyage and verdict row and the log; an old system has no s
   const old = new DatabaseSync(file); const before = rawDump(old); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); const indexesBefore = indexes(old); old.close();
   assert.ok(before.voyages.length >= 2, "there are voyages to carry over"); assert.ok(before.verdicts.length >= 1, "and a verdict that points at one");
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "9");
+  assert.equal(schemaVersion(db.raw), "10");
   const after = before009(rawDump(db.raw));   // 009 adds only empty tables and two NULL columns
   for (const s of after.systems) { assert.equal(s.shakedown_event_id, null); assert.equal(s.landing_event_id, null); delete s.shakedown_event_id; delete s.landing_event_id; }
   assert.equal(JSON.stringify(after, null, 1), JSON.stringify(before, null, 1), "every row as it was");
@@ -58,7 +58,7 @@ test("008 changes voyages' role list and adds two system columns, and nothing el
   assert.deepEqual(cols(db.raw, "voyages"), cols(old, "voyages"), "every voyage column as it was");
   assert.deepEqual(cols(db.raw, "systems").map((c) => c.name), [...cols(old, "systems").map((c) => c.name), "shakedown_event_id", "landing_event_id", "prospect_id"]);
   const norm = (sql) => sql.replace(/\s+/g, " ");
-  assert.equal(norm(tableSql(db.raw, "voyages")), norm(tableSql(old, "voyages")).replace("('implement','review','carry','plan','map')", "('implement','review','carry','plan','map','shakedown')"));
+  assert.equal(norm(tableSql(db.raw, "voyages")), norm(tableSql(old, "voyages")).replace("('implement','review','carry','plan','map')", "('implement','review','carry','plan','map','shakedown','course')"));
   assert.equal(norm(tableSql(db.raw, "systems")), `${norm(tableSql(old, "systems")).slice(0, -1)}, shakedown_event_id INTEGER, landing_event_id INTEGER, prospect_id TEXT)`);
   old.close(); db.close();
 });

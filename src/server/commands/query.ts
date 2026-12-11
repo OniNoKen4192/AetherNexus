@@ -62,7 +62,7 @@ export type Snapshot = {
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
   planning: { max_streams: number };
   landing: { via: "merge" | "pull_request"; branch: string; remote: string };
-  roles: { implement: string[]; review: string[]; plan: string[]; map: string[]; shakedown: string[] };
+  roles: { implement: string[]; review: string[]; plan: string[]; map: string[]; shakedown: string[]; course: string[] };
   systems: (Row & { hq: HqView; planets: (PlanetView & { cargo_lore?: PlanetCargo })[]; map: MapView; map_actions: MapAction[]; shakedown: ShakedownView; landing: LandingView; system_actions: SystemAction[]; hq_line: string; waiting_on_fuel: FuelWait | null })[];
   pools: PoolView[];
   /** The catalogue's weights, lightest first: the order the page lists ships in. */
@@ -146,7 +146,7 @@ function fuelFields(g: Galaxy, taskId: string, ctx: OwnerCtx): FuelFields {
 }
 
 function pools(g: Galaxy): PoolView[] {
-  const providers = [...new Set([...g.config.roles.implement, ...g.config.roles.review, ...g.config.roles.plan, ...g.config.roles.map, ...g.config.roles.shakedown])];
+  const providers = [...new Set([...g.config.roles.implement, ...g.config.roles.review, ...g.config.roles.plan, ...g.config.roles.map, ...g.config.roles.shakedown, ...g.config.roles.course])];
   return providers.map((provider) => {
     const config = g.config.providers[provider]?.pool;
     const state = poolState(g, provider);
@@ -259,7 +259,7 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
     limits: { max_concurrent_ships: g.config.scheduler.max_concurrent_ships, per_provider_max: g.config.scheduler.per_provider_max, in_flight: inFlight.length },
     planning: { max_streams: g.config.planning.max_streams },
     landing: (() => { const settings = landingSettings(g.config); return { via: settings.via, branch: settings.branch, remote: settings.remote }; })(),
-    roles: { implement: g.config.roles.implement, review: g.config.roles.review, plan: g.config.roles.plan, map: g.config.roles.map, shakedown: g.config.roles.shakedown }, systems, pools: pools(g), weights: [...g.catalogue.weights],
+    roles: { implement: g.config.roles.implement, review: g.config.roles.review, plan: g.config.roles.plan, map: g.config.roles.map, shakedown: g.config.roles.shakedown, course: g.config.roles.course }, systems, pools: pools(g), weights: [...g.catalogue.weights],
     voyages, fleet, decisions: g.db.all("decisions.pending"),
     specs: specEntries(g, assigned), failures: ctx.failures,
     ...frontierParts(g),

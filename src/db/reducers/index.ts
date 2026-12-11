@@ -40,5 +40,12 @@ const treeReducers: Record<string, Reducer> = {
   "suite.ran": () => {},
   "shakedown.stopped": () => {},
   "shakedown.rejected": () => {},
+  // A course short of its effects: asked for, plotted, rejected, set, set aside. What a course stands at is read from
+  // the log; the changes a set course makes are the frontier's own events, written beside course.set.
+  "course.requested": () => {},
+  "course.plotted": () => {},
+  "course.rejected": () => {},
+  "course.set": () => {},
+  "course.set_aside": () => {},
 };
 export const REDUCERS: Record<string, Reducer> = { ...treeReducers, ...systemReducers, ...planetReducers, ...moonReducers, ...shipReducers, ...voyageReducers, ...verdictReducers, ...decisionReducers, ...trafficReducers, ...frontierReducers };

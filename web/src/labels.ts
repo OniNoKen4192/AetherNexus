@@ -17,7 +17,7 @@ export const WORDS: Record<"moon" | "voyage" | "ship" | "role" | "reason" | "pro
   },
   voyage: { working: "in flight", cleared: "cleared customs", superseded: "stood down" },
   ship: { idle: "in port", assigned: "on a voyage" },
-  role: { implement: "delivery", review: "customs", carry: "transfer", plan: "survey", shakedown: "shakedown" },
+  role: { implement: "delivery", review: "customs", carry: "transfer", plan: "survey", shakedown: "shakedown", course: "course" },
   reason: {
     carryover_violations: "contraband in the cargo",
     baseline_tampered: "raided by pirates",
@@ -27,6 +27,10 @@ export const WORDS: Record<"moon" | "voyage" | "ship" | "role" | "reason" | "pro
     galaxy_conflict: "the galaxy conflicts with Fleet HQ",
     shakedown_rejected: "shakedown rejected",
     shakedown_failed: "shakedown failed",
+    set_course: "set the course",
+    course_rejected: "course rejected",
+    course_questions: "questions about the course",
+    course_failed: "plotting failed",
   },
   prospect: { sighted: "on the frontier", in_expedition: "in the expedition", opened: "open", landed: "landed", dropped: "dropped" },
   expedition: { out: "out", returned: "returned" },
@@ -41,7 +45,7 @@ export function statusText(status: string): string {
 
 /** "docked" means one thing: cargo was taken in at its destination. A customs, survey or map voyage carries none, so when it is back it has "returned". */
 export function voyageStatusText(status: string, role: string): string {
-  if (status === "docked" && (role === "review" || role === "plan" || role === "map" || role === "shakedown")) return "returned";
+  if (status === "docked" && (role === "review" || role === "plan" || role === "map" || role === "shakedown" || role === "course")) return "returned";
   return word(WORDS.voyage, status);
 }
 
