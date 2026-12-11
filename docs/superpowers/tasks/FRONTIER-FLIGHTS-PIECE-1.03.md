@@ -41,7 +41,7 @@ Affected workflow IDs are `none`: the project has no `review_suite` block.
 - `src/validate/**` — task .01 (landed), security-routed.
 - `src/server/commands/frontier-state.ts`, `src/server/commands/frontier.ts`, `src/server/commands/expedition.ts` — task .04 or consumed only. `approveMap` is task .04's: do not change what an approval writes.
 - `src/db/**` — no new statement, reducer or event kind is needed (`map.set_aside` has a no-op reducer; `prospects.byId` exists). If a statement you need is missing, STOP and report BLOCKED naming it.
-- `tests/fixtures/**`, `tests/helpers.mjs`. An existing test may be edited **only** to add `"split_map"` to an expected `mapActions` list for a prospect's map of two or more streams; say so under DEVIATIONS.
+- `tests/fixtures/**`, `tests/helpers.mjs`. An existing test may be edited **only** (a) to add `"split_map"` to an expected `mapActions` list for a prospect's map of two or more streams, or (b) to add `split: null` to a deep-equal of `mapHistory`'s whole result, or `split_choices: []` / `split: null` to a deep-equal of a whole `MapView`; list each such edit under DEVIATIONS. Never hide a field (no non-enumerable properties) to keep an old expectation.
 - `src/server/http/**`, `src/cli/**`, `web/**`, `src/server/scheduler/**` — tasks .05, .06, .07.
 - Any file not listed under Touch. If completing the objective seems to require touching an unlisted file, STOP and report BLOCKED with the reason.
 
@@ -73,7 +73,9 @@ export function keepRefusal(streams: MapStream[], keep: string[]): string | null
 export type MapView = { status: MapStatus; voyage_id: string | null; provider: string | null; streams: (MapStream & { stage: number })[];
   overview: string | null; brief: string | null; findings: string[]; notes: string[]; note: string | null; edited: boolean; assigned: number;
   map_from: "orchestrator" | "hand"; discarded: boolean; ended: "out_of_fuel" | "recalled" | null; stale: boolean; unrecorded: boolean; rejectionsInARow: number };
-export function mapHistory(g, systemId): { lastMap: { overview: string; streams: MapStream[]; brief: string | null } | null; note: string | null; findings: string[]; questions: string[] };
+export function mapHistory(g, systemId): { lastMap: { overview: string; streams: MapStream[]; brief?: string } | null; note: string | null; findings: string[]; questions: string[] };
+//   lastMap.brief is a plain key, present only when the map was drawn with a brief. tests/server/map-state.test.mjs deep-equals mapHistory's whole
+//   result: the new `split` key you add would break it, so that ONE expectation may gain `split: null` (say so under DEVIATIONS).
 export function setMapAside(g: Galaxy, systemId: string, outcome: "redrawn" | "discarded" | "by_hand", via: Via, note?: string): NexusEvent[];
 export function mapLine(view: MapView): string;                           // "map ready for approval" for status ready
 export function pendingSystemTree(g: Galaxy, systemId: string): { id: number; reasoning: string } | undefined;
