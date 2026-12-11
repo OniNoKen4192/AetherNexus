@@ -46,12 +46,31 @@ test("a split sights nothing until approval, then sights the rest first in the a
   assert.deepEqual([row.title, row.purpose, row.sector_id, row.builds_on, row.expedition_id], ["The rest", "what is left", "s1", "[]", null]);
   assert.deepEqual(w.g.db.all("planets.bySystem", { system_id: w.systemId }).filter((p) => p.body_status === "assigned").map((p) => p.stream_id).sort(), ["a", "b"]);
   assert.equal(w.g.db.get("systems.byId", { id: w.systemId }).brief, "Build a and b.");
+  assert.equal(mapView(w.g, w.systemId).status, "approved");
   const written = events(w).filter((e) => e.id > start);
   assert.deepEqual(written.slice(0, 4).map((e) => e.kind), ["map.approved", "decision.resolved", "prospect.sighted", "frontier.ordered"]);
   assert.equal(written.find((e) => e.kind === "prospect.sighted").payload.split_from, "one");
   assert.equal(mapView(w.g, w.systemId).split.prospect.id, "one-rest");
   assert.match(showMap(w.g, w.systemId), /=== PROSPECT one-rest ===/);
   finish(w);
+});
+
+test("approval carries sighted as an ordinary key only when this call sights a prospect", async () => {
+  const splitWorld = await waitingSplit();
+  const splitResult = approveMap(splitWorld.g, { systemId: splitWorld.systemId });
+  assert.ok(Object.keys(splitResult).includes("sighted"));
+  assert.equal(JSON.parse(JSON.stringify(splitResult)).sighted, "one-rest");
+  finish(splitWorld);
+
+  const plain = await worldWithStreams([], { map: true });
+  scriptMap(plain, plain.systemId, mapReply({ streams: [mapStream("a")] })); await drawMap(plain.g, { systemId: plain.systemId });
+  const plainResult = approveMap(plain.g, { systemId: plain.systemId });
+  assert.equal(Object.hasOwn(plainResult, "sighted"), false);
+  assert.equal("sighted" in plainResult, false);
+  assert.deepEqual(plainResult, {
+    systemId: plain.systemId, streams: ["a"], assigned: ["a"], edited: false, finished: false,
+  });
+  finish(plain);
 });
 
 test("the rest inherits dependencies on request and leaves a closed sector", async () => {
@@ -103,8 +122,20 @@ test("finishing a half-assigned split approval sights nothing twice", async () =
   assert.throws(() => approveMap(w.g, { systemId: w.systemId }), /fail once/);
   w.g.db.run = realRun;
   const result = approveMap(w.g, { systemId: w.systemId });
-  assert.equal(result.finished, true); assert.equal(result.sighted, null);
+  assert.equal(result.finished, true); assert.equal(Object.hasOwn(result, "sighted"), false);
   assert.equal(events(w).filter((e) => e.kind === "prospect.sighted" && e.payload.id === "one-rest").length, 1);
+  finish(w);
+});
+
+test("a split map whose original prospect is not on record is refused", async () => {
+  const w = await waitingSplit();
+  const otherSystemId = w.g.db.all("systems.all").find((system) => system.id !== w.systemId).id;
+  append(w.g.db, { kind: "prospect.opened", system_id: otherSystemId, payload: { id: "one" } });
+  assert.throws(() => approveMap(w.g, { systemId: w.systemId }),
+    (e) => e instanceof Refusal && e.message.includes("is not on record"));
+  assert.equal(events(w).some((e) => e.kind === "map.approved"), false);
+  assert.equal(events(w).some((e) => e.kind === "prospect.sighted" && e.payload.id === "one-rest"), false);
+  assert.equal(mapView(w.g, w.systemId).status, "ready");
   finish(w);
 });
 
@@ -119,6 +150,6 @@ test("the owner waiting text distinguishes splittable maps, and an unsplit appro
   const plain = await worldWithStreams([], { map: true });
   scriptMap(plain, plain.systemId, mapReply({ streams: [mapStream("a")] })); await drawMap(plain.g, { systemId: plain.systemId });
   const result = approveMap(plain.g, { systemId: plain.systemId });
-  assert.equal(result.sighted, null); assert.equal(events(plain).some((e) => e.kind === "prospect.sighted"), false);
+  assert.equal(Object.hasOwn(result, "sighted"), false); assert.equal(events(plain).some((e) => e.kind === "prospect.sighted"), false);
   finish(plain);
 });
