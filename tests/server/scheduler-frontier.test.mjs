@@ -106,11 +106,16 @@ test("6 a failed opening is tried twice per unchanged expedition state", async (
     for (let n = 0; n < 4; n++) await pass(run);
     const failures = () => reports.filter((r) => r.message.startsWith("the scheduler could not open p1: "));
     assert.equal(failures().length, 2);
+    assert.equal(reports.filter((r) => r.taskId === "frontier" && r.message.startsWith("the scheduler could not open p1: ")).length, reports.length);
     assert.equal(events(w).filter((e) => e.kind === "system.created" && e.system_id === systemIdFor("p1")).length, 0);
-    assert.equal(events(w).filter((e) => e.kind === "moon.parked").length, 0);
+    assert.equal(events(w).filter((e) => e.kind === "moon.adrift").length, 0);
+    assert.equal(w.g.db.all("decisions.pending").length, 0);
     stopTraffic(w.g, { target: "galaxy" }); await pass(run); resumeTraffic(w.g, { target: "galaxy" });
     for (let n = 0; n < 4; n++) await pass(run);
     assert.equal(failures().length, 4);
+    assert.equal(reports.filter((r) => r.taskId === "frontier" && r.message.startsWith("the scheduler could not open p1: ")).length, reports.length);
+    assert.equal(events(w).filter((e) => e.kind === "moon.adrift").length, 0);
+    assert.equal(w.g.db.all("decisions.pending").length, 0);
   } finally { if (run) await close(run); w.cleanup(); }
 });
 
