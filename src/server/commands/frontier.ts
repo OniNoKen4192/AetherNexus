@@ -1,4 +1,4 @@
-import { append } from "../../db/events.js";
+import { append, appendAll } from "../../db/events.js";
 import { SAFE_ID, idError } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
@@ -10,6 +10,7 @@ type ProspectRow = {
 };
 
 const has = (value: object, key: string): boolean => Object.hasOwn(value, key);
+const given = (value: object, key: string): boolean => has(value, key) && (value as Record<string, unknown>)[key] !== undefined;
 const clean = (value: string): string => value.trim();
 
 function validId(id: string): void {
@@ -68,13 +69,13 @@ export function addSector(g: Galaxy, input: { id: string; title: string; goal: s
 }
 
 export function amendSector(g: Galaxy, input: { id: string; title?: string; goal?: string }): { id: string } {
-  const title = has(input, "title") ? clean(input.title!) : undefined;
-  const goal = has(input, "goal") ? clean(input.goal!) : undefined;
+  const title = given(input, "title") ? clean(input.title!) : undefined;
+  const goal = given(input, "goal") ? clean(input.goal!) : undefined;
   const payload = { id: input.id, ...(title !== undefined ? { title } : {}), ...(goal !== undefined ? { goal } : {}) };
   append(g.db, { kind: "sector.amended", payload }, () => {
     validId(input.id);
     if (!g.db.get("sectors.byId", { id: input.id })) throw new Refusal(`unknown sector '${input.id}'`);
-    if (!has(input, "title") && !has(input, "goal")) throw new Refusal(`sector '${input.id}' has nothing to change`);
+    if (!given(input, "title") && !given(input, "goal")) throw new Refusal(`sector '${input.id}' has nothing to change`);
     if (title !== undefined) requireText(title, "title", input.id);
     if (goal !== undefined) requireText(goal, "goal", input.id);
   });
@@ -94,7 +95,7 @@ export function closeSector(g: Galaxy, input: { id: string }): { id: string } {
 export function sightProspect(g: Galaxy, input: { id: string; title: string; purpose: string; sectorId?: string; buildsOn?: string[] }): { id: string; position: number } {
   const title = clean(input.title); const purpose = clean(input.purpose);
   const buildsOn = input.buildsOn ?? [];
-  const payload = { id: input.id, title, purpose, ...(has(input, "sectorId") ? { sector_id: input.sectorId } : {}), builds_on: buildsOn };
+  const payload = { id: input.id, title, purpose, ...(given(input, "sectorId") ? { sector_id: input.sectorId } : {}), builds_on: buildsOn };
   append(g.db, { kind: "prospect.sighted", payload }, () => {
     validId(input.id);
     requireText(title, "title", input.id); requireText(purpose, "purpose", input.id);
@@ -111,17 +112,17 @@ export function sightProspect(g: Galaxy, input: { id: string; title: string; pur
 }
 
 export function amendProspect(g: Galaxy, input: { id: string; title?: string; purpose?: string; sectorId?: string | null; buildsOn?: string[] }): { id: string } {
-  const title = has(input, "title") ? clean(input.title!) : undefined;
-  const purpose = has(input, "purpose") ? clean(input.purpose!) : undefined;
+  const title = given(input, "title") ? clean(input.title!) : undefined;
+  const purpose = given(input, "purpose") ? clean(input.purpose!) : undefined;
   const payload: Record<string, unknown> = { id: input.id };
   if (title !== undefined) payload["title"] = title;
   if (purpose !== undefined) payload["purpose"] = purpose;
-  if (has(input, "sectorId")) payload["sector_id"] = input.sectorId;
-  if (has(input, "buildsOn")) payload["builds_on"] = input.buildsOn;
+  if (given(input, "sectorId")) payload["sector_id"] = input.sectorId;
+  if (given(input, "buildsOn")) payload["builds_on"] = input.buildsOn;
   append(g.db, { kind: "prospect.amended", payload }, () => {
     validId(input.id);
     requireLiveProspect(g, input.id);
-    if (!["title", "purpose", "sectorId", "buildsOn"].some((key) => has(input, key))) throw new Refusal(`prospect '${input.id}' has nothing to change`);
+    if (!["title", "purpose", "sectorId", "buildsOn"].some((key) => given(input, key))) throw new Refusal(`prospect '${input.id}' has nothing to change`);
     if (title !== undefined) requireText(title, "title", input.id);
     if (purpose !== undefined) requireText(purpose, "purpose", input.id);
     if (input.sectorId !== undefined && input.sectorId !== null) {
@@ -129,10 +130,10 @@ export function amendProspect(g: Galaxy, input: { id: string; title?: string; pu
       if (!g.db.get("sectors.byId", { id: input.sectorId })) throw new Refusal(`unknown sector '${input.sectorId}'`);
     }
     const state = prospectState(g, input.id)!;
-    if ((state === "opened" || state === "landed") && (has(input, "purpose") || has(input, "buildsOn"))) {
+    if ((state === "opened" || state === "landed") && (given(input, "purpose") || given(input, "buildsOn"))) {
       throw new Refusal(`prospect '${input.id}' cannot change its purpose or dependencies; it is a system now: amend the system's planets instead`);
     }
-    if (has(input, "buildsOn")) validateBuildsOn(g, input.id, input.buildsOn!, true);
+    if (given(input, "buildsOn")) validateBuildsOn(g, input.id, input.buildsOn!, true);
   });
   return { id: input.id };
 }
@@ -157,7 +158,7 @@ export function dropProspect(g: Galaxy, input: { id: string }): { id: string } {
 
 export function orderFrontier(g: Galaxy, input: { order: string[] }): { order: string[] } {
   let full: string[] = [];
-  append(g.db, { kind: "frontier.ordered", payload: { order: full } }, () => {
+  appendAll(g.db, () => {
     if (input.order.length === 0) throw new Refusal("the frontier order must not be empty");
     const seen = new Set<string>();
     for (const id of input.order) {
@@ -168,9 +169,9 @@ export function orderFrontier(g: Galaxy, input: { order: string[] }): { order: s
       if (prospectState(g, id) !== "sighted") throw new Refusal(`prospect '${id}' is no longer on the frontier`);
     }
     const current = frontierView(g).frontier.map((entry) => entry.id);
-    full.push(...input.order, ...current.filter((id) => !seen.has(id)));
+    full = [...input.order, ...current.filter((id) => !seen.has(id))];
+    return [{ kind: "frontier.ordered", payload: { order: full } }];
   });
-  // `append` receives the same array object that the precheck fills while holding the transaction.
   return { order: full };
 }
 

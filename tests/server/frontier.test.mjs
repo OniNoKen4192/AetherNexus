@@ -41,7 +41,8 @@ function systemCreated(id, prospectId) {
 test("commands append exact events and the data view reflects their results", async () => {
   const w = await worldWithStreams([]);
   assert.deepEqual(addSector(w.g, { id: "north", title: "  North  ", goal: "  Reach north  " }), { id: "north" });
-  assert.deepEqual(last(w), { ...last(w), kind: "sector.added", payload: { id: "north", title: "North", goal: "Reach north" } });
+  assert.equal(last(w).kind, "sector.added");
+  assert.deepEqual(last(w).payload, { id: "north", title: "North", goal: "Reach north" });
   addSector(w.g, { id: "south", title: "South", goal: "Reach south" });
   amendSector(w.g, { id: "south", title: "  Deep south " });
   assert.deepEqual(last(w).payload, { id: "south", title: "Deep south" });
@@ -205,5 +206,152 @@ test("plain text has exact sections, labels, counts, and empty forms", async () 
     "Elsewhere",
     "  three  Title three: in the expedition",
   ].join("\n"));
+  finish(w);
+});
+
+test("every command refuses an id that is not safe", async () => {
+  const w = await worldWithStreams([]);
+  const message = idError("bad id");
+  refused(w, () => amendSector(w.g, { id: "bad id", title: "Title" }), message);
+  refused(w, () => closeSector(w.g, { id: "bad id" }), message);
+  refused(w, () => sightProspect(w.g, { id: "bad id", title: "Title", purpose: "Purpose" }), message);
+  refused(w, () => amendProspect(w.g, { id: "bad id", title: "Title" }), message);
+  refused(w, () => dropProspect(w.g, { id: "bad id" }), message);
+  refused(w, () => orderFrontier(w.g, { order: ["bad id"] }), message);
+  finish(w);
+});
+
+test("empty text is refused on every field that takes it", async () => {
+  const w = await worldWithStreams([]);
+  refused(w, () => addSector(w.g, { id: "blank-goal", title: "Title", goal: "  " }), "goal for 'blank-goal' must not be empty");
+  refused(w, () => sightProspect(w.g, { id: "blank-title", title: "  ", purpose: "Purpose" }), "title for 'blank-title' must not be empty");
+  addSector(w.g, { id: "sector", title: "Sector", goal: "Goal" });
+  refused(w, () => amendSector(w.g, { id: "sector", title: "  " }), "title for 'sector' must not be empty");
+  sight(w, "prospect");
+  refused(w, () => amendProspect(w.g, { id: "prospect", purpose: "  " }), "purpose for 'prospect' must not be empty");
+  finish(w);
+});
+
+test("amending what a prospect builds on refuses unknown, dropped, self and repeated names", async () => {
+  const w = await worldWithStreams([]);
+  sight(w, "gone");
+  dropProspect(w.g, { id: "gone" });
+  sight(w, "base");
+  sight(w, "p");
+  refused(w, () => amendProspect(w.g, { id: "p", buildsOn: ["missing"] }), "unknown prospect 'missing'");
+  refused(w, () => amendProspect(w.g, { id: "p", buildsOn: ["gone"] }), "prospect 'gone' has been dropped");
+  refused(w, () => amendProspect(w.g, { id: "p", buildsOn: ["p"] }), "prospect 'p' cannot build on itself");
+  refused(w, () => amendProspect(w.g, { id: "p", buildsOn: ["base", "base"] }), "prospect 'base' is named more than once");
+  finish(w);
+});
+
+test("a dropped id cannot be sighted again and an unknown prospect cannot be dropped", async () => {
+  const w = await worldWithStreams([]);
+  sight(w, "gone");
+  dropProspect(w.g, { id: "gone" });
+  refused(w, () => sight(w, "gone"), "prospect 'gone' already exists");
+  refused(w, () => dropProspect(w.g, { id: "missing" }), "unknown prospect 'missing'");
+  finish(w);
+});
+
+test("a closed sector is accepted when a prospect is amended", async () => {
+  const w = await worldWithStreams([]);
+  addSector(w.g, { id: "closed", title: "Closed", goal: "Goal" });
+  closeSector(w.g, { id: "closed" });
+  sight(w, "p");
+  const before = events(w).length;
+  amendProspect(w.g, { id: "p", sectorId: "closed" });
+  assert.equal(events(w).length, before + 1);
+  assert.equal(last(w).kind, "prospect.amended");
+  assert.deepEqual(last(w).payload, { id: "p", sector_id: "closed" });
+  assert.equal(w.g.db.get("prospects.byId", { id: "p" }).sector_id, "closed");
+  finish(w);
+});
+
+test("dropping names every prospect that still builds on it", async () => {
+  const w = await worldWithStreams([]);
+  sight(w, "root");
+  sight(w, "d1", { buildsOn: ["root"] });
+  sight(w, "d2", { buildsOn: ["root"] });
+  sight(w, "d3", { buildsOn: ["root"] });
+  dropProspect(w.g, { id: "d3" });
+  refused(w, () => dropProspect(w.g, { id: "root" }), "prospect 'root' is still needed by 'd1', 'd2'");
+  dropProspect(w.g, { id: "d1" });
+  dropProspect(w.g, { id: "d2" });
+  dropProspect(w.g, { id: "root" });
+  assert.deepEqual(last(w).payload, { id: "root" });
+  finish(w);
+});
+
+test("each command appends exactly one event of its own kind", async () => {
+  const w = await worldWithStreams([]);
+  const check = (kind, action) => {
+    const before = events(w).length;
+    action();
+    assert.equal(events(w).length, before + 1);
+    assert.equal(last(w).kind, kind);
+  };
+  check("sector.added", () => addSector(w.g, { id: "sector", title: "Sector", goal: "G1" }));
+  check("sector.amended", () => amendSector(w.g, { id: "sector", goal: "  G2 " }));
+  assert.deepEqual(last(w).payload, { id: "sector", goal: "G2" });
+  check("sector.closed", () => closeSector(w.g, { id: "sector" }));
+  check("prospect.sighted", () => sight(w, "p"));
+  check("prospect.amended", () => amendProspect(w.g, { id: "p", purpose: " New " }));
+  assert.deepEqual(last(w).payload, { id: "p", purpose: "New" });
+  check("prospect.dropped", () => dropProspect(w.g, { id: "p" }));
+  sight(w, "q");
+  check("frontier.ordered", () => orderFrontier(w.g, { order: ["q"] }));
+  finish(w);
+});
+
+test("plain text names open and landed prospects and counts in the plural", async () => {
+  const w = await worldWithStreams([]);
+  addSector(w.g, { id: "north", title: "North", goal: "Goal" });
+  addSector(w.g, { id: "empty", title: "Empty", goal: "Goal" });
+  sight(w, "a", { sectorId: "north" });
+  sight(w, "b", { sectorId: "north" });
+  sight(w, "c");
+  sight(w, "d", { sectorId: "north", buildsOn: ["a", "b", "c"] });
+  appendAll(w.g.db, () => [
+    systemCreated("S-a", "a"),
+    { kind: "prospect.opened", system_id: "S-a", payload: { id: "a", expedition_id: "E-a" } },
+    { kind: "system.landed", system_id: "S-a", payload: {} },
+    systemCreated("S-b", "b"),
+    { kind: "prospect.opened", system_id: "S-b", payload: { id: "b", expedition_id: "E-b" } },
+  ]);
+  assert.equal(showFrontier(w.g), [
+    "Sectors",
+    "  north  North (3 prospects, 1 landed)",
+    "  empty  Empty (0 prospects, 0 landed)",
+    "The frontier",
+    "  1. c  Title c",
+    "  2. d  Title d [north]  waits for: b, c",
+    "Elsewhere",
+    "  a  Title a: landed",
+    "  b  Title b: open",
+  ].join("\n"));
+  const view = frontierView(w.g);
+  assert.deepEqual(view.sectors.find((sector) => sector.id === "north"), { id: "north", title: "North", goal: "Goal", status: "open", prospects: 3, landed: 1 });
+  assert.deepEqual(view.frontier.find((entry) => entry.id === "d").waits_for, ["b", "c"]);
+  assert.deepEqual(view.elsewhere.map((entry) => ({ id: entry.id, state: entry.state })), [{ id: "a", state: "landed" }, { id: "b", state: "opened" }]);
+  finish(w);
+});
+
+test("a value of undefined counts as not given", async () => {
+  const w = await worldWithStreams([]);
+  addSector(w.g, { id: "s", title: "Sector", goal: "Goal" });
+  sight(w, "p");
+  refused(w, () => amendSector(w.g, { id: "s", title: undefined }), "sector 's' has nothing to change");
+  refused(w, () => amendProspect(w.g, { id: "p", sectorId: undefined }), "prospect 'p' has nothing to change");
+  let before = events(w).length;
+  amendProspect(w.g, { id: "p", title: " T ", buildsOn: undefined, purpose: undefined });
+  assert.equal(events(w).length, before + 1);
+  assert.equal(last(w).kind, "prospect.amended");
+  assert.deepEqual(last(w).payload, { id: "p", title: "T" });
+  before = events(w).length;
+  sightProspect(w.g, { id: "q", title: "Q", purpose: "P", sectorId: undefined, buildsOn: undefined });
+  assert.equal(events(w).length, before + 1);
+  assert.equal(last(w).kind, "prospect.sighted");
+  assert.deepEqual(last(w).payload, { id: "q", title: "Q", purpose: "P", builds_on: [] });
   finish(w);
 });
