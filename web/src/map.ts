@@ -1,7 +1,7 @@
-import type { MapAction, MapStreamView, MapView } from "./types";
+import type { MapAction, MapProspectView, MapStreamView, MapView, SplitChoice } from "./types";
 
 const statuses: MapView["status"][] = ["none", "drawing", "ready", "rejected", "questions", "failed", "approved"];
-const actions: MapAction[] = ["draw_map", "redraw_map", "approve_map", "discard_map"];
+const actions: MapAction[] = ["draw_map", "redraw_map", "approve_map", "split_map", "discard_map"];
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const strings = (value: unknown): string[] => Array.isArray(value)
@@ -20,6 +20,26 @@ function asStream(value: unknown): MapStreamView | null {
   };
 }
 
+function asSplitChoice(value: unknown): SplitChoice | null {
+  const choice = record(value);
+  if (choice === null || !Array.isArray(choice["keep"]) ||
+      !choice["keep"].every((id) => typeof id === "string") ||
+      (choice["why"] !== "group" && choice["why"] !== "suggested") ||
+      (choice["reason"] !== null && typeof choice["reason"] !== "string")) return null;
+  return {
+    keep: choice["keep"] as string[], why: choice["why"], reason: nullableString(choice["reason"]),
+  };
+}
+
+function asProspect(value: unknown): MapProspectView | null {
+  const prospect = record(value);
+  if (prospect === null || typeof prospect["id"] !== "string" || typeof prospect["title"] !== "string" ||
+      typeof prospect["purpose"] !== "string" || typeof prospect["buildsOnThis"] !== "boolean") return null;
+  return {
+    id: prospect["id"], title: prospect["title"], purpose: prospect["purpose"], buildsOnThis: prospect["buildsOnThis"],
+  };
+}
+
 export function asMap(value: unknown): MapView | null {
   const map = record(value);
   if (map === null || !statuses.includes(map["status"] as MapView["status"]) || !Array.isArray(map["streams"])) return null;
@@ -33,6 +53,18 @@ export function asMap(value: unknown): MapView | null {
     note: nullableString(map["note"]), edited: map["edited"] === true,
     assigned: typeof map["assigned"] === "number" && Number.isFinite(map["assigned"]) ? map["assigned"] : 0,
     map_from: map["map_from"] === "hand" ? "hand" : "orchestrator",
+    brief: nullableString(map["brief"]),
+    split_choices: Array.isArray(map["split_choices"]) ? map["split_choices"].flatMap((choice) => {
+      const read = asSplitChoice(choice);
+      return read === null ? [] : [read];
+    }) : [],
+    split: (() => {
+      const split = record(map["split"]);
+      if (split === null || !Array.isArray(split["kept"]) || !split["kept"].every((id) => typeof id === "string")) return null;
+      return {
+        kept: split["kept"] as string[], note: nullableString(split["note"]), prospect: asProspect(split["prospect"]),
+      };
+    })(),
   };
 }
 
@@ -62,8 +94,28 @@ export function mapButtons(offered: MapAction[], map: MapView): { action: MapAct
     if (action === "draw_map") return { action, label: map.status === "none" ? "Draw map" : "Draw again", needsNote: false };
     if (action === "approve_map") return { action, label: map.status === "approved" ? "Finish assigning" : "Approve", needsNote: false };
     if (action === "redraw_map") return { action, label: "Redraw…", needsNote: true };
+    if (action === "split_map") return { action, label: "Split…", needsNote: false };
     return { action, label: "Discard", needsNote: false };
   });
+}
+
+export function splitChoices(map: MapView): { label: string; keep: string[] }[] {
+  return map.split_choices.map((choice) => {
+    const ids = choice.keep.join(", ");
+    if (choice.why === "group") return { label: `Keep ${ids} (a group of its own)`, keep: choice.keep };
+    return { label: `Keep ${ids} (suggested${choice.reason === null || choice.reason === "" ? "" : `: ${choice.reason}`})`, keep: choice.keep };
+  });
+}
+
+export function splitCommand(systemId: string, keep: string[], note?: string): { name: "map.split"; body: Record<string, unknown> } {
+  const trimmed = note?.trim() ?? "";
+  return { name: "map.split", body: trimmed === "" ? { systemId, keep } : { systemId, keep, note: trimmed } };
+}
+
+export function splitSummary(map: MapView): string | null {
+  const split = map.split;
+  if (split === null || split.prospect === null) return null;
+  return `Split: keeps ${split.kept.join(", ")}. The rest becomes prospect ${split.prospect.id} (${split.prospect.title}).`;
 }
 
 export function mapCommand(action: MapAction, systemId: string, note?: string): { name: string; body: Record<string, unknown> } {

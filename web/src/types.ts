@@ -19,13 +19,17 @@ export type MapStreamView = {
   id: string; mission: string; territory: string[]; dependsOn: string[];
   provides: string | null; stage: number;
 };
+export type SplitChoice = { keep: string[]; why: "group" | "suggested"; reason: string | null };
+export type MapProspectView = { id: string; title: string; purpose: string; buildsOnThis: boolean };
 export type MapView = {
   status: "none" | "drawing" | "ready" | "rejected" | "questions" | "failed" | "approved";
   voyage_id: string | null; provider: string | null; streams: MapStreamView[];
   overview: string | null; findings: string[]; notes: string[]; note: string | null;
   edited: boolean; assigned: number; map_from: "orchestrator" | "hand";
+  brief: string | null; split_choices: SplitChoice[];
+  split: { kept: string[]; note: string | null; prospect: MapProspectView | null } | null;
 };
-export type MapAction = "draw_map" | "redraw_map" | "approve_map" | "discard_map";
+export type MapAction = "draw_map" | "redraw_map" | "approve_map" | "split_map" | "discard_map";
 export type Finding = {
   n: number; severity: "blocking" | "note" | null; title: string; where: string[];
   what: string; implications: string; waysForward: string[]; recommended: string;
