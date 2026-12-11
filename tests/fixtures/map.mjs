@@ -22,12 +22,21 @@ export function mapStream(id, { mission = `do ${id}`, territory = [`src/${id}/**
   ].join("\n");
 }
 
-/** The reply text. streams: block texts (from mapStream). */
-export function mapReply({ status = "DRAWN", overview = "overview", streams = [], questions } = {}) {
+/**
+ * The reply text. streams: block texts (from mapStream).
+ *   brief     text for a `=== BRIEF ===` block before the overview
+ *   split     { keep: string[], reason } for a `=== SPLIT ===` suggestion
+ *   prospect  { id, title?, purpose?, buildsOn?: "this" | "none" } for the prospect block of a split map
+ * Left out, each writes nothing.
+ */
+export function mapReply({ status = "DRAWN", overview = "overview", streams = [], questions, brief, split, prospect } = {}) {
   return [
     ...(status ? [`MAP: ${status}`, ""] : []),
+    ...(brief !== undefined ? ["=== BRIEF ===", brief, ""] : []),
     "=== OVERVIEW ===", overview, "",
     ...streams.flatMap((block) => [block, ""]),
+    ...(split !== undefined ? ["=== SPLIT ===", `Keep: ${split.keep.join(", ")}`, `Reason: ${split.reason ?? ""}`, ""] : []),
+    ...(prospect !== undefined ? [`=== PROSPECT ${prospect.id} ===`, `Title: ${prospect.title ?? "The rest"}`, "Purpose:", prospect.purpose ?? "what is left", "", `Builds on: ${prospect.buildsOn ?? "none"}`, "=== END PROSPECT ===", ""] : []),
     ...(questions !== undefined ? ["=== QUESTIONS ===", questions, ""] : []),
   ].join("\n");
 }

@@ -79,6 +79,7 @@ function checkInput(g: Galaxy, systemId: string): MapCheckInput {
     takenStreams: assignedPlanets(g, systemId).map((planet) => planet.stream_id).filter((id): id is string => id !== null),
     tracked: trackedAtHq(g, systemId),
     unsurveyable: (streamId) => streamClash(g, systemId, streamId) ?? heldElsewhere(g, systemId, streamId),
+    mode: "plain",
   };
 }
 
@@ -376,7 +377,7 @@ export function approveMap(g: Galaxy, input: { systemId: string; text?: string; 
   } else {
     // A planet or a file may have appeared since the map was drawn.
     streams = view.streams.map(bare); overview = view.overview ?? "";
-    const findings = mapCheck({ status: "DRAWN", overview, streams, questions: "", findings: [], noDependsOn: [] }, checkInput(g, systemId));
+    const findings = mapCheck({ status: "DRAWN", overview, streams, questions: "", brief: "", split: null, prospect: null, findings: [], blockFindings: [], noDependsOn: [] }, checkInput(g, systemId));
     if (findings.length > 0) throw new Refusal(`the map of ${nameOf(system)} no longer passes the map check: ${findings.join("; ")}`, { findings });
   }
 

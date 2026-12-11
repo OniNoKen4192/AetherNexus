@@ -102,7 +102,7 @@ Builds on: this | none
 
 Map check rules for a split drawing, each a check rejection like any other:
 - the prospect block is there, once, complete, and its id is a valid id no prospect holds;
-- every stream id of the map is one of the kept ids;
+- the map's streams are exactly the kept streams, under their own ids (a kept stream left out would be in neither the map nor the prospect);
 - every territory pattern is one of the kept streams' patterns in the map that was split (a split narrows; it never widens);
 - no `=== SPLIT ===` block.
 

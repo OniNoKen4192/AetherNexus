@@ -96,7 +96,8 @@ Security-routed (`.lanes/config.json`): Task 1 touches `src/validate/**`. It nee
 ```ts
 export type MapSplit = { keep: string[]; reason: string };
 export type MapProspect = { id: string; title: string; purpose: string; buildsOnThis: boolean };
-export type ParsedMap = { /* as today, plus: */ brief: string; split: MapSplit | null; prospect: MapProspect | null };
+export type ParsedMap = { /* as today, plus: */ brief: string; split: MapSplit | null; prospect: MapProspect | null;
+  /** what the brief and split blocks' own shape got wrong; counted in every mode but "plain" */ blockFindings: string[] };
 export type MapCheckInput = { /* as today, plus: */
   mode: "plain" | "prospect" | "split";
   /** mode "split": the streams that stay and every territory pattern they had in the map that was split */
@@ -131,7 +132,7 @@ Builds on: this | none
 === END PROSPECT ===
 ```
 
-`NEAR_MARKER` learns `BRIEF`, `SPLIT`, `PROSPECT` and `END PROSPECT`. A status line inside a prospect block decides nothing (as inside a stream block). Parser findings, exact text: `the text has two prospect blocks`, `prospect block <id> has no end marker (the text was cut short)`, `prospect <id>: 'Builds on' must be 'this' or 'none'`, `the split block names no stream to keep`.
+`NEAR_MARKER` learns `BRIEF`, `SPLIT`, `PROSPECT` and `END PROSPECT`. A status line inside a prospect block decides nothing (as inside a stream block). Parser findings, exact text: `the text has two prospect blocks`, `prospect block <id> has no end marker (the text was cut short)`, `prospect <id>: 'Builds on' must be 'this' or 'none'`. (A split block that names no stream is rule 10's finding `the split block names no stream to keep`, not the parser's, so a plain map ignores it.)
 
 **`keepRefusal` messages, exact:** `a split keeps at least one stream`; `stream '<id>' is named more than once`; `'<id>' is not a stream of this map`; `a split that keeps every stream is no split`; `<a> depends on <b>, which is not kept`.
 
@@ -139,7 +140,7 @@ Builds on: this | none
 - 9 (modes `prospect`, `split`): `the map has no brief` when `brief` is empty.
 - 10 (mode `prospect`, a split block present): `split: ` + `keepRefusal(...)` when it refuses.
 - 11 (not mode `split`): `a prospect block belongs only to a split map` when `prospect` is set.
-- 12 (mode `split`): `a split map names the prospect for the rest: the prospect block is missing`; `prospect '<id>': not a valid id` (`SAFE_ID`); `prospect '<id>': no title` / `no purpose`; `prospect '<id>': a prospect already holds that id`; `'<stream>': not one of the kept streams (<kept, comma-separated>)`; `<stream>: territory '<glob>' was not in the kept streams' territory` (compared as rule 6 spells globs); `a split map cannot suggest another split`.
+- 12 (mode `split`): `a split map names the prospect for the rest: the prospect block is missing`; `prospect '<id>': not a valid id` (`SAFE_ID`); `prospect '<id>': no title` / `no purpose`; `prospect '<id>': a prospect already holds that id`; `'<stream>': not one of the kept streams (<kept, comma-separated>)`; `'<id>': a kept stream is missing from the split map`; `<stream>: territory '<glob>' was not in the kept streams' territory` (compared as rule 6 spells globs); `a split map cannot suggest another split`.
 - In mode `plain` a brief and a split block change nothing.
 
 - [ ] **Step 1: Write the failing tests** in `tests/validate/map-check.test.mjs`, one `test` per line:
