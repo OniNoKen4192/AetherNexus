@@ -254,17 +254,18 @@ test("a dropped id cannot be sighted again and an unknown prospect cannot be dro
   finish(w);
 });
 
-test("a closed sector is accepted when a prospect is amended", async () => {
+test("a prospect cannot be moved into a closed sector; one already there stays and can be amended", async () => {
   const w = await worldWithStreams([]);
   addSector(w.g, { id: "closed", title: "Closed", goal: "Goal" });
+  sight(w, "inside", { sectorId: "closed" });
   closeSector(w.g, { id: "closed" });
   sight(w, "p");
+  refused(w, () => amendProspect(w.g, { id: "p", sectorId: "closed" }), "sector 'closed' is closed");
   const before = events(w).length;
-  amendProspect(w.g, { id: "p", sectorId: "closed" });
+  amendProspect(w.g, { id: "inside", title: "Renamed", sectorId: "closed" });
   assert.equal(events(w).length, before + 1);
   assert.equal(last(w).kind, "prospect.amended");
-  assert.deepEqual(last(w).payload, { id: "p", sector_id: "closed" });
-  assert.equal(w.g.db.get("prospects.byId", { id: "p" }).sector_id, "closed");
+  assert.equal(w.g.db.get("prospects.byId", { id: "inside" }).sector_id, "closed");
   finish(w);
 });
 
