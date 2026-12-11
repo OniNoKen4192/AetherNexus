@@ -13,10 +13,19 @@ import { loadMoon, moonScope } from "../../dist/server/dispatch.js";
 
 // After a reboot the system hands an old pid to another program (seen 2026-12-09: a server's pid went to the
 // virus scanner). A live child of this test stands in for that program: it is alive, and it is not the owner.
+//
+// Every test here needs the system's answer to "when did this process start". On Windows that answer comes from
+// PowerShell, whose first start on a loaded machine can outlast processStartedAt's 10 s limit (seen on CI,
+// 2026-12-11: no answer after 10.0 s, then answers within seconds). No answer is remembered per pid and means
+// "fall back to the pid alone", which is right for the server and proves nothing here. So a stranger is one the
+// system has answered for: with no answer, a new child (a new pid) is asked, a few times.
 async function stranger() {
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-  await once(child, "spawn");
-  return child;
+  for (let attempt = 1; ; attempt++) {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    await once(child, "spawn");
+    if (processStartedAt(child.pid) !== null || attempt === 4) return child;
+    child.kill();
+  }
 }
 const AN_HOUR_AGO = () => new Date(Date.now() - 3_600_000).toISOString();
 
@@ -31,6 +40,18 @@ test("a pid recorded before the process that now holds it started is not alive",
     assert.equal(pidAlive(child.pid, "not a date"), true, "an unreadable record time falls back to the pid alone");
     assert.equal(pidAlive(process.pid, AN_HOUR_AGO()), true, "this process is always its own");
   } finally { child.kill(); }
+});
+
+test("no answer about a process is asked again after a minute; an answer is kept", () => {
+  const pid = 2_000_000_001, T = Date.parse("2026-12-11T12:00:00Z");   // no such process: only the memory is tried
+  const answers = [null, 1234, 9999], asked = [];
+  const ask = (p) => { asked.push(p); return answers.shift(); };
+  assert.equal(processStartedAt(pid, ask, T), null, "the system gave no answer");
+  assert.equal(processStartedAt(pid, ask, T + 59_000), null, "within the minute the system is not asked again");
+  assert.equal(asked.length, 1);
+  assert.equal(processStartedAt(pid, ask, T + 60_000), 1234, "after a minute it is asked again");
+  assert.equal(processStartedAt(pid, ask, T + 3_600_000), 1234, "an answer stays");
+  assert.deepEqual(asked, [pid, pid]);
 });
 
 test("a server lock whose pid went to another program is replaced; a lock a live server wrote still refuses", async () => {
