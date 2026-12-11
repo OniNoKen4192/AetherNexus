@@ -20,11 +20,11 @@ Never to be touched by any stream:
 
 1. Read the code the brief is about. Read enough to name real folders, real files and real function names.
 2. Cut the brief into streams. At most {{max_streams}} streams. One stream is a good answer for a small brief.
-3. Write the map in the form given under "Your reply".{{brief_rules}}
+3. Write the map in the form given under "Your reply".
 
 A stream is one line of work that a separate crew builds on a branch of its own. After you, each stream is read again in detail and cut into tasks by someone who sees only that stream's mission, its territory, and what the streams it depends on provide. Write for that reader.
 
-## Rules for the cut
+{{brief_rules}}## Rules for the cut
 
 - **The fewest streams that can be worked on at the same time.** Do not split what one stream can do. Two streams are worth it only when two crews can work without waiting for each other.
 - **Territories never overlap.** A territory is a list of glob patterns relative to the repository root. A file two streams need belongs to one of them; the other depends on that stream. A pattern may name a folder that does not exist yet.

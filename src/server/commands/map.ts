@@ -73,11 +73,12 @@ export function mapRefusal(g: Galaxy, systemId: string, opts: { redraw?: boolean
   return null;
 }
 
-/** What the map check is told about this system as it stands now. */
+/** Which map form this system uses. */
 function modeOf(g: Galaxy, systemId: string): "plain" | "prospect" | "split" {
   return loadSystem(g, systemId).prospect_id === null ? "plain" : "prospect";
 }
 
+/** What the map check is told about this system as it stands now. */
 function checkInput(g: Galaxy, systemId: string): MapCheckInput {
   return {
     maxStreams: g.config.planning.max_streams,
@@ -105,7 +106,7 @@ function historyText(g: Galaxy, systemId: string, note: string | undefined): str
   const said = note ?? history.note;
   const parts: string[] = [];
   if (history.lastMap) parts.push(`### The last map that came back\n\n${renderMap({ status: "DRAWN", overview: history.lastMap.overview, streams: history.lastMap.streams, questions: "",
-    ...(history.lastMap.brief === null ? {} : { brief: history.lastMap.brief }) }).trim()}`);
+    ...(Object.hasOwn(history.lastMap, "brief") ? { brief: history.lastMap.brief! } : {}) }).trim()}`);
   if (said) parts.push(`### The owner's note\n\n${said}`);
   if (history.findings.length) parts.push(`### Why the last map was turned away\n\n${history.findings.map((finding) => `- ${finding}`).join("\n")}`);
   if (history.questions.length) parts.push(`### The questions asked last time\n\n${history.questions.map((question) => `- ${question}`).join("\n")}\n\nThe owner's note, when there is one, is the answer to them.`);
@@ -122,7 +123,7 @@ function mapPrompt(g: Galaxy, system: SystemRow, note: string | undefined): stri
     title: prospect?.title ?? nameOf(system),
     work_label: mode === "prospect" ? "Purpose" : "Brief",
     brief: mode === "prospect" ? (prospect?.purpose ?? "").trim() : (system.brief ?? "").trim(),
-    brief_rules: mode === "prospect" ? `\n\n## Rules for the brief\n\nWrite a \`=== BRIEF ===\` block before the overview. State what is to be built and why, what the code holds today using real paths and names, what is in and what is out, and what \"done\" means for someone who later reads the whole system. Write about a page. The owner approves the brief together with the map. A map without it is rejected.` : "",
+    brief_rules: mode === "prospect" ? `## Rules for the brief\n\nWrite a \`=== BRIEF ===\` block before the overview. State what is to be built and why, what the code holds today using real paths and names, what is in and what is out, and what \"done\" means for someone who later reads the whole system. Write about a page. The owner approves the brief together with the map. A map without it is rejected.\n\n` : "",
     brief_shape: mode === "prospect" ? "=== BRIEF ===\nThe brief for the whole system.\n\n" : "",
     base_sha: system.base_sha ?? "(unknown)",
     exclusions: exclusions.map((entry) => `- ${entry}`).join("\n"),

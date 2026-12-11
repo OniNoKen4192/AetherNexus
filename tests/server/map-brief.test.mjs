@@ -4,7 +4,7 @@ import { append, rowToEvent } from "../../dist/db/events.js";
 import { dumpProjections, rebuild } from "../../dist/db/rebuild.js";
 import { openProspect } from "../../dist/server/commands/expedition.js";
 import { approveMap, drawMap, redrawMap, showMap } from "../../dist/server/commands/map.js";
-import { mapView } from "../../dist/server/commands/map-state.js";
+import { mapHistory, mapView } from "../../dist/server/commands/map-state.js";
 import { Refusal } from "../../dist/server/errors.js";
 import { systemIdFor } from "../../dist/server/commands/system.js";
 import { sentWorld } from "../fixtures/frontier.mjs";
@@ -62,6 +62,39 @@ test("a drawn prospect map keeps and shows its brief", async () => {
   assert.equal(mapView(w.g, w.systemId).brief, "Build one.");
   assert.equal(mapEvent(w, "map.drawn").payload.brief, "Build one.");
   assert.match(showMap(w.g, w.systemId), /=== BRIEF ===\nBuild one\./);
+  finish(w);
+});
+
+test("the drawing history carries the brief as a plain key, and only when the map was drawn with one", async () => {
+  const w = await prospectWorld();
+  await drawMap(w.g, { systemId: w.systemId });
+  const lastMap = mapHistory(w.g, w.systemId).lastMap;
+  assert.deepEqual(Object.keys(lastMap).sort(), ["brief", "overview", "streams"]);
+  assert.equal(lastMap.brief, "Build one.");
+  assert.equal(JSON.parse(JSON.stringify(lastMap)).brief, "Build one.");
+  finish(w);
+
+  const plain = await worldWithStreams([], { map: true });
+  scriptMap(plain, plain.systemId, mapReply({ brief: "Ignored.", streams: [mapStream("a")] }));
+  await drawMap(plain.g, { systemId: plain.systemId });
+  assert.equal(Object.hasOwn(mapHistory(plain.g, plain.systemId).lastMap, "brief"), false);
+  finish(plain);
+});
+
+test("in a prospect prompt the rules for the brief are a section of their own", async () => {
+  const w = await prospectWorld();
+  const prompts = watch(w);
+  await drawMap(w.g, { systemId: w.systemId });
+  const section = (heading) => {
+    const start = prompts[0].indexOf(`## ${heading}\n`);
+    if (start < 0) return "";
+    const rest = prompts[0].slice(start);
+    const end = rest.indexOf("\n## ", 1);
+    return end < 0 ? rest : rest.slice(0, end);
+  };
+  assert.match(section("What to do"), /A stream is one line of work/);
+  assert.match(section("Rules for the brief"), /=== BRIEF ===/);
+  assert.doesNotMatch(section("Rules for the brief"), /A stream is one line of work/);
   finish(w);
 });
 
@@ -143,5 +176,5 @@ test("an older approval without a brief replays without changing the system brie
   assert.equal(w.g.db.get("systems.byId", { id: w.systemId }).brief, before);
   rebuild(w.g.db);
   assert.equal(w.g.db.get("systems.byId", { id: w.systemId }).brief, before);
-  w.cleanup();
+  finish(w);
 });

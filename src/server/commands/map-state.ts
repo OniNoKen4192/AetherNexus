@@ -173,15 +173,18 @@ export function mapView(g: Galaxy, systemId: string): MapView {
   return { ...common, status: "none", voyage_id: null, ended };
 }
 
-export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: string; streams: MapStream[]; brief: string | null } | null; note: string | null; findings: string[]; questions: string[] } {
+export function mapHistory(g: Galaxy, systemId: string): { lastMap: { overview: string; streams: MapStream[]; brief?: string } | null; note: string | null; findings: string[]; questions: string[] } {
   const all = g.db.all<Row>("events.mapBySystem", { system_id: systemId }).map(rowToEvent);
   const discardAt = newestMatching(all, (event) => event.kind === "map.set_aside" && event.payload["outcome"] === "discarded")?.id ?? 0;
   const events = all.filter((event) => event.id > discardAt);
   const drawn = newestMatching(events, (event) => event.kind === "map.drawn");
   const check = newestMatching(events, (event) => event.kind === "map.rejected" && event.payload["kind"] === "check");
   const question = newestMatching(events, (event) => event.kind === "map.rejected" && event.payload["kind"] === "questions");
-  const lastMap = drawn ? { overview: typeof drawn.payload["overview"] === "string" ? drawn.payload["overview"] : "", streams: streams(drawn.payload["streams"]), brief: null as string | null } : null;
-  if (lastMap) Object.defineProperty(lastMap, "brief", { value: typeof drawn!.payload["brief"] === "string" ? drawn!.payload["brief"] : null, enumerable: false });
+  const lastMap = drawn ? {
+    overview: typeof drawn.payload["overview"] === "string" ? drawn.payload["overview"] : "",
+    streams: streams(drawn.payload["streams"]),
+    ...(typeof drawn.payload["brief"] === "string" ? { brief: drawn.payload["brief"] } : {}),
+  } : null;
   return {
     lastMap,
     note: redrawNote(all),
