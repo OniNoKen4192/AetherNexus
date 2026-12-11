@@ -41,7 +41,7 @@
   "pipeline": {
     "plans_dir": "docs/superpowers/plans",
     "tasks_dir": "docs/superpowers/tasks",
-    "ledger": ".superpowers/sdd/2026-12-10-frontier-expeditions/progress.md"
+    "ledger": ".superpowers/sdd/2026-12-11-frontier-flights-1/progress.md"
   },
   "automation": {
     "level": "roundabout",
