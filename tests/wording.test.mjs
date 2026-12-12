@@ -16,9 +16,12 @@ function files(dir) {
   });
 }
 
+// What a Claude Code session reads to be the orchestrator: shown words, so the same rules as the page and the prompts.
+const ORCHESTRATOR_FILES = () => [...files("skills/orchestrator"), "commands/nexus-hq.md"];
+
 test("no server or page source calls the job a freighter", () => {
   const offenders = [];
-  for (const file of [...files("src"), ...files("web/src"), ...files("prompts")]) {
+  for (const file of [...files("src"), ...files("web/src"), ...files("prompts"), ...ORCHESTRATOR_FILES()]) {
     if (ALLOWED.some((allowed) => file === allowed || file.startsWith(allowed))) continue;
     const lines = fs.readFileSync(path.join(root, file), "utf8").split("\n");
     lines.forEach((line, index) => { if (/freighter/i.test(line)) offenders.push(`${file}:${index + 1}: ${line.trim().slice(0, 100)}`); });
@@ -39,7 +42,7 @@ const WORKING_WORDS = /\b(sagas?|epics?|sprints?|backlogs?)\b/i;
 
 test("no server, page or prompt source uses the design's working words", () => {
   const offenders = [];
-  for (const file of [...files("src"), ...files("web/src"), ...files("prompts")]) {
+  for (const file of [...files("src"), ...files("web/src"), ...files("prompts"), ...ORCHESTRATOR_FILES()]) {
     const lines = fs.readFileSync(path.join(root, file), "utf8").split("\n");
     lines.forEach((line, index) => { if (WORKING_WORDS.test(line)) offenders.push(`${file}:${index + 1}: ${line.trim().slice(0, 100)}`); });
   }
@@ -78,4 +81,14 @@ test("the course-verb rule finds whole words in any casing and leaves an allowed
   for (const line of ["the course was Drawn", "approve it", "a proposal", "charted"]) assert.match(line, OTHER_FLIGHTS);
   for (const line of ["withdrawal", "chartreuse", "plotted"]) assert.doesNotMatch(line, OTHER_FLIGHTS);
   assert.doesNotMatch("approve the map of One".split(COURSE_ALLOWED[0]).join(""), OTHER_FLIGHTS);
+});
+
+// The skill tells a session which commands to run: each must be one the terminal has.
+test("the orchestrator's skill names only commands the CLI has", () => {
+  const skill = fs.readFileSync(path.join(root, "skills/orchestrator/SKILL.md"), "utf8");
+  const cli = fs.readFileSync(path.join(root, "src/cli/run.ts"), "utf8");
+  const named = [...skill.matchAll(/`nexus ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?/g)].map((match) => [match[1], match[2]]);
+  assert.ok(named.length >= 10, "the skill names its commands in code spans");
+  const missing = named.filter(([first, second]) => !new RegExp(`^  ${first}${second ? ` ${second}` : ""}( |$)`, "m").test(cli)).map((words) => `nexus ${words.filter(Boolean).join(" ")}`);
+  assert.deepEqual(missing, []);
 });
