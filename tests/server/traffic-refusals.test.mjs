@@ -261,7 +261,7 @@ for (const when of ["audit", "gate"]) {
     assert.equal(issued, true, "the stop was issued where the test meant it to be");
     assert.equal(kinds().filter((k) => k === "moon.gated").length, gatedBefore + (when === "gate" ? 1 : 0));
     assert.equal(moon().status, "awaiting_pickup");
-    assert.deepEqual(availableActions(w.g, "T1", { ownPid: process.pid }), ["cancel_delivery"]);
+    assert.deepEqual(availableActions(w.g, "T1", { ownPid: process.pid }), ["reply", "cancel_delivery"]);   // the ship was recalled, so the owner may say something new before the next one
     assert.equal(w.g.db.all("decisions.pending").length, 0);
     assert.equal(w.g.db.all("voyages.inFlight").length, 0);
 
