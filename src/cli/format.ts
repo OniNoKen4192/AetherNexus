@@ -2,7 +2,7 @@ import type { Row } from "../db/open.js";
 import type { HqView, PlanetView } from "../server/commands/system.js";
 import type { MapView } from "../server/commands/map-state.js";
 import { moonStatusWord, shipStatusWord, voyageStatusWord } from "../core/words.js";
-import { reasonWord } from "../core/words.js";
+import { reasonLine, reasonWord } from "../core/words.js";
 import type { ShakedownResult } from "../server/commands/shakedown.js";
 import type { LandResult } from "../server/commands/landing.js";
 import type { CourseResult, SetCourseResult } from "../server/commands/course.js";
@@ -39,7 +39,7 @@ export function waterfallLines(shown: { hq: HqView; planets: PlanetView[]; hq_li
   const streams = shown.map?.status === "ready" ? shown.map.streams.map((stream) =>
     `  ${stream.id}  stage ${stream.stage}  ${stream.territory.join(", ")}  depends on ${stream.dependsOn.length ? stream.dependsOn.join(", ") : "nothing"}`) : [];
   const splits = shown.map?.status === "ready" ? shown.map.split_choices.map((choice) =>
-    `  could be split: keep ${choice.keep.join(", ")} (${choice.why === "group" ? "a group of its own" : `suggested: ${choice.reason}`})`) : [];
+    `  could be split: keep ${choice.keep.join(", ")} (${choice.why === "group" ? "a group of its own" : (choice.reason ?? "").trim() === "" ? "suggested" : `suggested: ${choice.reason}`})`) : [];
   const splitCommand = splits.length > 0 && shown.systemId !== undefined ? [`  nexus map split ${shown.systemId} --keep <stream>...`] : [];
   const prospect = shown.map?.status === "ready" && shown.map.split?.prospect
     ? [`  split: keeps ${shown.map.split.kept.join(", ")}; the rest becomes prospect ${shown.map.split.prospect.id} (${shown.map.split.prospect.title})`]
@@ -126,7 +126,7 @@ export function courseLines(result: CourseResult): string[] {
     case "tree_question": return [`the course is back; answer the main-tree question first: nexus decision answer ${result.decisionId} --mine | --not-mine`];
     case "out_of_fuel": return ["out of fuel — plot it again after the reset"];
     case "recalled": return ["recalled: a ground stop covers all traffic"];
-    case "failed": return [`plotting the course failed: ${result.reason}`];
+    case "failed": return [`plotting the course failed: ${reasonLine(result.reason)}`];
   }
 }
 

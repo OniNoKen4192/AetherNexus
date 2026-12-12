@@ -203,8 +203,8 @@ test("c11: failed plotting exits 1 and exhausted fuel exits 2", () => {
     fs.writeFileSync(path.join(failed.scriptsDir, "course.json"), JSON.stringify({ name: "course", role: "course", steps: [{ error: { classification: "unknown", message: "boom" } }] }));
     const result = nexus(failed, "course", "plot", "--provider", "fake", "--quiet");
     assert.equal(result.code, 1);
-    assert.equal(normalize(result.out), "plotting the course failed: backend_failure\n");
-    assert.equal(normalize(nexus(failed, "status").out).split("\n")[0], "plotting the course failed: backend_failure");
+    assert.equal(normalize(result.out), "plotting the course failed: backend failure\n");
+    assert.equal(normalize(nexus(failed, "status").out).split("\n")[0], "plotting the course failed: backend failure");
   } finally { failed.cleanup(); }
   const wall = setup();
   try {
@@ -234,7 +234,7 @@ test("c12: courseLines formats every course result exactly", () => {
   assert.deepEqual(courseLines({ outcome: "tree_question", voyageId: "v", decisionId: 12 }), ["the course is back; answer the main-tree question first: nexus decision answer 12 --mine | --not-mine"]);
   assert.deepEqual(courseLines({ outcome: "out_of_fuel", voyageId: "v", reason: "out_of_fuel" }), ["out of fuel — plot it again after the reset"]);
   assert.deepEqual(courseLines({ outcome: "recalled", voyageId: "v", reason: "recalled" }), ["recalled: a ground stop covers all traffic"]);
-  assert.deepEqual(courseLines({ outcome: "failed", voyageId: "v", reason: "backend_failure" }), ["plotting the course failed: backend_failure"]);
+  assert.deepEqual(courseLines({ outcome: "failed", voyageId: "v", reason: "backend_failure" }), ["plotting the course failed: backend failure"]);
 });
 
 test("c13: courseSetLine formats every existing combination exactly", () => {

@@ -211,3 +211,10 @@ test("a01: empty findings use fallback course status lines", () => withWorld((w)
   assert.equal(courseLine({ ...base, status: "questions" }, { rung: "manual" }), "the orchestrator has questions");
   assert.equal(courseLine({ ...base, status: "failed" }, { rung: "manual" }), "plotting the course failed: unknown");
 }));
+
+test("a failed plotting's line shows the reason in words, never a stored identifier", () => {
+  const base = { status: "failed", stale: null, dead: false, provider: null, debrief_due: null, counts: { sighted: 0, changed: 0, expedition: 0 } };
+  for (const [stored, shown] of [["rate_limited", "out of fuel twice in a row"], ["backend_failure", "backend failure"], ["timeout", "timeout"], ["backend_failure: the tools stalled", "backend failure: the tools stalled"], ["lost in_transit", "lost in_transit"]]) {
+    assert.equal(courseLine({ ...base, findings: [stored] }, { rung: "manual" }), `plotting the course failed: ${shown}`);
+  }
+});

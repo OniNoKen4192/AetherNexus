@@ -380,6 +380,6 @@ export function renderCourse(c: Omit<ParsedCourse, "findings" | "status"> & { st
   if (c.drops.length) out.push("=== DROP ===", ...c.drops, "");
   if (c.order.length) out.push("=== ORDER ===", ...c.order, "");
   if (c.expedition) out.push("=== EXPEDITION ===", ...c.expedition.prospects, ...(c.expedition.why.trim() ? [`Why: ${c.expedition.why.trim()}`] : []), "");
-  out.push("=== QUESTIONS ===", c.questions.trim(), "");
+  if (c.questions.trim() !== "") out.push("=== QUESTIONS ===", c.questions.trim(), "");
   return out.join("\n");
 }
