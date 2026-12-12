@@ -187,7 +187,7 @@ export async function sendDelivery(
   let carriedSha: string | undefined;
   // A relaunch after a park, and a pickup, are treated the same way (when the worktree survived): the work left there is carried over, audited first.
   // Without a gate baseline (a gate_failed park never wrote one) there is nothing to audit against: gate afresh instead.
-  // A state file is a baseline only if this assignment was gated: a stale file from a dropped assignment of the same id is not.
+  // A state file is a baseline only if this assignment was gated: a stale file from a cancelled assignment of the same id is not.
   const gatedHere = g.db.all("events.byAssignment", { assignment_id: moon.assignment_id }).some((e) => e["kind"] === "moon.gated");
   const hasBaseline = gatedHere && fs.existsSync(path.join(g.paths.stateDir, `${taskId}.json`));
   if (fixRound || (relaunch && hadWorktree && hasBaseline)) {
@@ -254,7 +254,7 @@ export async function sendDelivery(
   }
 
   // Resume only this assignment's own session on the same provider: a session id means nothing to another backend,
-  // and a dropped assignment of the same task id is a different conversation.
+  // and a cancelled assignment of the same task id is a different conversation.
   const previous = g.db.get<{ session_id: string | null; provider: string }>("voyages.latestByAssignmentRole", { assignment_id: moon.assignment_id, role: "implement" });
   const resumeId = previous?.provider === provider ? previous.session_id : null;
   // Customs' instructions stay outstanding while the latest verdict is FIX: a delivery that carried them and came back

@@ -1,4 +1,4 @@
-export type MoonStatus = "emitted" | "gated" | "implementing" | "audited" | "reviewing" | "merged" | "adrift" | "quarantined" | "dropped" | "awaiting_pickup";
+export type MoonStatus = "emitted" | "gated" | "implementing" | "audited" | "reviewing" | "merged" | "adrift" | "quarantined" | "delivery_cancelled" | "awaiting_pickup";
 export type VoyageStatus = "launched" | "working" | "holding" | "cleared" | "en_route" | "docked" | "superseded" | "adrift" | "quarantined" | "out_of_fuel" | "turned_back" | "recalled";
 
 export class TransitionRefused extends Error {
@@ -24,7 +24,7 @@ export const MOON_TRANSITIONS: Record<string, Partial<Record<MoonStatus | "barre
   "moon.review_abandoned": { reviewing: "audited" },
   "moon.adrift": { implementing: "adrift", audited: "adrift", reviewing: "adrift", emitted: "adrift", gated: "adrift", adrift: "adrift", quarantined: "quarantined", awaiting_pickup: "adrift" },
   // emitted, gated: a task no delivery has visited can be cancelled (the command checks that none has)
-  "moon.dropped": { adrift: "dropped", quarantined: "dropped", awaiting_pickup: "dropped", emitted: "dropped", gated: "dropped" },
+  "delivery.cancelled": { adrift: "delivery_cancelled", quarantined: "delivery_cancelled", awaiting_pickup: "delivery_cancelled", emitted: "delivery_cancelled", gated: "delivery_cancelled" },
 };
 
 export const VOYAGE_TRANSITIONS: Record<string, Partial<Record<VoyageStatus, VoyageStatus>>> = {

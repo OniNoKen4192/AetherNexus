@@ -37,7 +37,7 @@ export const moonReducers: Record<string, Reducer> = {
   "moon.awaiting_pickup": (db, ev) => { transitionMoon(db, ev.moon_id, "moon.awaiting_pickup", ev.id); },
   "moon.review_abandoned": (db, ev) => { transitionMoon(db, ev.moon_id, "moon.review_abandoned", ev.id); },
   "moon.adrift": (db, ev) => { transitionMoon(db, ev.moon_id, "moon.adrift", ev.id, reasonOf(ev.payload)); },
-  "moon.dropped": (db, ev) => { transitionMoon(db, ev.moon_id, "moon.dropped", ev.id); },
+  "delivery.cancelled": (db, ev) => { transitionMoon(db, ev.moon_id, "delivery.cancelled", ev.id); },
   "moon.merged": (db, ev) => {
     transitionMoon(db, ev.moon_id, "moon.merged", ev.id);
     db.run("moons.settle", { id: ev.moon_id!, last_event_id: ev.id });

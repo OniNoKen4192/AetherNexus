@@ -349,7 +349,7 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
         ship.id = record.id;
       }
     }
-    // A dropped-and-reassigned task restarts its rounds, so the readable id can repeat: suffix #2, #3, ...
+    // A cancelled-and-reassigned task restarts its rounds, so the readable id can repeat: suffix #2, #3, ...
     // A voyage without a ship is named after where it happens: Fleet HQ, or the galaxy itself.
     const baseId = target.label === null ? `galaxy/${input.role}/${input.job.round}` : `${ship.id ?? "hq"}/${target.label}/${input.role}/${input.job.round}`;
     voyageId = baseId;

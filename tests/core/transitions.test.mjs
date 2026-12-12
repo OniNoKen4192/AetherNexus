@@ -8,13 +8,13 @@ test("fix round and parks", () => {
   assert.equal(nextMoonStatus("audited", "moon.gated", "m"), "gated");
   assert.equal(nextMoonStatus("reviewing", "verdict.issued:REJECT", "m"), "quarantined");
   assert.equal(nextMoonStatus("quarantined", "moon.gated", "m"), "gated");
-  assert.equal(nextMoonStatus("adrift", "moon.dropped", "m"), "dropped");
+  assert.equal(nextMoonStatus("adrift", "delivery.cancelled", "m"), "delivery_cancelled");
 });
 test("every illegal moon/voyage transition is refused with from/event in the error", () => {
   assert.throws(() => nextMoonStatus("merged", "moon.gated", "m1"), (e) => e instanceof TransitionRefused && e.from === "merged" && e.event === "moon.gated" && /m1/.test(e.message));
   assert.throws(() => nextVoyageStatus("docked", "voyage.event", "v1"), TransitionRefused);
   // exhaustive: for every (status, event) not in the table, refuse
-  const moonStates = ["barren","emitted","gated","implementing","audited","reviewing","merged","adrift","quarantined","dropped"];
+  const moonStates = ["barren","emitted","gated","implementing","audited","reviewing","merged","adrift","quarantined","delivery_cancelled"];
   for (const ev of Object.keys(MOON_TRANSITIONS)) for (const s of moonStates) { const want = MOON_TRANSITIONS[ev][s]; if (want) assert.equal(nextMoonStatus(s, ev, "x"), want); else assert.throws(() => nextMoonStatus(s, ev, "x"), TransitionRefused, `${s} ${ev}`); }
   const vs = ["launched","working","holding","cleared","en_route","docked","superseded","adrift","quarantined"];
   for (const ev of Object.keys(VOYAGE_TRANSITIONS)) for (const s of vs) { const want = VOYAGE_TRANSITIONS[ev][s]; if (want) assert.equal(nextVoyageStatus(s, ev, "x"), want); else assert.throws(() => nextVoyageStatus(s, ev, "x"), TransitionRefused, `${s} ${ev}`); }
