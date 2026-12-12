@@ -68,7 +68,7 @@ function historyText(g: Galaxy, note?: string): string {
   if (said) parts.push(`### The owner's note\n\n${said}`);
   if (history.findings.length) parts.push(`### Why the last course was turned away\n\n${history.findings.map((x) => `- ${x}`).join("\n")}`);
   if (history.questions.length) parts.push(`### The questions asked last time\n\n${history.questions.map((x) => `- ${x}`).join("\n")}\n\nThe owner's note, when there is one, answers them.`);
-  return parts.length ? `## What came before\n\n${parts.join("\n\n")}` : "";
+  return parts.length ? `## What came before\n\n${parts.join("\n\n")}\n\n` : "";
 }
 
 function coursePrompt(g: Galaxy, round: number, text: string | null, debriefId: string | null, note?: string): string {
@@ -78,8 +78,8 @@ function coursePrompt(g: Galaxy, round: number, text: string | null, debriefId: 
   const waiting = frontier.frontier.map((p) => `${p.id}: ${p.title}\nSector: ${p.sector_id ?? "none"}\nBuilds on: ${p.builds_on.join(", ") || "none"}\nPurpose:\n${p.purpose}`).join("\n\n") || "none";
   const dropped = g.db.all<{ id: string; title: string; status: string }>("prospects.all").filter((p) => p.status === "dropped").map((p) => `${p.id}: ${p.title} — dropped`);
   const elsewhere = [...frontier.elsewhere.map((p) => `${p.id}: ${p.title} — ${p.state.replace("_", " ")}`), ...dropped].join("\n") || "none";
-  const out = expedition?.status === "out" ? `${expedition.id}: ${expedition.prospects.map((p) => p.id).join(", ")}` : "none";
-  const facts = debriefId ? `## Facts to debrief\n\n${factsText(expeditionFacts(g, debriefId))}\n\nExplain what happened and why. Do not merely restate the numbers.` : "";
+  const out = expedition?.status === "out" ? `${expedition.id}: ${expedition.prospects.filter((p) => p.put_back === null).map((p) => p.id).join(", ")}` : "none";
+  const facts = debriefId ? `## Facts to debrief\n\n${factsText(expeditionFacts(g, debriefId))}\n\nExplain what happened and why. Do not merely restate the numbers.\n\n` : "";
   return renderPrompt(promptPath("course.md"), {
     round: String(round), owner_text: text ?? "No text was given. Say what the frontier needs next.", open_sectors: openSectors,
     closed_sectors: closedSectors, frontier: waiting, elsewhere, expedition_out: out, facts, history: historyText(g, note),

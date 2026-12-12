@@ -648,3 +648,148 @@ test("f17: recording an older plotted voyage returns that voyage's own counts", 
   assert.equal(first.decisionId, 1);
   finish(w);
 });
+
+test("h01: every rendered prompt has clean heading and placeholder layout", async () => {
+  const empty = await worldWithStreams([]);
+  const emptyPrompts = watch(empty);
+  scriptCourse(empty, valid());
+  await plotCourse(empty.g, {});
+  const returned = await returnedWorld();
+  const returnedPrompts = watch(returned);
+  scriptCourse(returned, courseReply({ debrief: "account", prospects: [courseProspect("p9", { buildsOn: ["zz"] })] }), { round: 1 });
+  await plotCourse(returned.g, { text: "the text" });
+  scriptCourse(returned, courseReply({ debrief: "account", prospects: [courseProspect("p9", { buildsOn: [] })] }), { round: 2 });
+  await plotCourse(returned.g, {});
+  scriptCourse(returned, courseReply({ debrief: "account", prospects: [courseProspect("p8", { buildsOn: [] })] }), { round: 3 });
+  await replotCourse(returned.g, { note: "smaller" });
+  const sent = await sentWorld(["p1"]);
+  const sentPrompts = watch(sent);
+  scriptCourse(sent, valid("p2"), { round: 1 });
+  await plotCourse(sent.g, {});
+  scriptCourse(sent, valid("p3"), { round: 2 });
+  await replotCourse(sent.g, { note: "smaller" });
+  const prompts = [...emptyPrompts, ...returnedPrompts, ...sentPrompts];
+  assert.equal(prompts.length, 6);
+  for (const prompt of prompts) {
+    const lines = prompt.split("\n");
+    for (const [index, line] of lines.entries()) {
+      if (!/^#{2,3} /.test(line)) continue;
+      assert.equal(lines[index - 1], "");
+      assert.equal(lines[index + 1], "");
+    }
+    assert.equal(prompt.includes("\n\n\n"), false);
+    assert.equal(prompt.includes("{{"), false);
+  }
+  const factsAt = returnedPrompts[1].indexOf("## Facts to debrief");
+  const historyAt = returnedPrompts[1].indexOf("## What came before");
+  const taskAt = returnedPrompts[1].indexOf("## What to do");
+  assert.ok(factsAt >= 0 && factsAt < historyAt && historyAt < taskAt);
+  assert.equal(emptyPrompts[0].includes("## Facts to debrief"), false);
+  assert.equal(emptyPrompts[0].includes("## What came before"), false);
+  finish(empty);
+  finish(returned);
+  finish(sent);
+});
+
+test("h02: expedition prompt lines omit prospects put back on the frontier", async () => {
+  const putBack = await sentWorld(["p1", "p2"]);
+  putBackProspect(putBack.g, { id: "p1", note: "later" });
+  const putBackPrompts = watch(putBack);
+  scriptCourse(putBack, valid("p3"));
+  await plotCourse(putBack.g, {});
+  const putBackLines = putBackPrompts[0].split("\n");
+  const putBackAt = putBackLines.indexOf("### Expedition out");
+  assert.equal(putBackLines[putBackAt + 2], "E-1: p2");
+  const frontierAt = putBackLines.indexOf("### Frontier, in order");
+  const elsewhereAt = putBackLines.indexOf("### Away from the frontier");
+  assert.ok(putBackLines.slice(frontierAt, elsewhereAt).includes("p1: Title p1"));
+  finish(putBack);
+  const sent = await sentWorld(["p1", "p2"]);
+  const sentPrompts = watch(sent);
+  scriptCourse(sent, valid("p3"));
+  await plotCourse(sent.g, {});
+  const sentLines = sentPrompts[0].split("\n");
+  const sentAt = sentLines.indexOf("### Expedition out");
+  assert.equal(sentLines[sentAt + 2], "E-1: p1, p2");
+  finish(sent);
+});
+
+test("h03: waiting and replot refusals write nothing and replot observes rule five", async () => {
+  const waiting = await worldWithStreams([]);
+  scriptCourse(waiting, valid());
+  await plotCourse(waiting.g, {});
+  const waitingAt = maxId(waiting);
+  await refused(() => plotCourse(waiting.g, {}), "a course is waiting: set it, plot it again with a note, or discard it");
+  assert.equal(maxId(waiting), waitingAt);
+  finish(waiting);
+  const empty = await worldWithStreams([]);
+  const emptyAt = maxId(empty);
+  await refused(() => replotCourse(empty.g, { note: "again" }), "there is no course to plot again — plot one first");
+  assert.equal(maxId(empty), emptyAt);
+  finish(empty);
+  const changed = await worldWithStreams([]);
+  const original = changed.g.adapters.fake;
+  scriptCourse(changed, courseReply({ prospects: [courseProspect("p9", { buildsOn: ["zz"] })] }), { round: 1 });
+  await plotCourse(changed.g, {});
+  changed.g.adapters.fake = { id: "fake", roles: ["course"], classify: () => "unknown", async *dispatch() {
+    fs.writeFileSync(path.join(changed.dir, "owner-change.txt"), `${Date.now()}\n`);
+    changed.git("add", "owner-change.txt");
+    changed.git("commit", "-qm", "owner changes tree");
+    throw new Error("backend broke");
+  } };
+  assert.deepEqual(await plotCourse(changed.g, {}), { outcome: "failed", voyageId: "galaxy/course/2", reason: "backend_failure" });
+  const tree = pending(changed).find((decision) => decision.kind === "main_tree_changed");
+  changed.g.adapters.fake = original;
+  const message = `the galaxy has an unanswered main-tree question (decision ${tree.id}) — answer it first`;
+  assert.equal(courseRefusal(changed.g, { replot: true }), message);
+  const changedAt = maxId(changed);
+  await refused(() => replotCourse(changed.g, { note: "again" }), message);
+  assert.equal(maxId(changed), changedAt);
+  finish(changed);
+});
+
+test("h04: set-aside races leave the discard event newest for valid and rejected replies", async () => {
+  for (const raw of [valid(), courseReply({ prospects: [courseProspect("p9", { buildsOn: ["zz"] })] })]) {
+    const w = await worldWithStreams([]);
+    scriptCourse(w, raw);
+    const planning = w.g.config.planning;
+    const maximum = planning.max_prospects;
+    let fired = false;
+    Object.defineProperty(planning, "max_prospects", {
+      configurable: true,
+      get() {
+        if (!fired && courseView(w.g).unrecorded) {
+          fired = true;
+          discardCourse(w.g, {});
+        }
+        return maximum;
+      },
+    });
+    await refused(() => plotCourse(w.g, {}), "the course 'galaxy/course/1' was set aside before it was recorded");
+    const newest = events(w).at(-1);
+    assert.equal(newest.kind, "course.set_aside");
+    assert.deepEqual(newest.payload, { outcome: "discarded" });
+    assert.deepEqual(pending(w), []);
+    finish(w);
+  }
+});
+
+test("h05: a third check rejection replaces the second rejection decision", async () => {
+  const w = await worldWithStreams([]);
+  const bad = courseReply({ prospects: [courseProspect("p9", { buildsOn: ["zz"] })] });
+  scriptCourse(w, bad, { round: 1 });
+  await plotCourse(w.g, {});
+  scriptCourse(w, bad, { round: 2 });
+  const second = await plotCourse(w.g, {});
+  assert.equal(pending(w).length, 1);
+  scriptCourse(w, bad, { round: 3 });
+  const third = await plotCourse(w.g, {});
+  assert.equal(pending(w).length, 1);
+  const decision = pending(w)[0];
+  assert.equal(decision.kind, "course_rejected");
+  assert.equal(decision.target_kind, "galaxy");
+  assert.equal(decision.target_id, "");
+  assert.equal(decision.id, third.decisionId);
+  assert.notEqual(decision.id, second.decisionId);
+  finish(w);
+});

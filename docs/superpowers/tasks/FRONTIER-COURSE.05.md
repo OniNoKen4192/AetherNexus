@@ -265,3 +265,11 @@ BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 - **Reason**: the reviewer's probe showed a flight spent behind an older, unanswered question (the map's `mapRefusal` has the same rule and the spec's list left it out); a reply that reuses a dropped id or a closed sector is turned away, which costs a flight the prompt can prevent; the design's §7.2 says "sectors", not "open sectors"; every other flight's wording is in `prompts/*.md`, where the owner reads and edits it.
 - **Affected paths**: `src/server/commands/course.ts`, `prompts/course.md`, `tests/server/course.test.mjs`, `tests/server/course-recovery.test.mjs`
 - **Acceptance criteria**: as the fix round's delta spec (`FRONTIER-COURSE.05-FIX1.md`) gives them.
+
+### A2 — 2026-12-11 — accepted deviation
+- **Original sha256**: fb39575e128245fc8b885ac848b0d8e8dcf3e67d2243ded268be3540f1f9cc41
+- **Verdict ref**: APPROVE (review of fix round 2), FRONTIER-COURSE.05-FIX2, lanes-reviewer
+- **Deviation**: test h01 asserts the order of `## Facts to debrief`, `## What came before` and `## What to do` by the positions of those strings in the prompt, not by their indexes among the prompt's lines.
+- **Reason accepted**: the three headings stand as lines of their own in that order (the reviewer's line-level probe of ten renderings); the weaker form misses only a heading glued to the line before it, which the current code cannot produce. A Minor to tighten.
+- **Affected paths**: `tests/server/course.test.mjs`
+- **Acceptance criteria**: unchanged, except that h01's "in that order" clause reads "the strings appear in that order in the prompt".
