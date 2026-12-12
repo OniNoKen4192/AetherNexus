@@ -69,6 +69,51 @@ export type ExpeditionSnapshot = {
   }[];
   landed: number; waiting_on_owner: string[]; line: string;
 };
+export type CourseAction = "plot_course" | "replot_course" | "set_course" | "discard_course";
+export type CourseView = {
+  status: "none" | "plotting" | "ready" | "rejected" | "questions" | "failed" | "set" | "discarded";
+  voyage_id: string | null;
+  round: number;
+  provider: string | null;
+  course: {
+    debrief: string;
+    overview: string;
+    sectors: { id: string; title: string; goal: string }[];
+    prospects: { id: string; title: string; purpose: string; sector?: string | null; buildsOn?: string[] }[];
+    drops: string[];
+    order: string[];
+    expedition: { prospects: string[]; why: string } | null;
+  } | null;
+  facts: {
+    expedition_id: string;
+    set_out: string;
+    returned: string;
+    prospects: ({
+      id: string;
+      title: string;
+      outcome: "landed";
+      landed: string;
+      shakedown: "passed" | "problems";
+      overruled: { finding: string; note: string }[];
+      notes: number;
+    } | {
+      id: string;
+      title: string;
+      outcome: "put_back";
+      note: string;
+    })[];
+    splits: { from: string; sighted: string; title: string }[];
+    tokens: { provider: string; input: number; output: number }[];
+  } | null;
+  notes: string[];
+  findings: string[];
+  unrecorded: boolean;
+  ended: string | null;
+  stale: string | null;
+  dead: boolean;
+  debrief_due: string | null;
+  counts: { sighted: number; changed: number; dropped: number; expedition: number };
+};
 export type ShipView = Row & { formation: { id: string; name: string; vessels: { hull: string; count: number; role: string }[] } };
 export type SurveyView = {
   status: "none" | "in_flight" | "charted" | "rejected" | "adrift";
@@ -118,8 +163,8 @@ export type VoyageView = Row & {
 export type Snapshot = {
   cursor: number; repo: string; rung: string; ready_to_send: number;
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
-  roles: { implement: string[]; review: string[]; plan: string[]; map: string[]; shakedown?: string[] };
-  planning?: { max_streams: number };
+  roles: { implement: string[]; review: string[]; plan: string[]; map: string[]; shakedown?: string[]; course?: string[] };
+  planning?: { max_streams: number; max_prospects?: number };
   systems: (Row & {
     hq?: HqView; planets: PlanetRow[]; stopped?: Stop | null; traffic_actions?: TrafficAction[];
     map?: MapView; map_actions?: MapAction[]; hq_line?: string; waiting_on_fuel?: FuelWait | null;
@@ -127,6 +172,7 @@ export type Snapshot = {
   })[];
   landing?: { via: "merge" | "pull_request"; branch: string; remote: string };
   frontier?: FrontierSnapshot; expedition?: ExpeditionSnapshot | null; frontier_actions?: string[];
+  course?: CourseView; course_actions?: CourseAction[]; course_line?: string;
   stops?: Stop[]; traffic_actions?: TrafficAction[];
   voyages: VoyageView[];
   weights: string[];
