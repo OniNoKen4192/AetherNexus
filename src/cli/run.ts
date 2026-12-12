@@ -27,6 +27,7 @@ import { openProspect, putBackProspect, setOutExpedition, showExpedition } from 
 import { expeditionView, frontierView } from "../server/commands/frontier-state.js";
 import { discardCourse, plotCourse, replotCourse, setCourse, showCourse } from "../server/commands/course.js";
 import { resumeTraffic, stopCovering, stopMessage, stopTraffic, type StopKind, type StopView } from "../server/commands/traffic.js";
+import { VIAS, type Via } from "../server/commands/via.js";
 import { rebuild } from "../db/rebuild.js";
 import { STATEMENTS, type StatementName } from "../db/statements.js";
 import { parseSpec } from "../validate/spec.js";
@@ -100,6 +101,7 @@ const USAGE = `usage: nexus [--json] <command>
   serve [--port <n>]                       run the local bridge server (127.0.0.1 only) until Ctrl-C
 
 --json prints the result object as JSON. --quiet suppresses the event stream on stderr.
+--via <command|page|conversation> says where an order came from (default command).
 Ctrl-C (SIGINT/SIGTERM) during a delivery or an inspection parks the voyage as 'interrupted' and exits 2.
 Env: NEXUS_FAKE_SCRIPTS overrides the fake adapter's scripts directory.
 Exit codes: 0 ok, 2 refused (message only), 1 error or unknown command.`;
@@ -160,12 +162,19 @@ function parse(argv: string[]) {
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, "mission-file": { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
         goal: { type: "string" }, purpose: { type: "string" }, "purpose-file": { type: "string" }, sector: { type: "string" }, "builds-on": { type: "string", multiple: true },
-        provider: { type: "string" }, note: { type: "string" }, keep: { type: "string", multiple: true }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" },
+        provider: { type: "string" }, note: { type: "string" }, keep: { type: "string", multiple: true }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" }, via: { type: "string" },
       },
     });
   } catch (e) { throw new Refusal((e as Error).message); }
 }
 type Opts = ReturnType<typeof parse>["values"];
+
+/** `--via`: where the order came from. Absent: the command's own default ("command"). */
+function viaIn(o: Opts): { via?: Via } {
+  if (o.via === undefined) return {};
+  if (!(VIAS as readonly string[]).includes(o.via)) throw new Refusal(`--via must be one of: ${VIAS.join(", ")}`);
+  return { via: o.via as Via };
+}
 
 function need(v: string | undefined, what: string): string {
   if (v === undefined || v === "") throw new Refusal(`missing ${what}`);
@@ -220,6 +229,7 @@ async function run(argv: string[]): Promise<void> {
   const out = (result: unknown, human: () => string) => console.log(o.json ? JSON.stringify(result, null, 2) : human());
   const [c0, c1] = pos;
   if (o.help) { console.log(USAGE); return; }
+  viaIn(o);
   if (c0 === undefined) throw new Usage();
 
   // Commands that need no galaxy.
@@ -243,6 +253,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
   const deliveryIn = (taskId: string) => ({ taskId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(o.refuel ? { refuel: true } : {}), ...(onEvent ? { onEvent } : {}) });
   const customsIn = (taskId: string) => ({ taskId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) });
   const stopLines = (stops: StopView[]) => stops.map((stop) => stopMessage(g, stop));
+  const via = viaIn(o);
 
   if (c0 === "serve") {
     let port: number | undefined;
@@ -330,20 +341,20 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "system land": {
       const systemId = need(rest[0], "<system-id>");
       if (o.overrule && !o.note) throw new Refusal("give --note with --overrule");
-      const r = await landSystem(g, { systemId, ...(o.overrule ? { overrule: true } : {}), ...(o.note ? { note: o.note } : {}) });
+      const r = await landSystem(g, { systemId, ...via, ...(o.overrule ? { overrule: true } : {}), ...(o.note ? { note: o.note } : {}) });
       out(r, () => landingLines(r).join("\n"));
       if (r.outcome === "closed") process.exitCode = 2;
       return;
     }
     case "planet assign": {
-      const r = assignPlanet(g, { systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: missionOf(o) ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.provides !== undefined ? { provides: o.provides } : {}), ...(o.planet ? { planetName: o.planet } : {}), ...(o["by-hand"] ? { byHand: true } : {}) });
+      const r = assignPlanet(g, { ...via, systemId: need(rest[0], "<system-id>"), streamId: need(o.stream, "--stream"), mission: missionOf(o) ?? "", territory: o.territory ?? [], dependsOn: o["depends-on"] ?? [], ...(o.provides !== undefined ? { provides: o.provides } : {}), ...(o.planet ? { planetName: o.planet } : {}), ...(o["by-hand"] ? { byHand: true } : {}) });
       return out(r, () => `assigned planet ${r.planetId} on ${r.branch}${r.discovered ? " (discovered)" : ""}`);
     }
     case "planet amend": {
       if (o["by-hand"] && o["by-survey"]) throw new Refusal("give at most one of --by-survey or --by-hand");
       const mission = missionOf(o);
       const dependsOn = o["depends-on"] === undefined ? undefined : o["depends-on"].filter((stream) => stream.toLowerCase() !== "none");
-      const r = amendPlanet(g, { planetId: need(rest[0], "<planet-id>"), ...(mission !== undefined ? { mission } : {}), ...(o.territory !== undefined ? { territory: o.territory } : {}), ...(dependsOn !== undefined ? { dependsOn } : {}), ...(o.provides !== undefined ? { provides: o.provides } : {}), ...(o["by-hand"] ? { tasksFrom: "hand" as const } : o["by-survey"] ? { tasksFrom: "survey" as const } : {}) });
+      const r = amendPlanet(g, { ...via, planetId: need(rest[0], "<planet-id>"), ...(mission !== undefined ? { mission } : {}), ...(o.territory !== undefined ? { territory: o.territory } : {}), ...(dependsOn !== undefined ? { dependsOn } : {}), ...(o.provides !== undefined ? { provides: o.provides } : {}), ...(o["by-hand"] ? { tasksFrom: "hand" as const } : o["by-survey"] ? { tasksFrom: "survey" as const } : {}) });
       return out(r, () => `amended planet ${r.planetId}: tasks by ${r.tasksFrom}, territory ${r.territory.length ? r.territory.join(", ") : "(none)"}, depends on ${r.dependsOn.length ? r.dependsOn.join(", ") : "nothing"}`);
     }
     case "moon assign": {
@@ -367,7 +378,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "survey send": {
       if (o.refuel) throw new Refusal("a survey never refuels");
       const planetId = need(rest[0], "<planet-id>");
-      const r = await interruptible((signal) => sendSurvey(g, { planetId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}), signal }));
+      const r = await interruptible((signal) => sendSurvey(g, { planetId, ...via, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}), signal }));
       out(r.value, () => surveyLines(g, planetId, r.value).join("\n"));
       if (r.value.outcome !== "charted") process.exitCode = 2;
       return;
@@ -377,7 +388,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "map split": {
       if (o.refuel) throw new Refusal("a drawing never refuels");
       const systemId = need(rest[0], "<system-id>");
-      const input = { systemId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) };
+      const input = { systemId, ...via, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) };
       const r = await interruptible((signal) => c1 === "redraw"
         ? redrawMap(g, { ...input, note: need(o.note, "--note"), signal })
         : c1 === "split"
@@ -402,7 +413,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "shakedown run": {
       if (o.refuel) throw new Refusal("a shakedown never refuels");
       const systemId = need(rest[0], "<system-id>");
-      const r = await interruptible((signal) => runShakedown(g, { systemId, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}), signal }));
+      const r = await interruptible((signal) => runShakedown(g, { systemId, ...via, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}), signal }));
       out(r.value, () => shakedownLines(systemId, r.value).join("\n"));
       if (r.value.outcome === "failed") process.exitCode = 1;
       else if (r.value.outcome !== "passed") process.exitCode = 2;
@@ -427,18 +438,18 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
         catch { throw new Refusal(`cannot read ${o.file}`); }
       }
       const systemId = need(rest[0], "<system-id>");
-      const r = approveMap(g, { systemId, ...(text !== undefined ? { text } : {}) });
+      const r = approveMap(g, { systemId, ...via, ...(text !== undefined ? { text } : {}) });
       return out(r, () => `${r.finished ? "assigning finished" : r.edited ? "map approved as edited" : "map approved"}: ${r.streams.join(", ")}${r.assigned.map((id) => `\n  planet assigned for stream ${id}`).join("")}${r.sighted ? `\n  prospect ${r.sighted} sighted, first on the frontier` : ""}`);
     }
     case "map discard": {
       const systemId = need(rest[0], "<system-id>");
-      const r = discardMap(g, { systemId });
+      const r = discardMap(g, { systemId, ...via });
       return out(r, () => `map of ${systemId} discarded`);
     }
     case "course plot":
     case "course replot": {
       if (o.refuel) throw new Refusal("a course never refuels");
-      const input = { ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) };
+      const input = { ...via, ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) };
       const text = c1 === "plot" ? courseOwnerText(o.note, o.file) : undefined;
       const r = await interruptible((signal) => c1 === "replot"
         ? replotCourse(g, { ...input, note: need(o.note, "--note"), signal })
@@ -450,11 +461,11 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     }
     case "course set": {
       const text = editedCourse(o.file);
-      const r = setCourse(g, { ...(text !== undefined ? { text } : {}) });
+      const r = setCourse(g, { ...via, ...(text !== undefined ? { text } : {}) });
       return out(r, () => courseSetLine(r));
     }
     case "course discard": {
-      const r = discardCourse(g, {});
+      const r = discardCourse(g, { ...via });
       return out(r, () => "course discarded");
     }
     case "course show": {
@@ -481,13 +492,13 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "transfer send": {
       if (rest[0] === undefined) throw new Usage();
       const planetId = rest[0];
-      const r = sendTransfer(g, { planetId });
+      const r = sendTransfer(g, { planetId, ...via });
       return out(r, () => transferMessage(r, "transfer", String(g.db.get("planets.byId", { id: planetId })?.["name"] ?? planetId)));
     }
     case "supplies send": {
       if (rest[0] === undefined) throw new Usage();
       const planetId = rest[0];
-      const r = sendSupplies(g, { planetId });
+      const r = sendSupplies(g, { planetId, ...via });
       return out(r, () => transferMessage(r, "supplies", String(g.db.get("planets.byId", { id: planetId })?.["name"] ?? planetId)));
     }
     case "sector add": {
@@ -519,11 +530,11 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       return out(r, () => `dropped prospect ${r.id}`);
     }
     case "prospect open": {
-      const r = openProspect(g, { id: need(rest[0], "<prospect-id>") });
+      const r = openProspect(g, { id: need(rest[0], "<prospect-id>"), ...via });
       return out(r, () => `opened prospect ${r.id} as system ${r.systemId}, cut from ${r.from === "main tree" ? "the main tree" : r.from} at ${r.baseSha.slice(0, 8)}`);
     }
     case "prospect put-back": {
-      const r = putBackProspect(g, { id: need(rest[0], "<prospect-id>"), note: need(o.note, "--note") });
+      const r = putBackProspect(g, { id: need(rest[0], "<prospect-id>"), note: need(o.note, "--note"), ...via });
       return out(r, () => `put prospect ${r.id} back${r.returned ? `; expedition ${r.expeditionId} has returned` : ""}`);
     }
     case "frontier order": {
@@ -533,7 +544,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     }
     case "expedition set-out": {
       need(rest[0], "<prospect-id>...");
-      const r = setOutExpedition(g, { prospects: rest });
+      const r = setOutExpedition(g, { prospects: rest, ...via });
       return out(r, () => `expedition ${r.id} has set out: ${r.prospects.join(", ")}`);
     }
     case "traffic stop": {
@@ -549,18 +560,18 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       return out(r, () => `ground stop on ${stopTarget(g, r.lifted)} lifted`);
     }
     case "moon reply": {
-      const r = replyMoon(g, { taskId: need(rest[0], "<task-id>"), note: need(o.note, "--note") });
+      const r = replyMoon(g, { taskId: need(rest[0], "<task-id>"), note: need(o.note, "--note"), ...via });
       return out(r, () => `recorded reply; the next delivery is round ${r.round}`);
     }
     case "delivery cancel": {
-      const r = cancelDelivery(g, { taskId: need(rest[0], "<task-id>") });
+      const r = cancelDelivery(g, { taskId: need(rest[0], "<task-id>"), ...via });
       return out(r, () => `cancelled the delivery to ${r.moonId}`);
     }
     case "decision answer": {
       if (o.mine === o["not-mine"]) throw new Refusal("give exactly one of --mine or --not-mine");
       const id = Number(need(rest[0], "<decision-id>"));
       if (!Number.isInteger(id)) throw new Refusal("<decision-id> must be a number");
-      const r = answerQuestion(g, { decisionId: id, answer: o.mine ? "mine" : "not_mine" });
+      const r = answerQuestion(g, { decisionId: id, answer: o.mine ? "mine" : "not_mine", ...via });
       if (r.survey) {
         const decision = g.db.get<{ target_id: string }>("decisions.byId", { id });
         return out(r, () => `resolved; ${surveyLines(g, decision?.target_id ?? "", r.survey!, false)[0]}`);
