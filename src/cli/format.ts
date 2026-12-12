@@ -138,7 +138,7 @@ export function courseSetLine(result: SetCourseResult): string {
     result.dropped.length ? `${result.dropped.length} dropped` : "",
     result.ordered ? "the frontier reordered" : "",
   ].filter(Boolean);
-  const expedition = result.expedition ? `; expedition ${result.expedition.id} set out with ${result.expedition.prospects.join(", ")}` : "";
+  const expedition = result.expedition ? `${parts.length ? "; " : ""}expedition ${result.expedition.id} set out with ${result.expedition.prospects.join(", ")}` : "";
   if (parts.length === 0 && !result.expedition) return "course set: nothing changed";
   return `course set${result.edited ? " as edited" : ""}: ${parts.join(", ")}${expedition}`;
 }
