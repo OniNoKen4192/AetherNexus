@@ -32,3 +32,9 @@ test("query_stats records calls when enabled, nothing when disabled", () => {
   const row = on.all("stats.all").find((r) => r.name === "meta.get");
   assert.equal(row.calls, 2); assert.ok(row.total_ms >= 0); on.close();
 });
+
+test("a database from a newer build is refused, not used", () => {
+  const f = tmpDb(); const db = openDb(f);
+  db.run("meta.set", { key: "schema_version", value: "999" }); db.close();
+  assert.throws(() => openDb(f), /schema 999, newer than this build knows \(11\).*restart/s);
+});

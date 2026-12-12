@@ -81,7 +81,9 @@ test("011 changes the moons' status list and nothing else in the schema", () => 
   const cols = (raw, t) => raw.prepare(`PRAGMA table_info(${t})`).all();
   assert.deepEqual(cols(db.raw, "moons"), cols(old, "moons"), "every moon column as it was");
   assert.ok(tableSql(old, "moons").includes(OLD_STATUSES));
-  assert.ok(tableSql(db.raw, "moons").includes(NEW_STATUSES) && !tableSql(db.raw, "moons").includes("'dropped'"));
+  const norm = (sql) => sql.replace(/\s+/g, " ");
+  assert.equal(norm(tableSql(db.raw, "moons")), norm(tableSql(old, "moons")).replace(OLD_STATUSES, NEW_STATUSES), "the definition as it was, with the one word renamed");
+  assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_list(moons)").all(), old.prepare("PRAGMA foreign_key_list(moons)").all());
   old.close(); db.close();
 });
 
