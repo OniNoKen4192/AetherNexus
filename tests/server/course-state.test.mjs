@@ -218,3 +218,17 @@ test("a failed plotting's line shows the reason in words, never a stored identif
     assert.equal(courseLine({ ...base, findings: [stored] }, { rung: "manual" }), `plotting the course failed: ${shown}`);
   }
 });
+
+test("an expedition that returns while the course is being plotted makes that course stale", () => withWorld((w) => {
+  sighted(w, "p1"); setOut(w, "E-1", ["p1"]);
+  append(w.g.db, { kind: "course.requested", payload: { round: 1, asked_by: "owner" } });
+  const voyage = launch(w); back(w, "E-1"); returned(w, voyage); plotted(w, voyage);
+  assert.equal(courseView(w.g).stale, "expedition E-1 has returned since this course was plotted");
+}));
+
+test("an expedition that returned before the course was asked for does not make it stale", () => withWorld((w) => {
+  sighted(w, "p1"); setOut(w, "E-1", ["p1"]); back(w, "E-1");
+  append(w.g.db, { kind: "course.requested", payload: { round: 1, asked_by: "return", expedition_id: "E-1" } });
+  const voyage = launch(w); returned(w, voyage); plotted(w, voyage);
+  assert.equal(courseView(w.g).stale, null);
+}));

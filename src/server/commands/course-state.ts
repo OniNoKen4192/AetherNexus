@@ -99,8 +99,11 @@ export function courseView(g: Galaxy): CourseView {
   const storedFacts = (status === "ready" || status === "set") && object(payload["facts"]) ? payload["facts"] as ExpeditionFacts : null;
   let stale: string | null = null;
   if (status === "ready") {
-    const returned = newest(events, (event) => event.kind === "expedition.returned" && event.id > deciding!.id);
-    const setOut = newest(events, (event) => event.kind === "expedition.set_out" && event.id > deciding!.id);
+    // Counted from when this plotting was asked for, not from when it came back: what the orchestrator read is as old as
+    // the request, so an expedition that returned or set out during the flight is news the course does not hold.
+    const asked = newest(events, (event) => event.kind === "course.requested" && event.id < deciding!.id && event.payload["round"] === payload["round"])?.id ?? deciding!.id;
+    const returned = newest(events, (event) => event.kind === "expedition.returned" && event.id > asked);
+    const setOut = newest(events, (event) => event.kind === "expedition.set_out" && event.id > asked);
     if (returned && typeof returned.payload["id"] === "string") stale = `expedition ${returned.payload["id"]} has returned since this course was plotted`;
     else if (course!.expedition !== null && setOut && typeof setOut.payload["id"] === "string") stale = `expedition ${setOut.payload["id"]} has set out since this course was plotted`;
   }

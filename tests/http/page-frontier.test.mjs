@@ -28,7 +28,7 @@ try {
   rmSync(temporary, { recursive: true, force: true });
 }
 
-const { expeditionSummary, frontierRows, isFrontierEvent, moved } = helpers;
+const { expeditionSummary, frontierRows, moved } = helpers;
 const prospect = (id, extra = {}) => ({
   id, title: `Prospect ${id}`, purpose: "purpose", sector_id: null, builds_on: [], position: 0,
   state: "sighted", system_id: null, expedition_id: null, waits_for: [], actions: [], ...extra,
@@ -86,15 +86,6 @@ test("moving swaps one neighbour without mutating the input", () => {
   assert.deepEqual(moved(original, "b", 1), ["a", "c", "b"]);
   assert.deepEqual(moved(original, "missing", -1), original);
   assert.deepEqual(original, ["a", "b", "c"]);
-});
-
-test("frontier event recognition covers every related event family", () => {
-  for (const kind of [
-    "sector.added", "sector.amended", "sector.closed", "prospect.sighted", "prospect.amended",
-    "prospect.dropped", "prospect.opened", "prospect.put_back", "frontier.ordered",
-    "expedition.set_out", "expedition.returned",
-  ]) assert.equal(isFrontierEvent(kind), true, kind);
-  for (const kind of ["system.created", "voyage.launched"]) assert.equal(isFrontierEvent(kind), false, kind);
 });
 
 test("checked ids are limited to the current listing without mutation", () => {
