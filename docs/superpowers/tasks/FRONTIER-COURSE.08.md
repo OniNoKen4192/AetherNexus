@@ -165,3 +165,29 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — accepted deviations (round 0)
+- **Original sha256**: fe69a3e1a4c07d082befb4059f244d880d5f78f6409f90bd8f805c6ce0528ce7
+- **Verdict ref**: FIX, FRONTIER-COURSE.08 round 0, lanes-reviewer
+- **Deviation**: tests 2, 3, 4, 5, 6, 10, 11, 13 and 14 assert some clauses more loosely than "whole objects, every clause" (one further pass in test 2; the plan read once in test 3; no launch count in tests 4 and 6; `some(...)` for a pending decision or event in tests 5, 9, 10 and 13; the recall planned at `verdicts` only in test 10; index comparisons in two worlds in test 11; a direct `plotCourse(g, { askedBy: "return" })` in test 13; a stand-in runner whose `start` throws in test 14).
+- **Reason accepted**: each stated clause is still pinned by what the test asserts, and the reviewer's probes confirmed the code behind each.
+- **Affected paths**: `tests/server/scheduler-course.test.mjs`
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-11 — correction found at review (the spec's own rule)
+- **Original sha256**: fe69a3e1a4c07d082befb4059f244d880d5f78f6409f90bd8f805c6ce0528ce7
+- **Verdict ref**: FIX, FRONTIER-COURSE.08 round 0, lanes-reviewer
+- **Deviation**: none by the implementer. Rule 1 of "The plan" as written let the scheduler record a reply kept back behind the galaxy's main-tree question; the failure memory lacked the pass-level clear that `open_prospect` has.
+- **Reason**: design §7.1 keeps the reply back behind the question, as for a drawing.
+- **Affected paths**: `src/server/scheduler/plan.ts`, `src/server/scheduler/loop.ts`, `tests/server/scheduler-course.test.mjs`
+- **Acceptance criteria**: rule 1 becomes "`finish_course` when `courseView(g).unrecorded` and no `main_tree_changed` decision is pending on the galaxy (also under a stop)"; a change of the course's state between two passes clears the course failure memory; criteria F1, F2, F3 and the tightened 7, 8, 9 of `FRONTIER-COURSE.08-FIX1.md`.
+
+### A3 — 2026-12-11 — accepted deviations (fix round 1)
+- **Original sha256**: fe69a3e1a4c07d082befb4059f244d880d5f78f6409f90bd8f805c6ce0528ce7 (delta spec `FRONTIER-COURSE.08-FIX1.md`: 5778d2ec144666f2cadeba39b4e668b6d657fe12369a086f397b799f4136cf13)
+- **Verdict ref**: APPROVE, FRONTIER-COURSE.08-FIX1 (fix round 1), lanes-reviewer
+- **Deviation**: F1 runs two passes at `verdicts` and F2 two passes at `highways` before the answer, where the delta spec says three. F2 asserts a total of one `voyage.launched` of role `course` instead of a before/after comparison. In test 7, `hold.length === 1` and the self-compared `deepEqual` are replaced by a `deepEqual` of the whole `holds` list against the limiter's `until`. The implementer did not verify RED-first.
+- **Reason accepted**: on round-0 source the first pass at the rung records the reply, so two passes pin the clause; the replacements are stricter. The reviewer ran the new test file against round-0 `plan.ts` and `loop.ts`: exactly F1, F2 and F3 fail; 7, 8 and 9 pass before and after.
+- **Affected paths**: `tests/server/scheduler-course.test.mjs`
+- **Acceptance criteria**: unchanged
