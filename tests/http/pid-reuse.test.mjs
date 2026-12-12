@@ -29,9 +29,11 @@ async function stranger() {
 }
 // Four children and still no answer (seen on a loaded Windows CI runner, 2026-12-12: 41 s without one): the system
 // is too busy to say when a process started, so nothing about a stranger can be shown here. The test is skipped with
-// that reason; it never passes on the fallback, and an answer that is wrong still fails it.
+// that reason; it never passes on the fallback, and an answer that is wrong still fails it. Only on Windows, where the
+// answer comes from a PowerShell start: anywhere else no answer means the question itself is broken, and that fails.
 function unanswered(t, child) {
   if (processStartedAt(child.pid) !== null) return false;
+  assert.equal(process.platform, "win32", "the system gave no answer about when a process started");
   t.skip("the system gave no answer about when a process started");
   return true;
 }

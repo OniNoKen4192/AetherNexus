@@ -7,6 +7,7 @@ import { append, rowToEvent } from "../../dist/db/events.js";
 import { rebuild, dumpProjections } from "../../dist/db/rebuild.js";
 import { openGalaxy } from "../../dist/server/galaxy.js";
 import { Refusal } from "../../dist/server/errors.js";
+import { audit } from "../../dist/validate/audit.js";
 import { sendDelivery } from "../../dist/server/commands/delivery.js";
 import { sendCustoms } from "../../dist/server/commands/customs.js";
 import { cancelDelivery, replyMoon } from "../../dist/server/commands/park.js";
@@ -257,6 +258,27 @@ test("a recalled ship's moon takes new instructions before the next ship is sent
   assert.match(specs.at(-1), /use the other parser/, "the next ship flies with the new instructions");
   assert.doesNotMatch(specs[0], /use the other parser/);
   assert.deepEqual(w.g.db.all("ships.stranded"), []);
+  finish(w);
+});
+
+test("a reply that arrives while the pickup is being prepared still flies with that ship", async () => {
+  const w = await worldWithMoon("happy", (c) => { c.roles = { implement: ["fake"], review: ["fake"] }; });
+  const real = w.g.adapters.fake; let flights = 0; const jobs = [];
+  w.g.adapters.fake = { ...real, dispatch: (job, ctx) => { if (job.role === "implement") jobs.push(job); return job.role === "implement" && ++flights === 1 ? waiting().dispatch(job, ctx) : real.dispatch(job, ctx); } };
+  const first = sendDelivery(w.g, { taskId: "T1" });
+  await sleep(100);
+  stopTraffic(w.g, { target: "system", id: w.systemId });
+  assert.equal((await within(first, 3000)).moonStatus, "awaiting_pickup");
+  resumeTraffic(w.g, { target: "system", id: w.systemId });
+
+  // The carry-over audit takes a while; another process (the owner's command line) replies during it.
+  let audits = 0;
+  const auditAndReply = (...args) => { if (++audits === 1) replyMoon(w.g, { taskId: "T1", note: "use the other parser" }); return audit(...args); };
+  const pickup = await sendDelivery(w.g, { taskId: "T1" }, { audit: auditAndReply });
+  assert.equal(pickup.moonStatus, "audited");
+  assert.equal(audits, 2, "the carry-over audit, then the delivery's own");
+  assert.match(jobs.at(-1).specText, /use the other parser/, "the spec the ship carries");
+  assert.match(jobs.at(-1).prompt, /use the other parser/, "and the prompt it reads");
   finish(w);
 });
 

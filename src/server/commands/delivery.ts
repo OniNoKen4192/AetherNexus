@@ -144,7 +144,7 @@ export async function sendDelivery(
   if (!fs.existsSync(specAbs)) throw new Refusal(`spec '${moon.spec_path}' does not exist`);
   // Customs' FIX is in the spec before the delivery that answers it is gated; a no-op unless a crash left it unwritten.
   if (lastVerdict?.verdict === "FIX") amendForFix(g, moon);
-  const specText = fs.readFileSync(specAbs, "utf8");
+  let specText = fs.readFileSync(specAbs, "utf8");
   if (hashSpec(specText).bodySha !== moon.spec_sha) throw new Refusal("spec body changed since assign — amend under ## Amendments instead");
 
   // Precheck 3: a provider that can fly it and a free flight slot, before any side effect. A ship is never the limit.
@@ -243,6 +243,15 @@ export async function sendDelivery(
   }
   // Every gate rewrites the state file, so every gate is recorded (gated -> gated included) with the file's hash.
   append(g.db, { kind: "moon.gated", ...scope, payload: { base_sha: gated.base_sha, state_path: gated.state_path, baseline_sha: gated.baseline_sha, round, ...(carriedSha ? { carried_sha: carriedSha } : {}) } });
+  // A moon whose ship was recalled takes a reply for as long as its cargo awaits pickup, and getting a pickup ready
+  // takes a while (the carry-over audit), so a reply from another process can arrive after the spec was read above.
+  // The moon is gated from here on and takes no more replies, so the spec read now is the one the ship carries.
+  const specNow = fs.readFileSync(specAbs, "utf8");
+  if (specNow !== specText) {
+    if (hashSpec(specNow).bodySha !== moon.spec_sha) throw new Refusal("spec body changed since assign — amend under ## Amendments instead");
+    specText = specNow;
+    syncIn(specAbs, path.join(worktree, moon.spec_path));
+  }
 
   // Resume only this assignment's own session on the same provider: a session id means nothing to another backend,
   // and a dropped assignment of the same task id is a different conversation.

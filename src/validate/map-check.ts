@@ -1,4 +1,4 @@
-import { isUnsafeRelPath, matchAny, normalizePath } from "./match.js";
+import { isUnsafeRelPath, matchAny, matchesPattern, normalizePath } from "./match.js";
 import { SAFE_ID } from "./spec.js";
 
 /**
@@ -282,10 +282,14 @@ export function mapCheck(parsed: ParsedMap, input: MapCheckInput): string[] {
       const p = normalizePath(entry);
       if (p === "" || p === "." || isUnsafeRelPath(p) || p.startsWith("/")) { globs.push(`${id}: territory entry '${entry}' is not a glob inside the repository`); continue; }
       // A territory that lies wholly inside paths no task may touch can hold no task: a survey of it would be paid for
-      // and then refused. Judged by one path the entry stands for (its fixed part); an entry that merely also covers
-      // such paths is fine, since each task's files are checked one by one.
+      // and then refused. A plain path is judged as it stands. A glob is judged by its fixed folder (the part before
+      // its first wildcard), and only against an exclusion that closes a whole folder or file (a plain path, or one
+      // ending in `/**`): an exclusion with a wildcard of its own may leave room beneath it, so it refuses nothing here.
+      // An entry that merely also covers such paths is fine, since each task's files are checked one by one.
       const wild = p.search(/[*?[{]/);
-      const inside = matchAny(input.excluded ?? [], wild < 0 ? p : `${p.slice(0, wild)}x`);
+      const folder = wild < 0 ? p : p.slice(0, p.lastIndexOf("/", wild) + 1).replace(/\/$/, "");
+      const closed = (input.excluded ?? []).filter((x) => wild < 0 || !/[*?]/.test(normalizePath(x).replace(/\/\*\*$/, "")));
+      const inside = folder === "" ? null : closed.find((x) => matchesPattern(wild < 0 ? x : normalizePath(x).replace(/\/\*\*$/, ""), folder)) ?? null;
       if (inside) globs.push(`${id}: territory entry '${entry}' is inside paths no task may touch (${inside})`);
     }
   }

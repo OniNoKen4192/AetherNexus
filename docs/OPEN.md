@@ -24,6 +24,8 @@ Each line: the item, the date the note gives for it (if any), and the note it ca
 - The Bridge has no `Send anyway` for a drawing waiting on fuel (`--override` is CLI only). (2026-12-05, whole-branch review; `the-map.md`)
 - A crash inside `assignPlanet` between the event and the worktree is not repaired by finishing an approval (older behaviour). (2026-12-05, whole-branch review; `the-map.md`)
 - Not checked, because only the orchestrator can judge it: a mission that leans on a stream it does not depend on. (2026-12-09; `stream-provides.md`)
+- The map check refuses a territory inside paths no task may touch only when the territory's fixed folder is under an exclusion that closes a whole folder or file. Still allowed, and still one survey paid for and refused: a territory whose wildcard comes first (`.nexus/s*/**` against `.nexus/specs`), one wholly inside an exclusion that has a wildcard of its own (`*.env` against `**/*.env`), and `.nexus/**` on a default config. (2026-12-12, review; `open-items-1.md`)
+- A reply to a recalled ship's moon and a pickup of it by another process can still cross in the instant between the reply's own check and its write; the pickup reads the spec again once the moon is gated, which closes every longer gap. (2026-12-12, review; `open-items-1.md`)
 
 ## The brief and the split
 
@@ -95,7 +97,7 @@ Not verified (2026-12-12; `orchestrator.md`):
 - Open: where AetherNexus runs that one full check (customs or the dock). (2026-12-02; `verification-runs-once.md`)
 - Open: a cap on concurrent local verification separate from `scheduler.max_concurrent_ships`. (2026-12-02; `verification-runs-once.md`)
 - Open: `tests/e2e/fuel.test.mjs:363` fails under the suite's own load at default parallelism (seen again 2026-12-05, with `tests/http/cargo-lore.test.mjs:12` timing out at 30 s in another run; both pass alone). (`verification-runs-once.md`) Its waits were lengthened on 2026-12-12 (`open-items-1.md`); whether that is enough under load is not confirmed.
-- `tests/http/pid-reuse.test.mjs` skips its three stranger tests, with the reason, when the system gives no answer about a process's start time after four tries (a loaded Windows CI runner, 2026-12-12). A run where they are skipped has not shown that a reused pid reads as dead. (`open-items-1.md`)
+- `tests/http/pid-reuse.test.mjs` skips its three stranger tests, with the reason, when the system gives no answer about a process's start time after four tries, on Windows only (a loaded Windows CI runner, 2026-12-12; on Linux and macOS no answer fails the test). A run where they are skipped has not shown that a reused pid reads as dead. (`open-items-1.md`)
 - Not covered by the tests' guard against real adapters: a child started with an environment that drops the variable, and a bare `node --test <file>` on a test that does not import the helpers. (`.claude/rules/tests.md`)
 - Not covered by starting programs by full path: `codex`, which is npm's `codex.cmd` and goes through a shell from the ship's worktree. (2026-12-10; `.claude/rules/programs-and-pids.md`)
 
@@ -113,6 +115,7 @@ Not verified (2026-12-12; `orchestrator.md`):
 
 ## Packages
 
+- The unused `@modelcontextprotocol/sdk`: see the decided items at the top of this file.
 
 ## Live checks: not flown, or one sample
 
