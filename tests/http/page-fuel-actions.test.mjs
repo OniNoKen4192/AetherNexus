@@ -38,7 +38,7 @@ test("statusText", () => {
   assert.equal(statusText("merged"), "docked", "a moon whose cargo is docked reads 'docked': 'merged' is the stored word and is not shown");
   assert.equal(statusText("implementing"), "in flight", "a moon whose delivery ship is out reads 'in flight'");
   assert.equal(statusText("audited"), "awaiting customs", "a moon whose delivery is back and clean reads what it waits for");
-  assert.deepEqual(["emitted", "gated", "reviewing", "dropped"].map(statusText), ["awaiting delivery", "cleared for launch", "in customs", "delivery cancelled"]);
+  assert.deepEqual(["emitted", "gated", "reviewing", "delivery_cancelled"].map(statusText), ["awaiting delivery", "cleared for launch", "in customs", "delivery cancelled"]);
   const { voyageStatusText, shipStatusText, roleText } = labelsModule;
   assert.deepEqual(["cleared", "superseded", "en_route", "turned_back", "holding"].map((status) => voyageStatusText(status, "implement")), ["cleared customs", "stood down", "en route", "turned back", "holding"]);
   assert.deepEqual(["idle", "assigned", "retired"].map(shipStatusText), ["in port", "on a voyage", "retired"]);

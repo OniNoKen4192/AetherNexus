@@ -11,7 +11,7 @@ const MOON_WORDS: Record<string, string> = {
   audited: "awaiting customs",
   reviewing: "in customs",
   merged: "docked",
-  dropped: "delivery cancelled",
+  delivery_cancelled: "delivery cancelled",
   awaiting_pickup: "cargo awaiting pickup",
 };
 

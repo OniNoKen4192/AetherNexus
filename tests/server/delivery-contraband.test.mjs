@@ -122,7 +122,7 @@ test("6. It can be dropped", async () => {
   const { w } = await parkContraband();
   const result = cancelDelivery(w.g, { taskId: "T1" });
   assert.equal(w.g.db.get("moons.byId", { id: result.moonId }).body_status, "barren");
-  assert.equal(w.g.db.all("events.byMoon", { moon_id: w.moonId }).filter((e) => e.kind === "moon.dropped").length, 1);
+  assert.equal(w.g.db.all("events.byMoon", { moon_id: w.moonId }).filter((e) => e.kind === "delivery.cancelled").length, 1);
   assert.ok(w.g.db.all("ships.all").every((ship) => ship.status === "idle"));
   assert.equal(w.g.db.all("decisions.pending").length, 0);
   finish(w);

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { nextMoonStatus, nextVoyageStatus, TransitionRefused, MOON_TRANSITIONS, VOYAGE_TRANSITIONS } from "../../dist/core/transitions.js";
 
-const moonStates = ["barren", "emitted", "gated", "implementing", "audited", "reviewing", "merged", "adrift", "quarantined", "dropped", "awaiting_pickup"];
+const moonStates = ["barren", "emitted", "gated", "implementing", "audited", "reviewing", "merged", "adrift", "quarantined", "delivery_cancelled", "awaiting_pickup"];
 const voyageStates = ["launched", "working", "holding", "cleared", "en_route", "docked", "superseded", "adrift", "quarantined", "out_of_fuel"];
 
 test("fuel arrows accept every listed moon and voyage transition", () => {
@@ -11,7 +11,7 @@ test("fuel arrows accept every listed moon and voyage transition", () => {
     "moon.review_abandoned": { reviewing: "audited" },
     "moon.gated": { awaiting_pickup: "gated" },
     "moon.adrift": { awaiting_pickup: "adrift" },
-    "moon.dropped": { awaiting_pickup: "dropped" },
+    "delivery.cancelled": { awaiting_pickup: "delivery_cancelled" },
   };
   for (const [event, arrows] of Object.entries(moonArrows)) for (const [from, to] of Object.entries(arrows)) assert.equal(nextMoonStatus(from, event, "m"), to, `${event} from ${from}`);
   const voyageArrows = {
@@ -28,7 +28,7 @@ test("fuel-related moon event keys refuse every source absent from their tables"
     "moon.gated": { emitted: "gated", gated: "gated", adrift: "gated", quarantined: "gated", audited: "gated", awaiting_pickup: "gated" },
     "moon.adrift": { implementing: "adrift", audited: "adrift", reviewing: "adrift", emitted: "adrift", gated: "adrift", adrift: "adrift", quarantined: "quarantined", awaiting_pickup: "adrift" },
     // emitted, gated: a task no delivery has visited can be cancelled (surveys, 006)
-    "moon.dropped": { adrift: "dropped", quarantined: "dropped", awaiting_pickup: "dropped", emitted: "dropped", gated: "dropped" },
+    "delivery.cancelled": { adrift: "delivery_cancelled", quarantined: "delivery_cancelled", awaiting_pickup: "delivery_cancelled", emitted: "delivery_cancelled", gated: "delivery_cancelled" },
   };
   for (const [event, arrows] of Object.entries(moonArrows)) for (const from of moonStates) {
     const to = arrows[from];

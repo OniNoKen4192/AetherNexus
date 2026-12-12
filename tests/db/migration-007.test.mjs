@@ -30,7 +30,7 @@ test("007 keeps every voyage row and its indexes; an old system has no map_from"
   const old = new DatabaseSync(file); const before = rawDump(old); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); const indexesBefore = indexes(old); old.close();
   assert.ok(before.voyages.length >= 2, "there are voyages to carry over"); assert.ok(before.verdicts.length >= 1, "and a verdict that points at one");
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "10");
+  assert.equal(schemaVersion(db.raw), "11");
   const after = before009(rawDump(db.raw));   // 009 adds only empty tables and two NULL columns
   for (const v of after.voyages) { assert.equal(v.system_id, null); delete v.system_id; }
   for (const p of after.planets) { assert.equal(p.provides, null); delete p.provides; }
@@ -47,7 +47,7 @@ test("007 keeps every voyage row and its indexes; an old system has no map_from"
 
 test("007 changes voyages, planets and systems, and nothing else", () => {
   const old = new DatabaseSync(oldSchemaFile(6)); const db = openDb(oldSchemaFile(6));
-  for (const t of ["events", "moons", "ships", "verdicts", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  for (const t of ["events", "ships", "verdicts", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
   assert.equal(tableSql(db.raw, "decisions").replace(/\s+/g, " "), `${tableSql(old, "decisions").replace(/\s+/g, " ").slice(0, -1)}, via TEXT)`, "decisions gained 009's via and nothing else");
   assert.deepEqual(indexesBefore009(db.raw), indexes(old));
   const cols = (raw, t) => raw.prepare(`PRAGMA table_info(${t})`).all();

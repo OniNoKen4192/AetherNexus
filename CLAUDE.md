@@ -49,6 +49,7 @@ Index of `docs/notes/` (oldest first):
 - `the-course.md`: the course, steps, the dry run
 - `orchestrator.md`: the orchestrator skill, `--via`, notes
 - `open-items-1.md`: first pass over the open items; a recalled ship takes a reply; no cap on `highways` maps
+- `delivery-cancelled.md`: migration 011, the stored words for a cancelled delivery (the log is rewritten)
 - `still-open.md`: stored words and ship art still open
 - `open-galaxy-v1-5.md`: what the Galaxy (v1.5) design still needs
 - `cargo-lore.md`: cargo lore (model-named products)

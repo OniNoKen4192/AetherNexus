@@ -9,7 +9,6 @@ Each line: the item, the date the note gives for it (if any), and the note it ca
 ## Decided by the owner on 2026-12-12, still to do
 
 - Remove the unused package `@modelcontextprotocol/sdk`: yes. The owner runs `npm uninstall @modelcontextprotocol/sdk` (a session's own rules block package removal), then checks `git diff package-lock.json` for dropped `@emnapi` entries before pushing. (`codex-adapter.md`)
-- Rename the stored words `dropped` (moon status, `moon.dropped`) and the `drop` outcome with a migration: yes, as its own change. (`still-open.md`)
 - Next after the open items: a second real project run through Nexus, with the orchestrator skill, before the Bridge panel or the repair loop.
 - Emily's collaborator access: set aside until she wants to contribute again.
 

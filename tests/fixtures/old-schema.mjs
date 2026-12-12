@@ -17,6 +17,12 @@ const OLD_CLASS = { delivery: "freighter", customs: "customs", transfer: "carrie
  * a moon no `reconciles`. Before 003: a ship had a class and nothing else, and a voyage had no cargo.
  */
 function oldRow(table, row, version) {
+  if (version >= 11) return row;
+  // 011: a cancelled delivery was stored as a dropped moon (status, event kind, outcome)
+  if (table === "moons" && row.status === "delivery_cancelled") row = { ...row, status: "dropped" };
+  if (table === "decisions" && row.outcome === "delivery_cancelled") row = { ...row, outcome: "drop" };
+  if (table === "events" && row.kind === "delivery.cancelled") row = { ...row, kind: "moon.dropped" };
+  if (table === "events" && (row.kind === "decision.resolved" || row.kind === "ship.released") && row.payload.includes('"outcome":"delivery_cancelled"')) row = { ...row, payload: row.payload.replace('"outcome":"delivery_cancelled"', '"outcome":"drop"') };
   if (version >= 9) return row;
   // 009: systems had no prospect_id, decisions no via (and four tables did not exist: ADDED_IN)
   if (table === "systems") { const { prospect_id, ...s8 } = row; row = s8; }

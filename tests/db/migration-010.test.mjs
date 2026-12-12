@@ -33,7 +33,7 @@ test("010 keeps every row and the log; voyages of every older role come through"
   assert.deepEqual([...new Set(before.voyages.map((v) => v.role))].sort(), ["implement", "map", "review", "shakedown"]);
   assert.ok(before.verdicts.length >= 1, "and a verdict that points at a voyage");
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "10");
+  assert.equal(schemaVersion(db.raw), "11");
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(before, null, 1), "every row as it was");
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
   assert.deepEqual(indexes(db.raw), indexesBefore);
@@ -52,7 +52,7 @@ test("010 changes voyages' role list and nothing else", () => {
   const old = new DatabaseSync(oldSchemaFile(9)); const db = openDb(oldSchemaFile(9));
   const names = (raw) => raw.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((t) => t.name);
   assert.deepEqual(names(db.raw), names(old), "no table added or lost");
-  for (const t of names(old).filter((name) => name !== "voyages")) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  for (const t of names(old).filter((name) => name !== "voyages" && name !== "moons")) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
   assert.deepEqual(indexes(db.raw), indexes(old));
   const cols = (raw, t) => raw.prepare(`PRAGMA table_info(${t})`).all();
   assert.deepEqual(cols(db.raw, "voyages"), cols(old, "voyages"), "every voyage column as it was");

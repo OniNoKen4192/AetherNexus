@@ -21,7 +21,7 @@ const SUPERSEDABLE = new Set(["holding", "cleared", "en_route", "adrift", "quara
  * now: it is never released here.
  * A moon parked with no voyage (carry-over park) has nothing to do.
  */
-export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop" | "resent"): void {
+export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | "delivery_cancelled" | "resent"): void {
   const scope = moonScope(g, moon);
   for (const v of g.db.all<VoyageRow>("voyages.byAssignment", { assignment_id: moon.assignment_id })) {
     if (!SUPERSEDABLE.has(v.status)) continue;
@@ -35,7 +35,7 @@ export function releaseMoonVoyages(g: Galaxy, moon: MoonRow, outcome: "reply" | 
   }
 }
 
-function resolveDecisions(g: Galaxy, moon: MoonRow, outcome: "reply" | "drop" | "resent", note: string, via: Via): void {
+function resolveDecisions(g: Galaxy, moon: MoonRow, outcome: "reply" | "delivery_cancelled" | "resent", note: string, via: Via): void {
   const scope = moonScope(g, moon);
   for (const d of g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: moon.task_id })) {
     append(g.db, { kind: "decision.resolved", ...scope, payload: { decision_id: d.id, outcome, human_note: note, via } });
@@ -46,7 +46,7 @@ function requireParked(moon: MoonRow, verb: string): void {
   if (moon.status !== "adrift" && moon.status !== "quarantined") throw new Refusal(`moon ${moon.task_id} is '${moon.status}' — only an adrift or quarantined moon can be ${verb}`);
 }
 
-function requireDroppable(g: Galaxy, moon: MoonRow): void {
+function requireCancellable(g: Galaxy, moon: MoonRow): void {
   const beforeFirstDelivery = moon.status === "emitted" || (moon.status === "gated" && !dependencyState(g, moon.task_id).visited);
   if (!beforeFirstDelivery && moon.status !== "adrift" && moon.status !== "quarantined" && moon.status !== "awaiting_pickup") {
     throw new Refusal(`moon ${moon.task_id} is '${moon.status}' — a delivery can be cancelled before the first one is sent, or while the moon is adrift, quarantined or its cargo awaits pickup`);
@@ -128,7 +128,7 @@ export function resendDelivery(g: Galaxy, input: { taskId: string }): void {
 
 export function cancelDelivery(g: Galaxy, input: { taskId: string; via?: Via }): { moonId: string } {
   const moon = loadMoon(g, input.taskId);
-  requireDroppable(g, moon);
+  requireCancellable(g, moon);
   const scope = moonScope(g, moon);
   // Remove first: if either removal fails, nothing is recorded and the drop can simply be retried.
   const branch = `nexus/${moon.task_id}`;
@@ -138,9 +138,9 @@ export function cancelDelivery(g: Galaxy, input: { taskId: string; via?: Via }):
   }
   // The gate baseline belongs to this assignment: a later assignment of the same task id must not inherit it.
   fs.rmSync(path.join(g.paths.stateDir, `${moon.task_id}.json`), { force: true });
-  releaseMoonVoyages(g, moon, "drop");
-  resolveDecisions(g, moon, "drop", "", viaOf(input));
-  append(g.db, { kind: "moon.dropped", ...scope, payload: {} });
+  releaseMoonVoyages(g, moon, "delivery_cancelled");
+  resolveDecisions(g, moon, "delivery_cancelled", "", viaOf(input));
+  append(g.db, { kind: "delivery.cancelled", ...scope, payload: {} });
   appendAll(g.db, () => [{ kind: "moon.cleared", ...scope, payload: {} }, ...liftMoonStop(g, moon.id, "delivery_cancelled")]);
   return { moonId: moon.id };
 }
