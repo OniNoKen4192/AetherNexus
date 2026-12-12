@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { returnedWorld, courseProspect, courseReply, scriptCourse } from "../fixtures/course.mjs";
 import { sentWorld } from "../fixtures/frontier.mjs";
@@ -9,10 +11,12 @@ import { planWithHolds } from "../../dist/server/scheduler/plan.js";
 import { createScheduler } from "../../dist/server/scheduler/loop.js";
 import { createVoyageRunner } from "../../dist/server/http/runner.js";
 import { setAutomationLevel } from "../../dist/server/commands/config.js";
+import { answerQuestion } from "../../dist/server/commands/answer.js";
 import { courseHistory, courseView } from "../../dist/server/commands/course-state.js";
 import { discardCourse, plotCourse, setCourse } from "../../dist/server/commands/course.js";
 import { openProspect, putBackProspect } from "../../dist/server/commands/expedition.js";
-import { stopTraffic } from "../../dist/server/commands/traffic.js";
+import { chooseProvider } from "../../dist/server/limiter/limiter.js";
+import { resumeTraffic, stopTraffic } from "../../dist/server/commands/traffic.js";
 
 const roles = (config) => {
   config.roles = { implement: ["fake"], review: ["fake"], plan: ["fake"], map: ["fake"], shakedown: ["fake"], course: ["fake"] };
@@ -21,6 +25,13 @@ const events = (w) => w.g.db.all("events.since", { id: 0 }).map(rowToEvent);
 const planned = (w, rung) => planWithHolds(w.g, { ownPid: process.pid, rung });
 const courseActions = (w, rung) => planned(w, rung).actions.filter((action) => action.action.endsWith("_course"));
 const reply = (id = "p3") => courseReply({ debrief: "account", prospects: [courseProspect(id, { buildsOn: [] })] });
+const pendingGalaxyKinds = (w) => w.g.db.all("decisions.pendingByTarget", { target_id: "" }).filter((decision) => decision.target_kind === "galaxy").map((decision) => decision.kind);
+const adapterChangingTree = (w) => ({ id: "fake", roles: ["course"], classify: () => "unknown", async *dispatch() {
+  fs.writeFileSync(path.join(w.dir, "owner-change.txt"), `${Date.now()}\n`);
+  w.git("add", "owner-change.txt");
+  w.git("commit", "-qm", "owner changes tree");
+  yield { kind: "done", ts: new Date().toISOString(), data: { report: { raw: reply() }, session_id: "course" } };
+} });
 async function until(fn) {
   for (let n = 0; n < 2000; n++) {
     if (fn()) return;
@@ -201,16 +212,20 @@ test("7: a wall hold is recorded once and plotting resumes after its reset", asy
     setAutomationLevel(w.g, { level: "highways" });
     await pass(run);
     await until(() => courseView(w.g).ended === "out_of_fuel");
-    const hold = planned(w, "highways").holds.filter((item) => item.role === "course");
+    const choice = chooseProvider(w.g, { role: "course", tier: null, mayRefuel: false });
+    assert.equal(choice.kind, "held");
+    assert.equal(typeof choice.until, "string");
+    const holds = planned(w, "highways").holds;
     assert.deepEqual(courseActions(w, "highways"), []);
-    assert.equal(hold.length, 1);
-    assert.deepEqual(hold[0], { taskId: "", role: "course", provider: "fake", reason: "dry", until: hold[0].until });
+    assert.deepEqual(holds, [{ taskId: "", role: "course", provider: "fake", reason: "dry", until: choice.until }]);
     await pass(run);
     await pass(run);
     const held = events(w).filter((event) => event.kind === "limiter.held" && event.payload.role === "course");
     assert.equal(held.length, 1);
+    assert.deepEqual(held[0].payload, { role: "course", provider: "fake", reason: "dry", until: choice.until });
     assert.equal(held[0].system_id, null);
-    w.g.now = () => new Date(hold[0].until).getTime() + 1;
+    assert.equal(held[0].planet_id, null);
+    w.g.now = () => new Date(choice.until).getTime() + 1;
     scriptCourse(w, reply(), { round: 2 });
     assert.deepEqual(courseActions(w, "highways"), [{ action: "plot_course", taskId: "", first: false, askedBy: "return" }]);
     await pass(run);
@@ -239,6 +254,11 @@ test("8: a second wall hit opens rate_limited and stops course work", async () =
     assert.equal(courseView(w.g).round, 2);
     assert.equal(w.g.db.all("decisions.pendingByTarget", { target_id: "" }).some((decision) => decision.kind === "rate_limited" && decision.target_kind === "galaxy"), true);
     assert.deepEqual(courseActions(w, "highways"), []);
+    assert.equal(planned(w, "highways").holds.some((hold) => hold.role === "course"), false);
+    await pass(run);
+    await pass(run);
+    await pass(run);
+    assert.equal(events(w).filter((event) => event.kind === "voyage.launched" && event.payload.role === "course").length, 2);
   } finally {
     if (run) await close(run);
     w.cleanup();
@@ -251,6 +271,10 @@ test("9: an unrecorded course is finished from verdicts up including under a sto
   try {
     const id = launchCourse(w);
     returnCourse(w, id);
+    assert.deepEqual(courseActions(w, "manual"), []);
+    for (const rung of ["verdicts", "roundabout", "highways"]) {
+      assert.deepEqual(courseActions(w, rung), [{ action: "finish_course", taskId: "", first: false }]);
+    }
     stopTraffic(w.g, { target: "galaxy" });
     assert.deepEqual(courseActions(w, "manual"), []);
     for (const rung of ["verdicts", "roundabout", "highways"]) {
@@ -395,6 +419,110 @@ test("14: a plotting failure is reported twice per unchanged course state", asyn
       { taskId: "course", message: "the scheduler could not plot a course: launch broke" },
       { taskId: "course", message: "the scheduler could not plot a course: launch broke" },
     ]);
+  } finally {
+    if (run) await close(run);
+    w.cleanup();
+  }
+});
+
+test("F1: the question keeps the record back and not_mine is honoured", async () => {
+  const w = await returnedWorld(roles);
+  let run;
+  try {
+    w.g.adapters.fake = adapterChangingTree(w);
+    const result = await plotCourse(w.g, { askedBy: "return" });
+    assert.equal(result.outcome, "tree_question");
+    assert.equal(courseView(w.g).unrecorded, true);
+    assert.deepEqual(pendingGalaxyKinds(w), ["main_tree_changed"]);
+    for (const rung of ["manual", "verdicts", "roundabout", "highways"]) {
+      assert.deepEqual(courseActions(w, rung), []);
+      assert.equal(planned(w, rung).holds.some((hold) => hold.role === "course"), false);
+    }
+    run = await startScheduler(w);
+    setAutomationLevel(w.g, { level: "verdicts" });
+    await pass(run);
+    await pass(run);
+    const log = events(w);
+    assert.equal(log.some((event) => event.kind === "course.plotted"), false);
+    assert.equal(log.some((event) => event.kind === "scheduler.acted" && event.payload.action === "finish_course"), false);
+    assert.deepEqual(pendingGalaxyKinds(w), ["main_tree_changed"]);
+    const before = log.length;
+    const answered = answerQuestion(w.g, { decisionId: result.decisionId, answer: "not_mine" });
+    const written = events(w).slice(before);
+    assert.deepEqual(written.map((event) => event.kind), ["course.rejected", "decision.resolved"]);
+    assert.deepEqual(answered.course.findings, ["the main tree changed while the course was plotted"]);
+    assert.equal(courseView(w.g).status, "rejected");
+    await close(run);
+    run = undefined;
+    assert.deepEqual(courseActions(w, "highways"), [{ action: "plot_course", taskId: "", first: false, askedBy: "return" }]);
+  } finally {
+    if (run) await close(run);
+    w.cleanup();
+  }
+});
+
+test("F2: mine records the course once and the scheduler never does", async () => {
+  const w = await returnedWorld(roles);
+  let run;
+  try {
+    w.g.adapters.fake = adapterChangingTree(w);
+    const result = await plotCourse(w.g, { askedBy: "return" });
+    assert.equal(result.outcome, "tree_question");
+    run = await startScheduler(w);
+    setAutomationLevel(w.g, { level: "highways" });
+    await pass(run);
+    await pass(run);
+    assert.equal(events(w).some((event) => event.kind === "course.plotted"), false);
+    assert.equal(events(w).filter((event) => event.kind === "voyage.launched" && event.payload.role === "course").length, 1);
+    const before = events(w).length;
+    const answered = answerQuestion(w.g, { decisionId: result.decisionId, answer: "mine" });
+    const written = events(w).slice(before);
+    assert.equal(answered.course.outcome, "plotted");
+    assert.deepEqual(written.map((event) => event.kind), ["decision.resolved", "course.plotted", "decision.opened"]);
+    await pass(run);
+    await pass(run);
+    await pass(run);
+    const log = events(w);
+    assert.equal(log.filter((event) => event.kind === "course.plotted").length, 1);
+    assert.equal(log.filter((event) => event.kind === "voyage.launched" && event.payload.role === "course").length, 1);
+    assert.equal(log.some((event) => event.kind === "scheduler.acted" && event.payload.action === "finish_course"), false);
+  } finally {
+    if (run) await close(run);
+    w.cleanup();
+  }
+});
+
+test("F3: a change of state clears the course failure memory", async () => {
+  const w = await returnedWorld(roles);
+  const reports = [];
+  const runner = {
+    async start() { throw new Error("launch broke"); },
+    cancel() {},
+    async abortAll() {},
+    failures() { return []; },
+    report() {},
+    inFlight() { return 0; },
+    tracks() { return false; },
+  };
+  const expected = { taskId: "course", message: "the scheduler could not plot a course: launch broke" };
+  let run;
+  try {
+    run = await startScheduler(w, reports, runner);
+    setAutomationLevel(w.g, { level: "highways" });
+    for (let n = 0; n < 6; n++) {
+      await pass(run);
+    }
+    assert.deepEqual(reports, [expected, expected]);
+    stopTraffic(w.g, { target: "galaxy" });
+    await pass(run);
+    await pass(run);
+    assert.deepEqual(reports, [expected, expected]);
+    assert.deepEqual(courseActions(w, "highways"), []);
+    resumeTraffic(w.g, { target: "galaxy" });
+    for (let n = 0; n < 6; n++) {
+      await pass(run);
+    }
+    assert.deepEqual(reports, [expected, expected, expected, expected]);
   } finally {
     if (run) await close(run);
     w.cleanup();

@@ -252,7 +252,8 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
     .filter((decision) => decision["target_kind"] === "galaxy");
   const allTrafficStopped = stopCovering(g, {}) !== null;
   let courseAction: PlannedAction | undefined;
-  if (atLeast(rung, "verdicts") && course.unrecorded) {
+  if (atLeast(rung, "verdicts") && course.unrecorded
+    && !pendingGalaxy.some((decision) => decision["kind"] === "main_tree_changed")) {
     courseAction = { action: "finish_course", taskId: "", first: false };
   } else if (atLeast(rung, "verdicts") && course.status === "plotting" && course.dead) {
     courseAction = { action: allTrafficStopped ? "recall_stale_course" : "fail_stale_course", taskId: "", first: false };

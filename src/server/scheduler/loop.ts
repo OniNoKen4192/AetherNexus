@@ -63,6 +63,7 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   /** Course actions stop after two failures until the course's database state changes. */
   const failedCourse = new Map<string, { state: string; count: number }>();
   let frontierState: string | undefined;
+  let courseState: string | undefined;
   /** Last pull-request ask and last unchanged failure are separate from the system retry memo. */
   const landingPolled = new Map<string, number>();
   const landingNotices = new Map<string, string>();
@@ -318,6 +319,9 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     const currentFrontierState = frontierStateKey();
     if (frontierState !== undefined && frontierState !== currentFrontierState) failedFrontier.clear();
     frontierState = currentFrontierState;
+    const currentCourseState = courseStateKey();
+    if (courseState !== undefined && courseState !== currentCourseState) failedCourse.clear();
+    courseState = currentCourseState;
     const { actions, holds } = planWithHolds(g, ctx());
     for (const hold of holds) {
       if (stopped) return;
