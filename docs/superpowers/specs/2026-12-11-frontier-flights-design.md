@@ -1,7 +1,7 @@
 # The frontier and expeditions, part 2: the orchestrator's flights — design
 
 Status: draft, written 2026-12-11 from the design conversation of that day; read once by a builder, whose four questions are settled in §6.2, §7.3, §7.5 and §7.7. Not yet approved.
-Parent: `2026-12-10-backlog-sprints-design.md` (its §5, §6 and §11 describe these flights with working words; where this document differs, this document holds, and §13 lists the differences). Part 1 as built: the "frontier and expeditions" fork notes in `CLAUDE.md` and `docs/FRONTIER.md`.
+Parent: `2026-12-10-backlog-sprints-design.md` (its §5, §6 and §11 describe these flights with working words; where this document differs, this document holds, and §13 lists the differences). Part 1 as built: the "frontier and expeditions" fork notes (`docs/notes/frontier-1.md`, `docs/notes/frontier-review.md`) and `docs/FRONTIER.md`.
 
 ## 1. Intent
 

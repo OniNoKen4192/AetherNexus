@@ -1,0 +1,3 @@
+# v1 slice 1: the scheduler
+
+- v1 slice 1 (2026-11-15): the scheduler lives in `src/server/scheduler/` (`plan.ts` decides, `loop.ts` acts) and runs only inside `nexus serve`. `automation.level` now changes behaviour: `manual` does nothing by itself, `verdicts` inspects, docks and re-runs fixes after a human sent the first freighter, `roundabout` also sends the first freighter to every ready moon; `highways` and `autopilot` load as `roundabout` and cannot be selected yet. A first freighter is refused until the moon's dependencies are settled, at every rung. An action refused twice in a row parks the moon (`scheduler_refused` / `scheduler_error`). Design: `docs/superpowers/specs/2026-11-14-v1-scheduler-design.md`.

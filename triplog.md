@@ -9,7 +9,7 @@ the dated specs remain the deep record each entry links to.
 **Shipped:** 4862a1b..ff32838 — merged to `main` (PRs #14–#33): surveys (#15); the map and the rung `highways` (#16, #17); the shakedown and landing a system (#28); from the Goblin Ledger trial: shown words (#21), a stored pid is not an identity (#22), one second try after a backend failure (#23), what a stream provides (#25), `planet amend` does more (#26), the `codex exec` adapter (#27); the frontier and expeditions, part 1 (#30); part 2: the brief and the split on the map drawing (#32) and the course (#33). Full suite on the course branch: 2068 tests, 0 fail. Live checks, one sample each on the Claude SDK: survey, map, shakedown, split, course.
 
 **Decisions:**
-- Each piece's decisions and departures are in its fork note in `CLAUDE.md` and its design under `docs/superpowers/specs/` (2026-11-29 planning, 2026-12-04 map, 2026-12-10 landing, 2026-12-10 backlog-sprints, 2026-12-11 frontier-flights).
+- Each piece's decisions and departures are in its fork note under `docs/notes/` and its design under `docs/superpowers/specs/` (2026-11-29 planning, 2026-12-04 map, 2026-12-10 landing, 2026-12-10 backlog-sprints, 2026-12-11 frontier-flights).
 - The owner always approves the map, lands a system, sets a course and sends an expedition: no rung does these.
 - The scheduler never moves the owner's branch: a landing on record whose branch has not moved is the owner's to finish.
 - Verification runs once: a ship checks its own task's tests, and the full suite runs once per task at review, never two at a time on the machine.

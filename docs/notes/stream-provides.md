@@ -1,0 +1,3 @@
+# What a stream provides
+
+- What a stream provides (2026-12-09, from the trial: a map gave a stream "Provides: nothing" although another built on its functions, and that stream's survey had to guess): the map check's rule 8 refuses a map in which a stream that another depends on provides `nothing` (also `none`, `n/a`, `-`), as a check rejection like any other and for `map approve --file` too; `prompts/map.md` says a mission that uses another stream's work needs that stream on its `Depends on` line, and that `Provides` is all the dependent crew will know. Not checked, because only the orchestrator can judge it: a mission that leans on a stream it does not depend on. Tests: `mapStream` in `tests/fixtures/map.mjs` now defaults to `what <id> exports`.

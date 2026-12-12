@@ -1,0 +1,3 @@
+# Command names
+
+- Command names (2026-11-19, extended 2026-11-29 with `transfer.send` and `supplies.send`): commands are named after what moves, never "verb the moon". `delivery.send` / `sendDelivery` / `nexus delivery send` (was `moon.launch`), `customs.send` / `sendCustoms` (was `voyage.inspect`), `cargo.dock` / `dockCargo` (was `voyage.dock`), `delivery.cancel` / `cancelDelivery` (was `moon.drop`); no aliases. Action names: `send`, `inspect`, `dock`, `cancel_delivery`. Files: `src/server/commands/delivery.ts`, `customs.ts`. The job is a "delivery"; "freighter" is to become one ship tier, so new command and function names must not use it for the job.
