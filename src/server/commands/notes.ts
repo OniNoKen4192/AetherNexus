@@ -41,19 +41,20 @@ const view = (event: EventRow): NoteView => ({
 });
 
 export function addNote(g: Galaxy, input: { target: NoteTarget; id?: string; text: string; via?: Via }): NoteView {
-  const text = input.text.replace(/^﻿/, "").replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").trim();
+  const text = input.text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").trim();
   if (text === "") throw new Refusal("a note needs some text");
   if (text.length > NOTE_MAX) throw new Refusal(`a note is at most ${NOTE_MAX} characters (got ${text.length})`);
   const scope = scopeOf(g, input.target, input.id, " to note");
   return view(append(g.db, { kind: "hq.noted", ...scope, payload: { target_kind: input.target, target_id: input.target === "galaxy" ? "" : input.id!, text, via: viaOf(input) } }));
 }
 
-/** No target: every note. The galaxy: only the galaxy's own. A system: its own, its planets' and its moons'. A planet: its own and its moons'. Newest first. */
+/** No target: every note. The galaxy: only the galaxy's own. A system: its own, its planets' and its moons'. A planet: its own and its moons'. A moon: its task's. Newest first. */
 export function listNotes(g: Galaxy, input: { target?: NoteTarget; id?: string }): NoteView[] {
   const all = g.db.all("events.notes").map(rowToEvent);
   if (input.target === undefined) return all.map(view);
   if (input.target === "galaxy") return all.filter((event) => event.payload["target_kind"] === "galaxy").map(view);
   const scope = scopeOf(g, input.target, input.id, "");
-  const key = input.target === "system" ? "system_id" : input.target === "planet" ? "planet_id" : "moon_id";
+  // A moon's notes are its task's: a cancel frees the moon for another task, and the earlier task's notes are not that one's.
+  const key = input.target === "system" ? "system_id" : input.target === "planet" ? "planet_id" : "task_id";
   return all.filter((event) => event[key] === scope[key]).map(view);
 }

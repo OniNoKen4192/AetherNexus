@@ -1,9 +1,10 @@
 // The orchestrator's notes: one log-only event per note, read back from the log by place.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { worldWithStreams } from "../fixtures/waterfall.mjs";
+import { addMoon, worldWithStreams } from "../fixtures/waterfall.mjs";
 import { addNote, listNotes, NOTE_MAX } from "../../dist/server/commands/notes.js";
 import { stopTraffic } from "../../dist/server/commands/traffic.js";
+import { cancelDelivery } from "../../dist/server/commands/park.js";
 import { append, rowToEvent } from "../../dist/db/events.js";
 import { dumpProjections, rebuild } from "../../dist/db/rebuild.js";
 import { Refusal } from "../../dist/server/errors.js";
@@ -105,5 +106,25 @@ test("the log replays with notes in it", async () => {
     rebuild(w.g.db);
     assert.equal(dumpProjections(w.g.db), before);
     assert.deepEqual(listNotes(w.g, {}), listed);
+  } finally { w.cleanup(); }
+});
+
+test("a cancelled task is no place for a note, and its notes are not the next task's on that moon", async () => {
+  const w = await world();
+  try {
+    addNote(w.g, { target: "moon", id: "a.01", text: "about a.01" });
+    const { moonId } = cancelDelivery(w.g, { taskId: "a.01" });
+    refuses(() => addNote(w.g, { target: "moon", id: "a.01", text: "too late" }), /^nothing called 'a\.01' to note$/);
+    assert.equal(noted(w).length, 1);
+    assert.equal(addMoon(w, "a", { id: "a.02" }).moonId, moonId, "the fixture's next task lands on the moon the cancel freed");
+    assert.deepEqual(listNotes(w.g, { target: "moon", id: "a.02" }), []);
+    assert.deepEqual(texts(listNotes(w.g, { target: "planet", id: w.planetOf("a") })), ["about a.01"]);
+  } finally { w.cleanup(); }
+});
+
+test("a byte-order mark at the start of a note is dropped", async () => {
+  const w = await world();
+  try {
+    assert.equal(addNote(w.g, { target: "galaxy", text: "﻿kept" }).text, "kept");
   } finally { w.cleanup(); }
 });

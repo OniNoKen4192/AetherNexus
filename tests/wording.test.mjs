@@ -92,3 +92,22 @@ test("the orchestrator's skill names only commands the CLI has", () => {
   const missing = named.filter(([first, second]) => !new RegExp(`^  ${first}${second ? ` ${second}` : ""}( |$)`, "m").test(cli)).map((words) => `nexus ${words.filter(Boolean).join(" ")}`);
   assert.deepEqual(missing, []);
 });
+
+// A flight command is its own flight: the terminal stays with it until the ship is back, and ending the process
+// loses the flight. The skill must name every one, so a session starts it in the background and never ends it.
+test("the orchestrator's skill names every command that flies until its ship returns", () => {
+  const skill = fs.readFileSync(path.join(root, "skills/orchestrator/SKILL.md"), "utf8");
+  const section = skill.split(/^## /m).find((part) => part.startsWith("Flights"));
+  assert.ok(section, "the skill has a Flights section");
+  const cli = fs.readFileSync(path.join(root, "src/cli/run.ts"), "utf8");
+  const flights = []; let waiting = [];
+  for (const chunk of cli.split(/\n    case "/).slice(1)) {
+    waiting.push(chunk.slice(0, chunk.indexOf("\"")));
+    if (chunk.slice(chunk.indexOf(":") + 1).trim() === "") continue;
+    if (chunk.includes("interruptible(")) flights.push(...waiting);
+    waiting = [];
+  }
+  assert.ok(flights.length >= 9, `found ${flights.join(", ")}`);
+  assert.deepEqual(flights.filter((command) => !section.includes(`\`nexus ${command}`)), []);
+  assert.match(section, /background/);
+});
