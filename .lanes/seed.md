@@ -1,17 +1,20 @@
-# Seed — 2026-12-01
+# Seed — 2026-12-12
 
-**HEAD at close:** 4862a1b7605658a9575fb9a771525abb4ec0a418
+**HEAD at close:** ff32838aedcabb92dcf1916c2d04cec1f95212eb
 
-**Where we left off:** `main` holds everything through the ground stop (PR #13), merged with CI green on all five jobs. Tree clean, nothing unpushed, no open PRs apart from this rest stop's own. The design for slice 3 piece 2, planning (surveys), is approved and on `main`; its implementation plan is not written. Pieces 3 and 4 (the map, intake) are not designed.
+**Where we left off:** `main` holds everything through the course (PR #33). Slice 3 is complete, and so are both parts of the frontier (sectors, prospects, expeditions, the brief, the split, the course). No open PRs, nothing unpushed apart from this rest stop's own branch. Agreed build order from here: a standing orchestrator session with a terminal panel, then the repair loop that turns shakedown findings into tasks. Neither is designed.
 
 **Parked:**
-- Owner decision: should a recalled moon accept new instructions before it is sent again? Today a reply is accepted only on a parked moon.
-- Ground stop minors, none blocking: the refusal message shows a raw timestamp; a planet is named without its system; the stop is re-read several times per snapshot; test gaps (a sibling moon carrying on under a stop, finishing a half-done dock, page rendering, the stop vocabulary in the wording test). Ledger: `.superpowers/sdd/2026-11-29-v1-ground-stop/progress.md` (git-ignored).
-- Emily has no collaborator access; her work arrives under the owner's GitHub login and git identity.
-- Cargo lore: the 8 s model deadline is untested live (pinned; raise when a real project runs).
-- 26 empty folders under `.lanes/worktrees/`; git-ignored, delete by hand. Leftover `nexus-*` folders in the Windows Temp directory.
-- Still open from before: the stored words `dropped` / `moon.dropped` need a migration; ship art per faction; the v1.5 items in the fork notes; no rendering tests for the page.
+- `.lanes/config.json` is modified locally: the ledger path points at the course run.
+- 11 empty folders under `.lanes/worktrees/`; git-ignored, delete by hand.
+- Open items from the course's whole-branch review: the fork note "The frontier, part 2 piece 2" in `CLAUDE.md`.
+- Owner decision, still open: should a recalled moon accept new instructions before it is sent again?
+- `highways` draws every eligible system's map in one pass, bounded only by flight slots.
+- A system whose prospect was put back after opening cannot be taken into a later expedition.
+- Cargo lore: the 8 s model deadline is untested live.
+- `@modelcontextprotocol/sdk` is unused and still in `package.json` (removing it is the owner's to do).
+- Still open from before: the stored words `dropped` / `moon.dropped` need a migration; ship art per faction; the v1.5 items in the fork notes; Emily has no collaborator access.
 
-**See:** triplog.md (2026-12-01 entry) for the session narrative.
+**See:** triplog.md (2026-12-12 entry) for the session narrative.
 
-**First action on resume:** write the implementation plan for the planning piece from `docs/superpowers/specs/2026-11-29-v1-planning-design.md`.
+**First action on resume:** start the design of the standing orchestrator session from the whiteboard entry "A conversation with the orchestrator".
