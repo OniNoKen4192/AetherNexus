@@ -9,7 +9,8 @@ import { openGalaxy } from "../../dist/server/galaxy.js";
 import { Refusal } from "../../dist/server/errors.js";
 import { sendDelivery } from "../../dist/server/commands/delivery.js";
 import { sendCustoms } from "../../dist/server/commands/customs.js";
-import { cancelDelivery } from "../../dist/server/commands/park.js";
+import { cancelDelivery, replyMoon } from "../../dist/server/commands/park.js";
+import { availableActions } from "../../dist/server/commands/query.js";
 import { resumeTraffic, stopTraffic } from "../../dist/server/commands/traffic.js";
 import { RECALL_POLL_MS, loadMoon, moonScope, runVoyage } from "../../dist/server/dispatch.js";
 
@@ -227,4 +228,43 @@ test("cancelling the delivery of a recalled voyage supersedes it without releasi
   assert.equal(w.g.db.get("ships.byId", { id: out.shipId }).status, "idle");
   assert.deepEqual(w.g.db.all("stops.standing"), []);
   finish(w);
+});
+
+test("a recalled ship's moon takes new instructions before the next ship is sent, also while the stop stands", async () => {
+  const w = await worldWithMoon("happy", (c) => { c.roles = { implement: ["fake"], review: ["fake"] }; });
+  const real = w.g.adapters.fake; let flights = 0; const specs = [];
+  w.g.adapters.fake = { ...real, dispatch: (job, ctx) => { if (job.role === "implement") specs.push(job.specText); return job.role === "implement" && ++flights === 1 ? waiting().dispatch(job, ctx) : real.dispatch(job, ctx); } };
+  const first = sendDelivery(w.g, { taskId: "T1" });
+  await sleep(100);
+  stopTraffic(w.g, { target: "system", id: w.systemId });
+  const recalled = await within(first, 3000);
+  assert.equal(recalled.moonStatus, "awaiting_pickup");
+  assert.deepEqual(availableActions(w.g, "T1", { ownPid: process.pid }), ["reply", "cancel_delivery"], "under the stop: no send, but a reply");
+
+  const replied = replyMoon(w.g, { taskId: "T1", note: "use the other parser", via: "conversation" });
+  assert.equal(replied.round, 2);
+  assert.equal(moon(w).status, "awaiting_pickup", "a reply does not move the moon");
+  assert.equal(voyage(w, recalled.voyageId).status, "recalled", "the recalled voyage stays as it ended");
+  assert.equal(replyMoon(w.g, { taskId: "T1", note: "and keep the old tests" }).round, 2, "a second reply before the pickup is the same round");
+  assert.equal(moonEvents(w, "ship.released").filter((e) => e.voyage_id === recalled.voyageId).length, 1, "its ship was released once, at the recall");
+  assert.deepEqual(w.g.db.all("decisions.pending"), []);
+
+  resumeTraffic(w.g, { target: "system", id: w.systemId });
+  assert.deepEqual(availableActions(w.g, "T1", { ownPid: process.pid }), ["send", "reply", "cancel_delivery"]);
+  const pickup = await sendDelivery(w.g, { taskId: "T1" });
+  assert.equal(pickup.moonStatus, "audited");
+  assert.equal(voyage(w, pickup.voyageId).round, 2);
+  assert.match(specs.at(-1), /use the other parser/, "the next ship flies with the new instructions");
+  assert.doesNotMatch(specs[0], /use the other parser/);
+  assert.deepEqual(w.g.db.all("ships.stranded"), []);
+  finish(w);
+});
+
+test("cargo that awaits pickup because the ship ran out of fuel takes no reply", async () => {
+  const w = await worldWithMoon("wall", (c) => { c.roles = { implement: ["fake"], review: ["fake"] }; });
+  try {
+    assert.equal((await sendDelivery(w.g, { taskId: "T1" })).moonStatus, "awaiting_pickup");
+    assert.deepEqual(availableActions(w.g, "T1", { ownPid: process.pid }), ["send", "cancel_delivery"]);
+    assert.throws(() => replyMoon(w.g, { taskId: "T1", note: "x" }), (e) => e instanceof Refusal && /only an adrift or quarantined moon, or one whose ship was recalled, can be replied to/.test(e.message));
+  } finally { w.cleanup(); }
 });

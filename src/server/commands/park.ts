@@ -61,10 +61,22 @@ export function parkMoonOnly(g: Galaxy, p: { taskId: string; reason: string; det
   append(g.db, { kind: "decision.opened", ...scope, payload: { kind: "adrift", target_kind: "moon", target_id: p.taskId, reasoning: `${p.reason}: ${p.details}` } });
 }
 
+/**
+ * True when the moon's cargo awaits pickup because its delivery ship was recalled by a ground stop. The owner stopped
+ * that ship, so the owner may say something new before the next one is sent (the owner's decision, 2026-12-12).
+ * A ship that ran out of fuel was stopped by nobody: its cargo is simply picked up.
+ */
+export function shipRecalled(g: Galaxy, moon: MoonRow): boolean {
+  if (moon.status !== "awaiting_pickup") return false;
+  return g.db.get<{ status: string }>("voyages.latestByAssignmentRole", { assignment_id: moon.assignment_id, role: "implement" })?.status === "recalled";
+}
+
 export function replyMoon(g: Galaxy, input: { taskId: string; note: string; via?: Via }): { round: number } {
   requireTreeAnswered(g, input.taskId);
   const moon = loadMoon(g, input.taskId);
-  requireParked(moon, "replied to");
+  const recalled = shipRecalled(g, moon);
+  if (moon.status === "awaiting_pickup" && !recalled) throw new Refusal(`moon ${moon.task_id}'s cargo awaits pickup and nobody stopped its ship — only an adrift or quarantined moon, or one whose ship was recalled, can be replied to`);
+  if (!recalled) requireParked(moon, "replied to");
   const round = moon.round + 1;
   const scope = moonScope(g, moon);
   const specAbs = path.join(g.repoRoot, moon.spec_path);
@@ -74,7 +86,8 @@ export function replyMoon(g: Galaxy, input: { taskId: string; note: string; via?
   fs.writeFileSync(specAbs, amended);
   const wtSpec = path.join(g.paths.worktrees, moon.task_id, moon.spec_path);
   if (fs.existsSync(path.dirname(wtSpec))) fs.writeFileSync(wtSpec, amended);
-  releaseMoonVoyages(g, moon, "reply");
+  // A recalled voyage has ended and holds no ship; it stays as it ended, as it does after a pickup.
+  if (!recalled) releaseMoonVoyages(g, moon, "reply");
   resolveDecisions(g, moon, "reply", input.note, viaOf(input));
   append(g.db, { kind: "moon.amended", ...scope, payload: { appendix_sha: hashSpec(amended).appendixSha } });
   append(g.db, { kind: "human.message", ...scope, payload: { note: input.note, round } });
