@@ -5,6 +5,7 @@ import { moonStatusWord, shipStatusWord, voyageStatusWord } from "../core/words.
 import { reasonWord } from "../core/words.js";
 import type { ShakedownResult } from "../server/commands/shakedown.js";
 import type { LandResult } from "../server/commands/landing.js";
+import type { CourseResult, SetCourseResult } from "../server/commands/course.js";
 
 /** Fixed-width table: header row, then one row per entry, columns padded to their widest cell. */
 export function table(headers: string[], rows: string[][]): string {
@@ -107,4 +108,37 @@ export function landingLines(result: LandResult): string[] {
     case "awaiting_merge": return [`opened ${result.url}: awaiting merge`];
     case "closed": return [`the pull request was closed without a merge (${result.url}): system ${result.systemId} is open again`];
   }
+}
+
+export function courseLines(result: CourseResult): string[] {
+  switch (result.outcome) {
+    case "plotted": {
+      const parts = [
+        result.counts.sighted ? `${result.counts.sighted} new prospect${result.counts.sighted === 1 ? "" : "s"}` : "",
+        result.counts.changed ? `${result.counts.changed} changed` : "",
+        result.counts.dropped ? `${result.counts.dropped} dropped` : "",
+        result.counts.expedition ? `an expedition of ${result.counts.expedition}` : "",
+      ].filter(Boolean);
+      return [`${result.flew ? "" : "record finished, nothing flew: "}course plotted${parts.length ? `: ${parts.join(", ")}` : ""} — waiting for you (nexus course show)`,
+        ...(result.notes.length ? ["the orchestrator also noted:", ...result.notes.map((note) => `  - ${note}`)] : [])];
+    }
+    case "rejected": return [result.kind === "check" ? "course rejected:" : "the orchestrator has questions:", ...result.findings.map((finding) => `  - ${finding}`), ...(result.decisionId !== null ? ["a decision is open on the galaxy"] : [])];
+    case "tree_question": return [`the course is back; answer the main-tree question first: nexus decision answer ${result.decisionId} --mine | --not-mine`];
+    case "out_of_fuel": return ["out of fuel — plot it again after the reset"];
+    case "recalled": return ["recalled: a ground stop covers all traffic"];
+    case "failed": return [`plotting the course failed: ${result.reason}`];
+  }
+}
+
+export function courseSetLine(result: SetCourseResult): string {
+  const parts = [
+    result.sectors.length ? `${result.sectors.length} sector${result.sectors.length === 1 ? "" : "s"}` : "",
+    result.sighted.length ? `${result.sighted.length} prospect${result.sighted.length === 1 ? "" : "s"} sighted` : "",
+    result.amended.length ? `${result.amended.length} amended` : "",
+    result.dropped.length ? `${result.dropped.length} dropped` : "",
+    result.ordered ? "the frontier reordered" : "",
+  ].filter(Boolean);
+  const expedition = result.expedition ? `${parts.length ? "; " : ""}expedition ${result.expedition.id} set out with ${result.expedition.prospects.join(", ")}` : "";
+  if (parts.length === 0 && !result.expedition) return "course set: nothing changed";
+  return `course set${result.edited ? " as edited" : ""}: ${parts.join(", ")}${expedition}`;
 }

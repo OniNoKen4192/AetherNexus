@@ -26,6 +26,8 @@ import { landingSettings } from "../../config/schema.js";
 import { effectiveRung } from "../scheduler/plan.js";
 import { openRefusal } from "./expedition.js";
 import { expeditionView, frontierView, type ExpeditionView, type ProspectState, type ProspectView, type SectorView } from "./frontier-state.js";
+import { courseRefusal } from "./course.js";
+import { courseLine, courseView, type CourseView } from "./course-state.js";
 
 export type Owner = "server" | "other" | "stale";
 export type SpecEntry = { path: string; taskId: string | null; touch: string[]; error: string | null };
@@ -43,6 +45,7 @@ export type RefuelOffer = { provider: string; model: string };
 /** What the owner may do with one prospect now. */
 export type ProspectAction = "open" | "put_back" | "drop";
 export type FrontierAction = "set_out";
+export type CourseAction = "plot_course" | "replot_course" | "set_course" | "discard_course";
 export type FrontierSnapshot = { sectors: SectorView[]; frontier: (ProspectView & { actions: ProspectAction[] })[]; elsewhere: (ProspectView & { actions: ProspectAction[] })[] };
 export type ExpeditionSnapshot = Omit<ExpeditionView, "prospects"> & { prospects: (ExpeditionView["prospects"][number] & { actions: ProspectAction[] })[] };
 type FuelFields = { waiting_on_fuel: FuelWait | null; can_refuel: RefuelOffer | null };
@@ -60,7 +63,7 @@ export type Snapshot = {
   ready_to_send: number;
   stops: StopView[]; traffic_actions: TrafficAction[];
   limits: { max_concurrent_ships: number; per_provider_max: Record<string, number>; in_flight: number };
-  planning: { max_streams: number };
+  planning: { max_streams: number; max_prospects: number };
   landing: { via: "merge" | "pull_request"; branch: string; remote: string };
   roles: { implement: string[]; review: string[]; plan: string[]; map: string[]; shakedown: string[]; course: string[] };
   systems: (Row & { hq: HqView; planets: (PlanetView & { cargo_lore?: PlanetCargo })[]; map: MapView; map_actions: MapAction[]; shakedown: ShakedownView; landing: LandingView; system_actions: SystemAction[]; hq_line: string; waiting_on_fuel: FuelWait | null })[];
@@ -74,6 +77,9 @@ export type Snapshot = {
   /** The expedition that is out, else the last one that returned, else null. */
   expedition: ExpeditionSnapshot | null;
   frontier_actions: FrontierAction[];
+  course: CourseView;
+  course_actions: CourseAction[];
+  course_line: string;
 };
 export type MoonDetail = {
   moon: Row & FuelFields; spec: string | null;
@@ -209,6 +215,17 @@ function frontierParts(g: Galaxy): Pick<Snapshot, "frontier" | "expedition" | "f
   };
 }
 
+export function courseActions(g: Galaxy): CourseAction[] {
+  if (stopCovering(g, { systemId: null, planetId: null, moonId: null })) return [];
+  const view = courseView(g);
+  const actions: CourseAction[] = [];
+  if (courseRefusal(g) === null) actions.push("plot_course");
+  if (["ready", "rejected", "questions", "failed"].includes(view.status) && courseRefusal(g, { replot: true }) === null) actions.push("replot_course");
+  if (view.status === "ready" && view.stale === null) actions.push("set_course");
+  if (["ready", "rejected", "questions", "failed"].includes(view.status)) actions.push("discard_course");
+  return actions;
+}
+
 export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; readyToSend?: number }): Snapshot {
   const cursor = g.db.get<{ id: number }>("events.maxId")?.id ?? 0;
   const systems: Snapshot["systems"] = g.db.all("systems.all").map((s) => {
@@ -253,16 +270,23 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
     }
   }
   const inFlight = g.db.all("voyages.inFlight");
+  const course = courseView(g);
+  const course_actions = courseActions(g);
+  const courseChoice = effectiveRung(g.config.automation.level) === "highways" && course_actions.includes("plot_course") && course.debrief_due !== null
+    ? chooseProvider(g, { role: "course", tier: null, mayRefuel: false })
+    : null;
+  const course_line = courseChoice?.kind === "held" ? `waiting on ${courseChoice.provider} fuel` : courseLine(course, { rung: g.config.automation.level });
   return {
     cursor, repo: path.basename(g.repoRoot), rung: g.config.automation.level, ready_to_send: ctx.readyToSend ?? 0,
     stops: standingStops(g), traffic_actions: trafficActions(g, "galaxy", ""),
     limits: { max_concurrent_ships: g.config.scheduler.max_concurrent_ships, per_provider_max: g.config.scheduler.per_provider_max, in_flight: inFlight.length },
-    planning: { max_streams: g.config.planning.max_streams },
+    planning: { max_streams: g.config.planning.max_streams, max_prospects: g.config.planning.max_prospects },
     landing: (() => { const settings = landingSettings(g.config); return { via: settings.via, branch: settings.branch, remote: settings.remote }; })(),
     roles: { implement: g.config.roles.implement, review: g.config.roles.review, plan: g.config.roles.plan, map: g.config.roles.map, shakedown: g.config.roles.shakedown, course: g.config.roles.course }, systems, pools: pools(g), weights: [...g.catalogue.weights],
     voyages, fleet, decisions: g.db.all("decisions.pending"),
     specs: specEntries(g, assigned), failures: ctx.failures,
     ...frontierParts(g),
+    course, course_actions, course_line,
   };
 }
 
@@ -325,7 +349,7 @@ export function moonDetail(g: Galaxy, taskId: string, ctx: OwnerCtx): MoonDetail
   };
 }
 
-export function status(g: Galaxy, systemId?: string): { systems: Row[]; moons: Row[]; voyages: Row[]; decisions: Row[]; stops: StopView[]; expedition: ExpeditionView | null } {
+export function status(g: Galaxy, systemId?: string): { systems: Row[]; moons: Row[]; voyages: Row[]; decisions: Row[]; stops: StopView[]; expedition: ExpeditionView | null; course_line: string } {
   if (systemId && !g.db.get("systems.byId", { id: systemId })) throw new Refusal(`unknown system '${systemId}'`);
   const systems = systemId ? [g.db.get("systems.byId", { id: systemId })].filter((s): s is Row => !!s) : g.db.all("systems.all");
   const moons: Row[] = []; const voyages: Row[] = [];
@@ -344,7 +368,7 @@ export function status(g: Galaxy, systemId?: string): { systems: Row[]; moons: R
     || (stop.target_kind === "system" && stop.target_id === systemId)
     || (stop.target_kind === "planet" && planetIds.has(stop.target_id))
     || (stop.target_kind === "moon" && moonIds.has(stop.target_id)));
-  return { systems, moons, voyages, decisions: g.db.all("decisions.pending"), stops, expedition: expeditionView(g) };
+  return { systems, moons, voyages, decisions: g.db.all("decisions.pending"), stops, expedition: expeditionView(g), course_line: courseLine(courseView(g), { rung: g.config.automation.level }) };
 }
 
 export function events(g: Galaxy, opts: { since?: number; moon?: string }): EventRow[] {
