@@ -12,7 +12,9 @@ import { rawRequest, readFeed, startWorld } from "../http/helpers.mjs";
 const FAST = { server: { pollMs: 20, schedulerTickMs: 100 } };
 const iso = (ms = 0) => new Date(Date.now() + ms).toISOString();
 
-async function until(fn, ms = 15000) {
+// Waits are generous on purpose: under the full suite this file shares the machine with every other test, and a wait
+// that is long enough alone has run out there (seen 2026-12-02 and 2026-12-05). A longer limit costs time only on a failure.
+async function until(fn, ms = 45000) {
   const end = Date.now() + ms;
   for (;;) {
     const value = await fn();
@@ -355,7 +357,7 @@ test("focus: two ships at the wall.", async () => scenario("wall", fuelPatch({},
   await until(async () => { const value = await snapshot(x); return ["T1", "B"].every((id) => findMoon(value, id)?.status === "awaiting_pickup"); });
   await feed.waitFor((all) => all.filter((event) => event.kind === "fuel.exhausted").length === 2);
   movePast(x, events(x, "fuel.exhausted", null).map((event) => event.payload.until).sort().at(-1));
-  const done = await until(async () => { const value = await snapshot(x); return ["T1", "B"].every((id) => findMoon(value, id)?.status === "merged") ? value : null; }, 20000);
+  const done = await until(async () => { const value = await snapshot(x); return ["T1", "B"].every((id) => findMoon(value, id)?.status === "merged") ? value : null; }, 60000);
   assert.ok(["T1", "B"].every((id) => findMoon(done, id).status === "merged"));
   assert.equal(events(x, "moon.adrift", null).length, 0);
 }));
@@ -365,7 +367,7 @@ test("done-when: three moons, nobody clicks.", async () => scenario("happy", fue
   await assign(x, paths[0]);
   await assign(x, paths[1]);
   await setRoundabout(x);
-  const end = Date.now() + 30000;
+  const end = Date.now() + 90000;
   let done, idleSince = null;
   while (Date.now() < end) {
     const snap = await snapshot(x);
