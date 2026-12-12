@@ -109,6 +109,7 @@ export function courseView(g: Galaxy): CourseView {
 }
 
 export function courseLine(view: CourseView, opts: { rung: string }): string {
+  if (view.status === "plotting" && view.dead) return "the plotting of the course stopped with its process: plot a course again or discard it";
   if (view.status === "plotting") return `plotting a course (${view.provider})`;
   if (view.status === "ready" && view.stale) return `a course is waiting but ${view.stale}: plot it again or discard it`;
   if (view.status === "ready") {

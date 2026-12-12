@@ -10,6 +10,7 @@ import {
   orderFrontierStep,
   sightProspectStep,
 } from "./frontier.js";
+import { prospectState } from "./frontier-state.js";
 import type { Via } from "./via.js";
 
 export type CourseChanges = {
@@ -50,7 +51,10 @@ export function courseSteps(g: Galaxy, course: CourseChanges, via: Via): { label
         if (prospect.purpose !== "") input.purpose = prospect.purpose;
         if (prospect.sector !== undefined) input.sectorId = prospect.sector;
         if (prospect.buildsOn !== undefined) input.buildsOn = prospect.buildsOn;
-        return amendProspectStep(g, input)();
+        // The amend's own refusal speaks first; a course changes only what still waits on the frontier.
+        const events = amendProspectStep(g, input)();
+        if (prospectState(g, prospect.id) !== "sighted") throw new Refusal(`prospect '${prospect.id}' is no longer on the frontier`);
+        return events;
       },
     });
   }

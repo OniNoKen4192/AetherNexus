@@ -24,11 +24,11 @@ export function Decisions({ b }: { b: Bridge }) {
             <div
               className={`row${targetId === b.taskId ? " selected" : ""}`}
               key={String(decision["id"] ?? "")}
-              onClick={() => target.kind === "planet" || target.kind === "system" ? b.selectSystem(target.systemId) : b.openMoon(target.taskId)}
+              onClick={() => decision["target_kind"] === "galaxy" ? undefined : target.kind === "planet" || target.kind === "system" ? b.selectSystem(target.systemId) : b.openMoon(target.taskId)}
               title={reasoning === null || reasoning === undefined ? undefined : String(reasoning)}
             >
               <span className="badge">{parkReasonText(text(decision["kind"]))}</span>
-              <span>{target.kind === "planet" ? <>{planetName} transfer</> : target.kind === "system" ? <>{target.systemId} map</> : targetId}</span>
+              <span>{target.kind === "planet" ? <>{planetName} transfer</> : target.kind === "system" ? <>{target.systemId} map</> : decision["target_kind"] === "galaxy" ? <>course</> : targetId}</span>
             </div>
           );
         })

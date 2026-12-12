@@ -133,3 +133,16 @@ export function courseText(view: CourseView): string {
   if (view.notes.length > 0) sections.push(`The orchestrator also noted:\n${view.notes.map((note) => `- ${note}`).join("\n")}`);
   return sections.join("\n\n");
 }
+
+/** The id of the galaxy's pending main-tree question (a plotted course kept back until the owner answers), or null. */
+export function courseTreeQuestion(decisions: unknown): number | null {
+  if (!Array.isArray(decisions)) return null;
+  for (const row of decisions) {
+    if (typeof row !== "object" || row === null) continue;
+    const decision = row as Record<string, unknown>;
+    if (decision["kind"] !== "main_tree_changed" || decision["target_kind"] !== "galaxy") continue;
+    const id = decision["id"];
+    if (typeof id === "number" && Number.isFinite(id)) return id;
+  }
+  return null;
+}

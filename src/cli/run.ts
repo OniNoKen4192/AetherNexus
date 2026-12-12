@@ -569,6 +569,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
         const decision = g.db.get<{ target_id: string }>("decisions.byId", { id });
         return out(r, () => `resolved; ${r.map!.outcome === "rejected" ? `the drawing is set aside: ${r.map!.findings[0] ?? "the main tree changed"}` : r.map!.outcome !== "drawn" && r.map!.outcome !== "tree_question" ? "that drawing brought nothing back" : mapLines(decision?.target_id ?? "", r.map!, false)[0]}`);
       }
+      if (r.course) { const course = r.course.outcome === "plotted" ? { ...r.course, flew: true } : r.course; return out(r, () => `resolved; ${courseLines(course)[0]}`); }
       return out(r, () => r.parked ? `resolved; moon parked (${moonStatusWord(r.moonStatus)})` : `resolved; moon ${moonStatusWord(r.moonStatus)}`);
     }
     case "config set": {

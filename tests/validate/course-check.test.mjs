@@ -363,3 +363,10 @@ test("the check does not change what it was given", () => {
   courseCheck(parsed, given);
   assert.deepEqual(parsed, before); assert.deepEqual(given, givenBefore);
 });
+
+test("a new id is lower-case letters, digits and dashes; an id on record is taken as it is", () => {
+  const two = courseReply({ sectors: [courseSector("Ops.2")], prospects: [courseProspect("New_One")] });
+  assert.deepEqual(check(two), ["sector 'Ops.2': a new id uses lower-case letters, digits and dashes only", "prospect 'New_One': a new id uses lower-case letters, digits and dashes only"]);
+  assert.deepEqual(check(two, { known: { prospects: ["New_One"], sectors: ["Ops.2"] } }), []);
+  assert.deepEqual(check(courseReply({ prospects: [courseProspect("p-2")] })), []);
+});

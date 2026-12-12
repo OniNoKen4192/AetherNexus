@@ -17,10 +17,11 @@ import { systemIdFor } from "../../dist/server/commands/system.js";
 import { startStreams } from "../fixtures/waterfall.mjs";
 import { drawnWorld, mapReply, mapStream, scriptMap } from "../fixtures/map.mjs";
 import { GREEN_SUITE, scriptShakedown, shakedownReply } from "../fixtures/shakedown.mjs";
+import { courseReply, scriptCourse } from "../fixtures/course.mjs";
 
 const FAST = { server: { pollMs: 20, schedulerTickMs: 200 } };
 const fakeRoles = (c) => {
-  c.roles = { implement: ["fake"], review: ["fake"], plan: ["fake"], map: ["fake"], shakedown: ["fake"] };
+  c.roles = { implement: ["fake"], review: ["fake"], plan: ["fake"], map: ["fake"], shakedown: ["fake"], course: ["fake"] };
   c.shakedown = { suite_command: GREEN_SUITE };
 };
 async function until(fn, ms = 300000) {
@@ -49,6 +50,7 @@ test("highways: the owner splits a prospect's map, approves the smaller one, and
     scriptMap(w, one, mapReply({ brief: "Build all four.", overview: "4 streams.",
       streams: [stream("a"), stream("b", ["a"]), stream("c"), stream("d", ["c"])] }));
     scriptShakedown(w, one, shakedownReply({ overview: "The smaller system holds." }));
+    scriptCourse(w, courseReply({ debrief: "One landed, smaller than sighted.", overview: "Nothing more for now." }));
 
     await ok(x, "prospect.sight", { id: "later", title: "Later", purpose: "Something for another day." });
     await ok(x, "prospect.sight", { id: "one", title: "One", purpose: "Build four things." });
@@ -111,7 +113,9 @@ test("highways: the owner splits a prospect's map, approves the smaller one, and
     // The split and the approval are on record as the owner's, answered from the page.
     const decided = kind(x, "decision.resolved").map((e) => ({ ...w.g.db.get("decisions.byId", { id: e.payload.decision_id }) }));
     assert.deepEqual(decided.filter((d) => d.kind === "approve_map").map((d) => [d.outcome, d.via]), [["redrawn", "page"], ["approved", "page"]]);
-    assert.deepEqual(w.g.db.all("decisions.pending"), [], "no question is left open");
+    // At `highways` the return has a course plotted unasked (tests/e2e/course.test.mjs follows it); setting it is the owner's.
+    await until(() => w.g.db.all("decisions.pending").length > 0);
+    assert.deepEqual(w.g.db.all("decisions.pending").map((d) => [d.kind, d.target_kind]), [["set_course", "galaxy"]], "the only open question is the course the return brought");
 
     await x.srv.close();
     const dump = dumpProjections(w.g.db); rebuild(w.g.db);

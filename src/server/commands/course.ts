@@ -53,7 +53,7 @@ export function courseRefusal(g: Galaxy, opts: { replot?: boolean } = {}): strin
   const stop = stopCovering(g, { systemId: null, planetId: null, moonId: null });
   if (stop) return stopMessage(g, stop);
   const view = courseView(g);
-  if (view.status === "plotting") return "a course is being plotted";
+  if (view.status === "plotting" && !view.dead) return "a course is being plotted";
   if (!opts.replot && view.status === "ready" && view.stale === null) return "a course is waiting: set it, plot it again with a note, or discard it";
   const history = courseHistory(g);
   if (opts.replot && !history.lastCourse && history.findings.length === 0 && history.questions.length === 0) return "there is no course to plot again — plot one first";
@@ -201,11 +201,12 @@ export function recordCourse(g: Galaxy, voyageId: string): CourseResult {
   if (findings.length) return rejectCourse(g, voyageId, "check", findings);
   if (parsed.status === "QUESTIONS") return rejectCourse(g, voyageId, "questions", lines(parsed.questions));
   const notes = lines(parsed.questions); let decisionId = 0;
+  // Read before the write lock is taken: a returned expedition's facts no longer change, and reading them is slow.
+  const facts = expeditionId ? expeditionFacts(g, expeditionId) : undefined;
   const rows = appendAll(g.db, () => {
     if (recordedFor(g, voyageId)) return [];
     if (setAsideAfter(g, voyage)) throw new Refusal(`the course '${voyageId}' was set aside before it was recorded`);
     if (courseView(g).status === "plotting") throw new Refusal(`the course has moved on: the plotting '${voyageId}' is not recorded`);
-    const facts = expeditionId ? expeditionFacts(g, expeditionId) : undefined;
     const counts = { sighted: parsed.prospects.filter((p) => !g.db.get("prospects.byId", { id: p.id })).length,
       changed: parsed.prospects.filter((p) => g.db.get("prospects.byId", { id: p.id })).length, dropped: parsed.drops.length, expedition: parsed.expedition?.prospects.length ?? 0 };
     const held = [`${counts.sighted} new prospect${counts.sighted === 1 ? "" : "s"}`, `${counts.changed} changed`, `${counts.dropped} dropped`, `an expedition of ${counts.expedition}`].join(", ");
@@ -293,6 +294,10 @@ export function setCourse(g: Galaxy, input: { text?: string; via?: Via }): SetCo
 }
 
 export function discardCourse(g: Galaxy, input: { via?: Via }): { discarded: true } {
+  // A plotting whose process is gone is ended first (recalled under a stop on all traffic), so the owner is never left
+  // with a course that can only be flown again.
+  const before = courseView(g);
+  if (before.status === "plotting" && before.dead) { if (stopCovering(g, {})) recallStaleCourse(g); else failStaleCourse(g); }
   appendAll(g.db, () => { if (courseView(g).status === "plotting") throw new Refusal("a course is being plotted — issue a ground stop on all traffic to end the plotting, then discard");
     const out = setCourseAside(g, "discarded", viaOf(input)); if (!out.length) throw new Refusal("there is no course to discard"); return out; });
   return { discarded: true };

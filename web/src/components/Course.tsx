@@ -8,6 +8,7 @@ import {
   courseButtons,
   courseSummary,
   courseText,
+  courseTreeQuestion,
   discardCommand,
   plotCommand,
   replotCommand,
@@ -25,6 +26,7 @@ export function Course({ b }: { b: Bridge }): JSX.Element | null {
   const view = asCourse(b.snapshot.course);
   const buttons = courseButtons(courseActionsOf(b.snapshot));
   const line = typeof b.snapshot.course_line === "string" ? b.snapshot.course_line : "";
+  const treeQuestion = courseTreeQuestion(b.snapshot.decisions);
 
   const run = async (name: string, body: object): Promise<boolean> => {
     setBusy(true);
@@ -73,6 +75,11 @@ export function Course({ b }: { b: Bridge }): JSX.Element | null {
       {(["rejected", "questions", "failed"] as string[]).includes(view.status) && view.findings.length > 0 && <ul>
         {view.findings.map((finding, index) => <li key={`${finding}-${index}`}>{finding}</li>)}
       </ul>}
+      {treeQuestion !== null && <div className="system-map-note">
+        <div>The main tree changed while the course was plotted. Was that you?</div>
+        <button className="btn" type="button" disabled={busy} onClick={() => void run("decision.answer", { decisionId: treeQuestion, answer: "mine" })}>That was me</button>
+        <button className="btn" type="button" disabled={busy} onClick={() => void run("decision.answer", { decisionId: treeQuestion, answer: "not_mine" })}>Not me</button>
+      </div>}
       {buttons.map(({ action, label }) => <button className="btn" type="button" key={action} disabled={busy}
         onClick={() => choose(action)}>{label}</button>)}
       {editing === "plot" && <div className="system-map-note">

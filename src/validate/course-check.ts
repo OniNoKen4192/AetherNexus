@@ -1,5 +1,8 @@
 import { SAFE_ID } from "./spec.js";
 
+/** An id a course adds: it later names a system, a branch and a folder, so it is stricter than an id typed by the owner. */
+const NEW_ID = /^[a-z0-9][a-z0-9-]*$/;
+
 /**
  * A course is plain text: a status line, the debrief of the expedition that returned, an overview for the owner, the
  * changes to the frontier (sectors, prospects, drops, the order), the next expedition, and the orchestrator's questions.
@@ -300,12 +303,14 @@ export function courseCheck(parsed: ParsedCourse, input: CourseCheckInput): stri
   // 4. the blocks and the lists
   const knownSectors = new Set(input.known.sectors), knownProspects = new Set(input.known.prospects);
   for (const id of new Set(parsed.sectors.map((sector) => sector.id))) if (!SAFE_ID.test(id)) findings.push(`sector '${id}': not a valid id`);
+  for (const id of new Set(parsed.sectors.map((sector) => sector.id))) if (SAFE_ID.test(id) && !knownSectors.has(id) && !NEW_ID.test(id)) findings.push(`sector '${id}': a new id uses lower-case letters, digits and dashes only`);
   for (const id of twice(parsed.sectors.map((sector) => sector.id))) findings.push(`sector '${id}' has two blocks`);
   for (const sector of parsed.sectors) {
     if (sector.title === "") findings.push(`sector ${sector.id}: no title`);
     if (sector.goal === "" && !knownSectors.has(sector.id)) findings.push(`sector ${sector.id}: no goal`);
   }
   for (const id of new Set(parsed.prospects.map((prospect) => prospect.id))) if (!SAFE_ID.test(id)) findings.push(`prospect '${id}': not a valid id`);
+  for (const id of new Set(parsed.prospects.map((prospect) => prospect.id))) if (SAFE_ID.test(id) && !knownProspects.has(id) && !NEW_ID.test(id)) findings.push(`prospect '${id}': a new id uses lower-case letters, digits and dashes only`);
   for (const id of twice(parsed.prospects.map((prospect) => prospect.id))) findings.push(`prospect '${id}' has two blocks`);
   for (const prospect of parsed.prospects) {
     if (prospect.title === "") findings.push(`prospect ${prospect.id}: no title`);

@@ -27,7 +27,7 @@ import { effectiveRung } from "../scheduler/plan.js";
 import { openRefusal } from "./expedition.js";
 import { expeditionView, frontierView, type ExpeditionView, type ProspectState, type ProspectView, type SectorView } from "./frontier-state.js";
 import { courseRefusal } from "./course.js";
-import { courseLine, courseView, type CourseView } from "./course-state.js";
+import { courseLine, courseView, pendingGalaxyTree, type CourseView } from "./course-state.js";
 
 export type Owner = "server" | "other" | "stale";
 export type SpecEntry = { path: string; taskId: string | null; touch: string[]; error: string | null };
@@ -222,8 +222,17 @@ export function courseActions(g: Galaxy): CourseAction[] {
   if (courseRefusal(g) === null) actions.push("plot_course");
   if (["ready", "rejected", "questions", "failed"].includes(view.status) && courseRefusal(g, { replot: true }) === null) actions.push("replot_course");
   if (view.status === "ready" && view.stale === null) actions.push("set_course");
-  if (["ready", "rejected", "questions", "failed"].includes(view.status)) actions.push("discard_course");
+  // Also when a plotting died with its process, ran out of fuel, was recalled or came back unrecorded: discarding is
+  // then the only way to tell the fleet not to plot it again.
+  if (["ready", "rejected", "questions", "failed"].includes(view.status) || (view.status === "plotting" && view.dead) || view.ended !== null || view.unrecorded) actions.push("discard_course");
   return actions;
+}
+
+/** The course's line, or the question that keeps a plotted course back. */
+function courseLineOf(g: Galaxy, view: CourseView): string {
+  const tree = pendingGalaxyTree(g);
+  if (tree) return `the course is back; answer the main-tree question first: nexus decision answer ${tree.id} --mine | --not-mine`;
+  return courseLine(view, { rung: g.config.automation.level });
 }
 
 export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; readyToSend?: number }): Snapshot {
@@ -275,7 +284,7 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
   const courseChoice = effectiveRung(g.config.automation.level) === "highways" && course_actions.includes("plot_course") && course.debrief_due !== null
     ? chooseProvider(g, { role: "course", tier: null, mayRefuel: false })
     : null;
-  const course_line = courseChoice?.kind === "held" ? `waiting on ${courseChoice.provider} fuel` : courseLine(course, { rung: g.config.automation.level });
+  const course_line = courseChoice?.kind === "held" ? `waiting on ${courseChoice.provider} fuel` : courseLineOf(g, course);
   return {
     cursor, repo: path.basename(g.repoRoot), rung: g.config.automation.level, ready_to_send: ctx.readyToSend ?? 0,
     stops: standingStops(g), traffic_actions: trafficActions(g, "galaxy", ""),
@@ -368,7 +377,7 @@ export function status(g: Galaxy, systemId?: string): { systems: Row[]; moons: R
     || (stop.target_kind === "system" && stop.target_id === systemId)
     || (stop.target_kind === "planet" && planetIds.has(stop.target_id))
     || (stop.target_kind === "moon" && moonIds.has(stop.target_id)));
-  return { systems, moons, voyages, decisions: g.db.all("decisions.pending"), stops, expedition: expeditionView(g), course_line: courseLine(courseView(g), { rung: g.config.automation.level }) };
+  return { systems, moons, voyages, decisions: g.db.all("decisions.pending"), stops, expedition: expeditionView(g), course_line: courseLineOf(g, courseView(g)) };
 }
 
 export function events(g: Galaxy, opts: { since?: number; moon?: string }): EventRow[] {

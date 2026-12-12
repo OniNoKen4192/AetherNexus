@@ -205,3 +205,11 @@ test("10: absent course text ignores facts and problems wording credits the owne
   };
   assert.equal(courseText(problems), "Expedition E-1 set out 2026-12-01 and returned 2026-12-02.\nFourth (P-4) landed 2026-12-04; the shakedown had findings overruled by the owner; Overruled finding: x. Note: accepted. 1 notes.");
 });
+
+test("the galaxy's main-tree question is found among the decisions, and nothing else is", () => {
+  const { courseTreeQuestion } = helpers;
+  assert.equal(courseTreeQuestion(undefined), null);
+  assert.equal(courseTreeQuestion([]), null);
+  assert.equal(courseTreeQuestion([{ id: 3, kind: "main_tree_changed", target_kind: "system", target_id: "S-1" }, { id: 4, kind: "set_course", target_kind: "galaxy", target_id: "" }]), null);
+  assert.equal(courseTreeQuestion([null, { id: "7", kind: "main_tree_changed", target_kind: "galaxy" }, { id: 9, kind: "main_tree_changed", target_kind: "galaxy", target_id: "" }]), 9);
+});

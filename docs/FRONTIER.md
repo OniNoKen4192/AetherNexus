@@ -106,6 +106,12 @@ nexus course discard                                # set it aside
 
 **A stale course.** A waiting course goes stale when an expedition returns after it was plotted, or when it names an expedition and you sent one yourself in the meantime. A stale course cannot be set: plot again or discard it.
 
+**A plotting that stopped.** If the process that was plotting dies (the server was closed, the machine restarted), the course's line reads `the plotting of the course stopped with its process: plot a course again or discard it`, and either command works at every rung. After a fuel wait or a recall you can discard too, which tells the fleet at `highways` not to plot that course again.
+
+**A change in your folder during the plotting.** If your folder changed (a commit, an edited file) while the course was being plotted, the course is kept back and its line reads `the course is back; answer the main-tree question first: nexus decision answer <id> --mine | --not-mine` (on the Bridge: `That was me` / `Not me` in the Course panel). `--mine` records the course; `--not-mine` discards it as a rejection.
+
+**What a course may change.** Only prospects still waiting on the frontier: a block for a prospect that is in an expedition, opened or landed is refused (`prospect '<id>' is no longer on the frontier`). An id the course adds uses lower-case letters, digits and dashes only.
+
 **While an expedition is out** a course may change the frontier but not send an expedition.
 
 **When it does not come back as a course.** A reply that fails its check is rejected and the next plotting is told why; a second in a row asks you. Questions ask you at once. Plotting again is the answer to each of these, and to a plotting that failed. A main-tree change during the flight keeps the reply back behind the usual question (`nexus decision answer <id> --mine | --not-mine`).
