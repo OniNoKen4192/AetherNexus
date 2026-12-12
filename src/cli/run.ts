@@ -28,6 +28,7 @@ import { expeditionView, frontierView } from "../server/commands/frontier-state.
 import { discardCourse, plotCourse, replotCourse, setCourse, showCourse } from "../server/commands/course.js";
 import { resumeTraffic, stopCovering, stopMessage, stopTraffic, type StopKind, type StopView } from "../server/commands/traffic.js";
 import { VIAS, type Via } from "../server/commands/via.js";
+import { addNote, listNotes, type NoteTarget, type NoteView } from "../server/commands/notes.js";
 import { rebuild } from "../db/rebuild.js";
 import { STATEMENTS, type StatementName } from "../db/statements.js";
 import { parseSpec } from "../validate/spec.js";
@@ -92,6 +93,8 @@ const USAGE = `usage: nexus [--json] <command>
   expedition set-out <prospect-id>...
   traffic stop <id> [--note <text>] | --all [--note <text>]
   traffic resume <id> | --all
+  note add <id> | --galaxy (--text <t> | --file <path>)   write the orchestrator's note on a place into the log
+  notes [<id>]                                   the notes on a place and the places inside it, newest first
   status [<system-id>]
   events [--follow] [--since <id>] [--moon <id>]
   fleet [retire <ship-id> --reason <r>]
@@ -162,7 +165,7 @@ function parse(argv: string[]) {
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, "mission-file": { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
         goal: { type: "string" }, purpose: { type: "string" }, "purpose-file": { type: "string" }, sector: { type: "string" }, "builds-on": { type: "string", multiple: true },
-        provider: { type: "string" }, note: { type: "string" }, keep: { type: "string", multiple: true }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" }, via: { type: "string" },
+        provider: { type: "string" }, note: { type: "string" }, keep: { type: "string", multiple: true }, out: { type: "string" }, file: { type: "string" }, since: { type: "string" }, reason: { type: "string" }, via: { type: "string" }, text: { type: "string" }, galaxy: { type: "boolean" },
       },
     });
   } catch (e) { throw new Refusal((e as Error).message); }
@@ -182,9 +185,9 @@ function need(v: string | undefined, what: string): string {
 }
 
 /** A long text from the command line: the text itself, or a file's (a long text does not survive a shell's quoting). */
-function textOrFile(text: string | undefined, file: string | undefined, what: "mission" | "purpose"): string | undefined {
+function textOrFile(text: string | undefined, file: string | undefined, what: "mission" | "purpose" | "note"): string | undefined {
   if (file === undefined) return text;
-  if (text !== undefined) throw new Refusal(`give at most one of --${what} or --${what}-file`);
+  if (text !== undefined) throw new Refusal(what === "note" ? "give at most one of --text or --file" : `give at most one of --${what} or --${what}-file`);
   let read: string;
   try { read = fs.readFileSync(path.resolve(file), "utf8"); }
   catch (e) { throw new Refusal(`cannot read the ${what} file '${file}': ${(e as Error).message}`); }
@@ -239,7 +242,7 @@ async function run(argv: string[]): Promise<void> {
     out(r, () => `initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`);
     return;
   }
-  if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "course", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "sector", "prospect", "frontier", "expedition", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
+  if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "course", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "sector", "prospect", "frontier", "expedition", "status", "events", "fleet", "db", "validate", "decision", "config", "serve", "note", "notes"].includes(c0)) throw new Usage();
 
   const g = openGalaxy(process.cwd(), process.env["NEXUS_FAKE_SCRIPTS"] ? { scriptsDir: process.env["NEXUS_FAKE_SCRIPTS"] } : {});
   try {
@@ -311,6 +314,11 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     const r = events(g, { ...(o.since !== undefined ? { since: Number(o.since) } : {}), ...(o.moon ? { moon: o.moon } : {}) });
     return out(r, () => eventsTable(r));
   }
+  if (c0 === "notes") {
+    const place = c1 === undefined ? undefined : placeTarget(g, c1, "");
+    const r = listNotes(g, place === undefined ? {} : { target: place.kind, id: place.id });
+    return out(r, () => r.length === 0 ? "no notes" : r.map((note) => [`[${note.ts}] ${notePlace(g, note)} (via ${note.via})`, ...note.text.split("\n").map((line) => `  ${line}`)].join("\n")).join("\n\n"));
+  }
   if (c0 === "frontier" && c1 === undefined) return out(frontierView(g), () => showFrontier(g));
   if (c0 === "expedition" && c1 === undefined) return out(expeditionView(g), () => showExpedition(g));
   if (c0 === "course" && c1 === undefined) {
@@ -336,7 +344,12 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "system show": {
       const r = showSystem(g, need(rest[0], "<system-id>"));
       const stops = status(g, String(r.system["id"])).stops;
-      return out(r, () => [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...waterfallLines({ ...r, systemId: String(r.system["id"]) })].join("\n"));
+      return out(r, () => {
+        const newest = listNotes(g, { target: "system", id: String(r.system["id"]) })[0];
+        const lines = waterfallLines({ ...r, systemId: String(r.system["id"]) }).flatMap((line) => line.startsWith("Fleet HQ: ") && newest
+          ? [line, `newest note: ${newest.text.split("\n", 1)[0]} (nexus notes ${String(r.system["id"])})`] : [line]);
+        return [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...lines].join("\n");
+      });
     }
     case "system land": {
       const systemId = need(rest[0], "<system-id>");
@@ -559,6 +572,12 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       const r = resumeTraffic(g, { target: target.kind, ...(target.id !== undefined ? { id: target.id } : {}) });
       return out(r, () => `ground stop on ${stopTarget(g, r.lifted)} lifted`);
     }
+    case "note add": {
+      if (o.galaxy && rest[0] !== undefined) throw new Refusal(`give either an id or --galaxy, not both (got '${rest[0]}' and --galaxy)`);
+      const place = o.galaxy ? { kind: "galaxy" as const } : placeTarget(g, need(rest[0], "<id> or --galaxy"), " to note");
+      const r = addNote(g, { target: place.kind, ...("id" in place ? { id: place.id } : {}), text: need(textOrFile(o.text, o.file, "note"), "--text or --file"), ...via });
+      return out(r, () => `noted on ${notePlace(g, r)}`);
+    }
     case "moon reply": {
       const r = replyMoon(g, { taskId: need(rest[0], "<task-id>"), note: need(o.note, "--note"), ...via });
       return out(r, () => `recorded reply; the next delivery is round ${r.round}`);
@@ -632,11 +651,24 @@ function stopTarget(g: Galaxy, stop: StopView): string {
 function trafficTarget(g: Galaxy, id: string | undefined, all: boolean, action: "stop" | "lift a stop on"): { kind: StopKind; id?: string } {
   if (all && id !== undefined) throw new Refusal(`give either an id or --all, not both (got '${id}' and --all)`);
   if (all) return { kind: "galaxy" };
-  const value = need(id, "<id> or --all");
+  return placeTarget(g, need(id, "<id> or --all"), ` to ${action}`);
+}
+
+/** What an id names: a system, a planet, or a moon by its task id. `toDo` ends the refusal (" to stop", " to note", or nothing). */
+function placeTarget(g: Galaxy, value: string, toDo: string): { kind: "system" | "planet" | "moon"; id: string } {
   if (g.db.get("systems.byId", { id: value })) return { kind: "system", id: value };
   if (g.db.get("planets.byId", { id: value })) return { kind: "planet", id: value };
   if (g.db.get("moons.byTask", { task_id: value })) return { kind: "moon", id: value };
-  throw new Refusal(`nothing called '${value}' to ${action}`);
+  throw new Refusal(`nothing called '${value}'${toDo}`);
+}
+
+/** A note's place in words, as a ground stop names its own. */
+function notePlace(g: Galaxy, note: NoteView): string {
+  const kind: NoteTarget = note.target_kind;
+  if (kind === "galaxy") return "the galaxy";
+  if (kind === "system") return `system '${note.target_id}'`;
+  if (kind === "planet") return `planet '${String(g.db.get("planets.byId", { id: note.target_id })?.["name"] ?? note.target_id)}'`;
+  return `moon ${note.target_id}`;
 }
 
 function recalledExit(g: Galaxy, taskId: string, suffix: string, result: unknown, out: (r: unknown, h: () => string) => void): void {
