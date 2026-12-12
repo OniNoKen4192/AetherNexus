@@ -90,6 +90,7 @@ function checkInput(g: Galaxy, systemId: string): MapCheckInput {
     takenStreams: assignedPlanets(g, systemId).map((planet) => planet.stream_id).filter((id): id is string => id !== null),
     tracked: trackedAtHq(g, systemId),
     unsurveyable: (streamId) => streamClash(g, systemId, streamId) ?? heldElsewhere(g, systemId, streamId),
+    excluded: [...new Set([...pipelineAllowlist(g.config.pipeline), ...g.config.routing.security_routed, ...g.config.routing.do_not_touch])],
     mode,
     ...(mode === "split" && split ? { splitFrom: { kept: split.kept, patterns: split.patterns },
       prospectTaken: (id: string) => g.db.get("prospects.byId", { id }) !== undefined } : {}),

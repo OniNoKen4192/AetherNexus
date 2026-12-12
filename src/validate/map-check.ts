@@ -61,6 +61,8 @@ export type MapCheckInput = {
   splitFrom?: { kept: string[]; patterns: string[] };
   /** Mode `split`: whether a prospect already holds this id. */
   prospectTaken?: (id: string) => boolean;
+  /** The patterns no task may touch (pipeline files, security-routed paths, `do_not_touch`). Absent: not checked. */
+  excluded?: string[];
 };
 
 const STATUS_LINE = /^MAP:[ \t]*(DRAWN|QUESTIONS)[ \t]*$/;
@@ -278,7 +280,13 @@ export function mapCheck(parsed: ParsedMap, input: MapCheckInput): string[] {
     if (stream.provides === "") fields.push(`${id}: no Provides section`);
     for (const entry of stream.territory) {
       const p = normalizePath(entry);
-      if (p === "" || p === "." || isUnsafeRelPath(p) || p.startsWith("/")) globs.push(`${id}: territory entry '${entry}' is not a glob inside the repository`);
+      if (p === "" || p === "." || isUnsafeRelPath(p) || p.startsWith("/")) { globs.push(`${id}: territory entry '${entry}' is not a glob inside the repository`); continue; }
+      // A territory that lies wholly inside paths no task may touch can hold no task: a survey of it would be paid for
+      // and then refused. Judged by one path the entry stands for (its fixed part); an entry that merely also covers
+      // such paths is fine, since each task's files are checked one by one.
+      const wild = p.search(/[*?[{]/);
+      const inside = matchAny(input.excluded ?? [], wild < 0 ? p : `${p.slice(0, wild)}x`);
+      if (inside) globs.push(`${id}: territory entry '${entry}' is inside paths no task may touch (${inside})`);
     }
   }
   findings.push(...identity, ...survey, ...fields, ...globs);
