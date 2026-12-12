@@ -159,3 +159,13 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — accepted deviations (round 0)
+- **Original sha256**: 490d6427042ca69ce3c057ae288a23efc74e9a9b6f93dca697eaaca9fdd31f9b
+- **Verdict ref**: FIX (round 0), FRONTIER-COURSE.06, lanes-reviewer
+- **Deviations**: (a) test 13 builds its two edited texts with `courseReply({ status: null | "QUESTIONS", … })` instead of taking `showCourse`'s text; (b) test 15 compares the refusal with a hand-built stop message and checks `details.stop` by `target_kind` only; (c) test 2 builds its own world and reads pending galaxy decisions through `decisions.pendingByTarget` with `target_id: ""`; (d) the result type of `setCourse` is exported as `SetCourseResult`.
+- **Reason accepted**: (a) criterion 13 does not say where the text comes from, and the reviewer ran `showCourse`'s own text both ways; (b) an exact, independent check, and the whole `details` object is asserted in FIX1's r16; (c) one test per criterion forces a world of its own; (d) an addition with the exact shape the spec gives.
+- **Affected paths**: `tests/server/course-set.test.mjs`, `src/server/commands/course.ts`
+- **Acceptance criteria**: unchanged; the fix round's delta spec (`FRONTIER-COURSE.06-FIX1.md`) adds r01, r04, r09, r10, r16, r17.

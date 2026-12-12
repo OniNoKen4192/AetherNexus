@@ -1,6 +1,6 @@
 import path from "node:path";
 import { landingSettings } from "../../config/schema.js";
-import { append, appendAll, rowToEvent, type NexusEvent } from "../../db/events.js";
+import { append, appendAll, appendSteps, rowToEvent, type EventRow, type NexusEvent } from "../../db/events.js";
 import type { Row } from "../../db/open.js";
 import type { AgentEvent, CourseReport } from "../../providers/adapter.js";
 import { courseCheck, parseCourse, renderCourse, type ParsedCourse } from "../../validate/course-check.js";
@@ -9,9 +9,10 @@ import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { chooseProvider } from "../limiter/limiter.js";
 import { pidAlive } from "../lock.js";
-import { courseFindings, type CourseChanges } from "./course-apply.js";
+import { courseFindings, courseSteps, type CourseChanges } from "./course-apply.js";
 import { clearCourseTrouble, courseHistory, courseLine, courseView, pendingGalaxyTree, setCourseAside, type CourseView } from "./course-state.js";
 import { expeditionFacts, factsText } from "./expedition-facts.js";
+import { settleExpedition } from "./expedition-return.js";
 import { expeditionView, frontierView } from "./frontier-state.js";
 import { stopCovering, stopMessage } from "./traffic.js";
 import { viaOf, type Via } from "./via.js";
@@ -217,6 +218,78 @@ export function recordCourse(g: Galaxy, voyageId: string): CourseResult {
   if (!rows.length) return recordedFor(g, voyageId)!;
   decisionId = g.db.all<DecisionRow>("decisions.pendingByTarget", { target_id: "" }).find((d) => d.kind === "set_course" && d.target_kind === "galaxy")?.id ?? 0;
   return { outcome: "plotted", voyageId, decisionId, counts: courseView(g).counts, notes };
+}
+
+export type SetCourseResult = { edited: boolean; sectors: string[]; sighted: string[]; amended: string[]; dropped: string[]; ordered: boolean;
+  expedition?: { id: string; prospects: string[] } };
+
+function normalizedChanges(course: CourseChanges): string {
+  return JSON.stringify(JSON.parse(JSON.stringify({ sectors: course.sectors, prospects: course.prospects, drops: course.drops,
+    order: course.order, expedition: course.expedition })));
+}
+
+function newestPlotted(g: Galaxy): EventRow | undefined {
+  return g.db.all<Row>("events.courseLog").map(rowToEvent).filter((event) => event.kind === "course.plotted").at(-1);
+}
+
+function setStop(g: Galaxy): never | void {
+  const stop = stopCovering(g, {});
+  if (stop) throw new Refusal(stopMessage(g, stop), { stop });
+}
+
+export function setCourse(g: Galaxy, input: { text?: string; via?: Via }): SetCourseResult {
+  try { settleExpedition(g); } catch {}
+  const view = courseView(g);
+  if (view.status !== "ready") throw new Refusal("no course is waiting to be set");
+  if (view.stale !== null) throw new Refusal(`the course cannot be set: ${view.stale} — plot it again`);
+  const plotted = newestPlotted(g);
+  if (!plotted || !view.course) throw new Refusal("no course is waiting to be set");
+
+  const original: CourseChanges = { sectors: view.course.sectors, prospects: view.course.prospects, drops: view.course.drops,
+    order: view.course.order, expedition: view.course.expedition };
+  let changes = original; let overview = view.course.overview; let edited = false;
+  if (input.text !== undefined) {
+    const parsed = parseCourse(input.text);
+    const out = g.db.get<{ id: string }>("expeditions.out");
+    const findings = courseCheck(parsed, { factsGiven: typeof plotted.payload["debrief"] === "string" && plotted.payload["debrief"].length > 0,
+      expeditionOut: out?.id ?? null,
+      known: { prospects: g.db.all<{ id: string }>("prospects.all").map((row) => row.id), sectors: g.db.all<{ id: string }>("sectors.all").map((row) => row.id) },
+      maxProspects: g.config.planning.max_prospects, fromFile: true, applyFindings: [] });
+    if (findings.length) throw new Refusal(`the course no longer passes its check: ${findings.join("; ")}`);
+    changes = { sectors: parsed.sectors, prospects: parsed.prospects, drops: parsed.drops, order: parsed.order, expedition: parsed.expedition };
+    overview = parsed.overview || view.course.overview;
+    edited = normalizedChanges(changes) !== normalizedChanges(original);
+  }
+  if (changes.expedition !== null) setStop(g);
+  const applyFindings = courseFindings(g, changes);
+  if (applyFindings.length) throw new Refusal(`the course no longer applies: ${applyFindings.join("; ")}`);
+
+  const via = viaOf(input); const plottedId = plotted.id; const voyageId = String(plotted.payload["voyage_id"]);
+  const rest = courseSteps(g, changes, via).map(({ label, step }) => ({ label, step: () => {
+    try { return step(); }
+    catch (error) { if (error instanceof Refusal) throw new Refusal(`the course no longer applies: ${label}: ${error.message}`); throw error; }
+  } }));
+  const rows = appendSteps(g.db, [() => {
+    const again = courseView(g); const current = newestPlotted(g);
+    if (again.status !== "ready" || again.stale !== null || current?.id !== plottedId) throw new Refusal("no course is waiting to be set");
+    if (changes.expedition !== null) setStop(g);
+    const payload: Record<string, unknown> = { voyage_id: voyageId, overview, sectors: changes.sectors, prospects: changes.prospects,
+      drops: changes.drops, order: changes.order, expedition: changes.expedition, edited };
+    for (const key of ["expedition_id", "debrief", "facts"] as const) if (Object.hasOwn(plotted.payload, key)) payload[key] = plotted.payload[key];
+    return [{ kind: "course.set", voyage_id: voyageId, payload }, ...clearCourseTrouble(g, "set", via)];
+  }, ...rest.map((entry) => entry.step)]);
+
+  const result: SetCourseResult = { edited, sectors: [], sighted: [], amended: [], dropped: [], ordered: false };
+  for (const row of rows) {
+    const id = row.payload["id"];
+    if ((row.kind === "sector.added" || row.kind === "sector.amended") && typeof id === "string") result.sectors.push(id);
+    else if (row.kind === "prospect.sighted" && typeof id === "string") result.sighted.push(id);
+    else if (row.kind === "prospect.amended" && typeof id === "string") result.amended.push(id);
+    else if (row.kind === "prospect.dropped" && typeof id === "string") result.dropped.push(id);
+    else if (row.kind === "frontier.ordered") result.ordered = true;
+    else if (row.kind === "expedition.set_out" && typeof id === "string") result.expedition = { id, prospects: row.payload["prospects"] as string[] };
+  }
+  return result;
 }
 
 export function discardCourse(g: Galaxy, input: { via?: Via }): { discarded: true } {
