@@ -183,3 +183,13 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-11 — accepted deviations (round 0)
+- **Original sha256**: 4a9fb4c26a127cc64bbdd667180a5831b6347225c86497cfc4170d50af680f97
+- **Verdict ref**: FIX (round 0), FRONTIER-COURSE.07, lanes-reviewer
+- **Deviations**: (a) the five usage lines carry `[--quiet]` and `--provider <p>`; (b) `course plot --file` strips a BOM, turns line ends into `\n` and trims before the empty check, while `course set --file` passes the file as read; (c) `course show --out <path>` writes to and prints the path as given; (d) "one statement per line" is not kept in the cleanup idiom and one loop of the two test files; (e) CLI 5 checks `nexus frontier` with word-boundary patterns, and CLI 2's `--file` happy path checks the recorded text, not the printed line.
+- **Reason accepted**: (a) the map's usage lines have that form; (b) what `--mission-file` and `map approve --file` do, and the course parser takes CRLF and a BOM (probed); (c) `map show --out` does the same; (d) the reference test files' idiom, hiding no assertion; (e) both assert the clause their criterion states.
+- **Affected paths**: `src/cli/run.ts`, `tests/http/course-commands.test.mjs`, `tests/cli/course.test.mjs`
+- **Acceptance criteria**: CLI 2 and CLI 9 are replaced by c02 and c09 of `FRONTIER-COURSE.07-FIX1.md`; a course that only sends an expedition prints `course set: expedition <id> set out with <a, b>` (c14).

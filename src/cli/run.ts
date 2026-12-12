@@ -25,6 +25,7 @@ import { status, events, fleet } from "../server/commands/query.js";
 import { addSector, amendProspect, amendSector, closeSector, dropProspect, orderFrontier, showFrontier, sightProspect } from "../server/commands/frontier.js";
 import { openProspect, putBackProspect, setOutExpedition, showExpedition } from "../server/commands/expedition.js";
 import { expeditionView, frontierView } from "../server/commands/frontier-state.js";
+import { discardCourse, plotCourse, replotCourse, setCourse, showCourse } from "../server/commands/course.js";
 import { resumeTraffic, stopCovering, stopMessage, stopTraffic, type StopKind, type StopView } from "../server/commands/traffic.js";
 import { rebuild } from "../db/rebuild.js";
 import { STATEMENTS, type StatementName } from "../db/statements.js";
@@ -36,7 +37,7 @@ import { followEvents } from "../server/follow.js";
 import { startServer } from "../server/http/server.js";
 import type { AgentEvent } from "../providers/adapter.js";
 import { append } from "../db/events.js";
-import { eventsTable, fleetTable, landingLines, moonStatusWord, shakedownLines, statusTable, table, waterfallLines } from "./format.js";
+import { courseLines, courseSetLine, eventsTable, fleetTable, landingLines, moonStatusWord, shakedownLines, statusTable, table, waterfallLines } from "./format.js";
 
 const USAGE = `usage: nexus [--json] <command>
 
@@ -59,6 +60,11 @@ const USAGE = `usage: nexus [--json] <command>
   shakedown show <system-id> [--out <path>]
   map approve <system-id> [--file <path>]
   map discard <system-id>
+  course plot [--note <text> | --file <path>] [--provider <p>] [--override] [--quiet]
+  course replot --note <text> [--provider <p>] [--override] [--quiet]
+  course set [--file <path>]
+  course discard
+  course show [--out <path>]
   verdict record <task-id>                 record a verdict customs brought back before a crash; nothing flies
   moon reply <task-id> --note <text>
   delivery cancel <task-id>
@@ -178,6 +184,23 @@ function textOrFile(text: string | undefined, file: string | undefined, what: "m
   return read;
 }
 
+function courseOwnerText(note: string | undefined, file: string | undefined): string | undefined {
+  if (note !== undefined && file !== undefined) throw new Refusal("give --note or --file, not both");
+  if (file === undefined) return note;
+  let read: string;
+  try { read = fs.readFileSync(path.resolve(file), "utf8"); }
+  catch { throw new Refusal(`cannot read ${file}`); }
+  read = read.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+  if (read === "") throw new Refusal(`${file} is empty`);
+  return read;
+}
+
+function editedCourse(file: string | undefined): string | undefined {
+  if (file === undefined) return undefined;
+  try { return fs.readFileSync(path.resolve(file), "utf8"); }
+  catch { throw new Refusal(`cannot read ${file}`); }
+}
+
 /** A planet's mission: `--mission` or `--mission-file`. */
 const missionOf = (o: Opts): string | undefined => textOrFile(o.mission, o["mission-file"], "mission");
 /** A prospect's purpose: `--purpose` or `--purpose-file`. */
@@ -206,7 +229,7 @@ async function run(argv: string[]): Promise<void> {
     out(r, () => `initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`);
     return;
   }
-  if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "sector", "prospect", "frontier", "expedition", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
+  if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "course", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "sector", "prospect", "frontier", "expedition", "status", "events", "fleet", "db", "validate", "decision", "config", "serve"].includes(c0)) throw new Usage();
 
   const g = openGalaxy(process.cwd(), process.env["NEXUS_FAKE_SCRIPTS"] ? { scriptsDir: process.env["NEXUS_FAKE_SCRIPTS"] } : {});
   try {
@@ -243,7 +266,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
   // Single-word commands take their argument from the second positional.
   if (c0 === "status") {
     const r = status(g, c1);
-    return out(r, () => [...(r.expedition?.status === "out" ? [r.expedition.line] : []), ...stopLines(r.stops), statusTable(r, (id) => String(g.db.get("ships.byId", { id })?.["name"] ?? id)), ...r.systems.flatMap((system) => {
+    return out(r, () => [...(r.course_line ? [r.course_line] : []), ...(r.expedition?.status === "out" ? [r.expedition.line] : []), ...stopLines(r.stops), statusTable(r, (id) => String(g.db.get("ships.byId", { id })?.["name"] ?? id)), ...r.systems.flatMap((system) => {
       const shown = showSystem(g, String(system["id"]));
       return ["", String(system["id"]), ...waterfallLines({ ...shown, systemId: String(system["id"]) })];
     })].join("\n"));
@@ -279,6 +302,10 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
   }
   if (c0 === "frontier" && c1 === undefined) return out(frontierView(g), () => showFrontier(g));
   if (c0 === "expedition" && c1 === undefined) return out(expeditionView(g), () => showExpedition(g));
+  if (c0 === "course" && c1 === undefined) {
+    const text = showCourse(g);
+    return out({ text }, () => text);
+  }
   if (c0 === "fleet" && c1 === undefined) { const r = fleet(g); return out(r, () => fleetTable(r)); }
   if (c0 === "validate") {
     if (c1 === undefined) throw new Refusal("usage: nexus validate <spec-path> | --selftest");
@@ -407,6 +434,37 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       const systemId = need(rest[0], "<system-id>");
       const r = discardMap(g, { systemId });
       return out(r, () => `map of ${systemId} discarded`);
+    }
+    case "course plot":
+    case "course replot": {
+      if (o.refuel) throw new Refusal("a course never refuels");
+      const input = { ...(o.provider ? { provider: o.provider } : {}), ...(o.override ? { override: true } : {}), ...(onEvent ? { onEvent } : {}) };
+      const text = c1 === "plot" ? courseOwnerText(o.note, o.file) : undefined;
+      const r = await interruptible((signal) => c1 === "replot"
+        ? replotCourse(g, { ...input, note: need(o.note, "--note"), signal })
+        : plotCourse(g, { ...input, ...(text !== undefined ? { text } : {}), signal }));
+      out(r.value, () => courseLines(r.value).join("\n"));
+      if (r.value.outcome === "failed") process.exitCode = 1;
+      else if (r.value.outcome !== "plotted") process.exitCode = 2;
+      return;
+    }
+    case "course set": {
+      const text = editedCourse(o.file);
+      const r = setCourse(g, { ...(text !== undefined ? { text } : {}) });
+      return out(r, () => courseSetLine(r));
+    }
+    case "course discard": {
+      const r = discardCourse(g, {});
+      return out(r, () => "course discarded");
+    }
+    case "course show": {
+      const text = showCourse(g);
+      if (o.out !== undefined) {
+        const target = need(o.out, "--out");
+        fs.writeFileSync(target, text, "utf8");
+        return out({ path: target }, () => `course written to ${target}`);
+      }
+      return out({ text }, () => text);
     }
     case "verdict record": {
       const r = recordVerdict(g, { taskId: need(rest[0], "<task-id>") });
