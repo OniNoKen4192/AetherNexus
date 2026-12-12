@@ -50,3 +50,32 @@ test("the working-word rule finds a whole word in any casing and leaves longer w
   for (const line of ["the Backlog is long", "next SPRINT", "an epic.", "two sagas", "sprint-3"]) assert.match(line, WORKING_WORDS);
   for (const line of ["epicentre", "sprinting", "sprinter"]) assert.doesNotMatch(line, WORKING_WORDS);
 });
+
+// A course has its own verbs: the orchestrator plots it; the owner sets it, has it plotted again or discards it.
+// The words of the other flights (a map is drawn and approved, a planet surveyed, its moons charted) and "propose" are not a course's.
+const COURSE_FILES = [
+  ...files("src/server/commands").filter((file) => /\/course[^/]*\.ts$/.test(file)),
+  "src/validate/course-check.ts", "prompts/course.md", "web/src/course.ts", "web/src/components/Course.tsx",
+];
+const OTHER_FLIGHTS = /\b(draw|draws|drawn|drawing|drew|survey|surveys|surveyed|surveying|chart|charts|charted|charting|approve|approves|approved|approval|approving|propose|proposes|proposed|proposal|proposals|proposing)\b/i;
+// Lines that name another command by its own word, by exact phrase.
+const COURSE_ALLOWED = ["approve the map"];
+
+test("the course's files use the course's own verbs", () => {
+  const offenders = [];
+  for (const file of COURSE_FILES) {
+    if (!fs.existsSync(path.join(root, file))) continue;
+    const lines = fs.readFileSync(path.join(root, file), "utf8").split("\n");
+    lines.forEach((line, index) => {
+      const rest = COURSE_ALLOWED.reduce((text, phrase) => text.split(phrase).join(""), line);
+      if (OTHER_FLIGHTS.test(rest)) offenders.push(`${file}:${index + 1}: ${line.trim().slice(0, 100)}`);
+    });
+  }
+  assert.deepEqual(offenders, [], "a course is plotted, set, plotted again or discarded");
+});
+
+test("the course-verb rule finds whole words in any casing and leaves an allowed phrase and longer words alone", () => {
+  for (const line of ["the course was Drawn", "approve it", "a proposal", "charted"]) assert.match(line, OTHER_FLIGHTS);
+  for (const line of ["withdrawal", "chartreuse", "plotted"]) assert.doesNotMatch(line, OTHER_FLIGHTS);
+  assert.doesNotMatch("approve the map of One".split(COURSE_ALLOWED[0]).join(""), OTHER_FLIGHTS);
+});

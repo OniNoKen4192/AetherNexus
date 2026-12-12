@@ -106,7 +106,9 @@ export function courseText(view: CourseView): string {
         const shakedown = prospect.shakedown === "passed"
           ? "the shakedown passed"
           : "the shakedown had findings overruled by the owner";
-        lines.push(`${prospect.title} (${prospect.id}) landed ${prospect.landed.slice(0, 10)}; ${shakedown}; ${prospect.notes} notes.`);
+        // The same words as the server's own text of the facts (factsText), overruled findings included.
+        const overruled = prospect.overruled.map((finding) => ` Overruled finding: ${finding.finding}. Note: ${finding.note}.`).join("");
+        lines.push(`${prospect.title} (${prospect.id}) landed ${prospect.landed.slice(0, 10)}; ${shakedown};${overruled} ${prospect.notes} notes.`);
       }
     }
     for (const split of view.facts.splits) lines.push(`${split.title} (${split.sighted}) split from ${split.from}.`);

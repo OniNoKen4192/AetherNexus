@@ -119,7 +119,7 @@ export function courseLine(view: CourseView, opts: { rung: string }): string {
   if (view.status === "rejected") return `course rejected${view.findings[0] ? `: ${view.findings[0]}` : ""}`;
   if (view.status === "questions") return `the orchestrator has questions${view.findings[0] ? `: ${view.findings[0]}` : ""}`;
   if (view.status === "failed") return `plotting the course failed: ${view.findings[0] ?? "unknown"}`;
-  if (view.debrief_due !== null && (view.status === "none" || view.status === "set" || view.status === "discarded") && opts.rung !== "highways") return `expedition ${view.debrief_due} has returned: plot a course when you like`;
+  if (view.debrief_due !== null && (view.status === "none" || view.status === "set" || view.status === "discarded") && opts.rung !== "highways" && opts.rung !== "autopilot") return `expedition ${view.debrief_due} has returned: plot a course when you like`;
   return "";
 }
 

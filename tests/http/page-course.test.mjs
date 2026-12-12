@@ -203,5 +203,5 @@ test("10: absent course text ignores facts and problems wording credits the owne
     course: { ...course, debrief: "", overview: "", sectors: [], prospects: [], drops: [], order: [], expedition: null },
     notes: [],
   };
-  assert.equal(courseText(problems), "Expedition E-1 set out 2026-12-01 and returned 2026-12-02.\nFourth (P-4) landed 2026-12-04; the shakedown had findings overruled by the owner; 1 notes.");
+  assert.equal(courseText(problems), "Expedition E-1 set out 2026-12-01 and returned 2026-12-02.\nFourth (P-4) landed 2026-12-04; the shakedown had findings overruled by the owner; Overruled finding: x. Note: accepted. 1 notes.");
 });
