@@ -21,6 +21,8 @@ import { failStaleShakedown, recallStaleShakedown, runShakedown } from "../comma
 import { landingSettings } from "../../config/schema.js";
 import { openProspect } from "../commands/expedition.js";
 import { settleExpedition } from "../commands/expedition-return.js";
+import { failStaleCourse, plotCourse, recallStaleCourse, recordCourse } from "../commands/course.js";
+import { courseView } from "../commands/course-state.js";
 
 export type Scheduler = {
   /** Ask for a pass. Calls during a pass coalesce into one further pass. */
@@ -58,6 +60,8 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   const failedSystems = new Map<string, string>();
   /** Frontier actions stop after two failures until the expedition's database state changes. */
   const failedFrontier = new Map<string, { state: string; count: number }>();
+  /** Course actions stop after two failures until the course's database state changes. */
+  const failedCourse = new Map<string, { state: string; count: number }>();
   let frontierState: string | undefined;
   /** Last pull-request ask and last unchanged failure are separate from the system retry memo. */
   const landingPolled = new Map<string, number>();
@@ -114,6 +118,14 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
       });
     return JSON.stringify([expeditionId, prospects, stopCovering(g, {}) !== null]);
   };
+  const courseStateKey = (): string => {
+    const view = courseView(g);
+    const pending = g.db.all("decisions.pendingByTarget", { target_id: "" })
+      .filter((decision) => decision["target_kind"] === "galaxy")
+      .map((decision) => decision["id"]);
+    return JSON.stringify([view.status, view.round, view.ended, view.stale, view.debrief_due, view.unrecorded,
+      pending, stopCovering(g, {}) !== null]);
+  };
   /** A notice for the Bridge that is not about one moon's attempt. The same text is not repeated pass after pass. */
   const notice = (message: string): void => {
     if (message === lastNotice) return;
@@ -122,6 +134,26 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
   };
 
   async function execute(a: PlannedAction): Promise<boolean> {
+    if (a.action === "finish_course") {
+      const voyage = g.db.all("voyages.courseAll").filter((row) => row["status"] === "docked").at(-1);
+      recordCourse(g, String(voyage!["id"]));
+      return true;
+    }
+    if (a.action === "fail_stale_course") { failStaleCourse(g); return true; }
+    if (a.action === "recall_stale_course") { recallStaleCourse(g); return true; }
+    if (a.action === "plot_course") {
+      busy.add("galaxy");
+      try {
+        await runner.start("galaxy", ({ signal, onLaunched }) => plotCourse(g, { askedBy: a.askedBy!, signal, onLaunched }).finally(() => {
+          busy.delete("galaxy");
+          wake();
+        }));
+      } catch (error) {
+        busy.delete("galaxy");
+        throw error;
+      }
+      return true;
+    }
     if (a.action === "open_prospect") { openProspect(g, { id: a.prospectId! }); return true; }
     if (a.action === "return_expedition") return settleExpedition(g) !== null;
     if (a.action === "transfer") { sendTransfer(g, { planetId: a.planetId! }); return true; }
@@ -217,6 +249,22 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
    * same role was launched for the moon since.
    */
   function recordHold(hold: Hold): void {
+    if (hold.role === "course") {
+      const events = g.db.all<EventRow>("events.since", { id: 0 }).map(rowToEvent);
+      for (let i = events.length - 1; i >= 0; i--) {
+        const e = events[i]!;
+        if (e.kind === "voyage.launched" && e.payload["role"] === "course") break;
+        if (e.kind !== "limiter.held" || e.payload["role"] !== "course") continue;
+        if (e.payload["provider"] === hold.provider && e.payload["reason"] === hold.reason && e.payload["until"] === hold.until) return;
+        break;
+      }
+      append(g.db, {
+        kind: "limiter.held",
+        payload: { role: "course", provider: hold.provider, reason: hold.reason,
+          ...(hold.until !== undefined ? { until: hold.until } : {}) },
+      });
+      return;
+    }
     if (hold.systemId) {
       const events = g.db.all<EventRow>("events.since", { id: 0 }).map(rowToEvent)
         .filter((e) => e.system_id === hold.systemId && e.planet_id == null);
@@ -274,11 +322,39 @@ export function createScheduler(g: Galaxy, opts: { runner: VoyageRunner; pollMs:
     for (const hold of holds) {
       if (stopped) return;
       try { recordHold(hold); }
-      catch (error) { notice(`the scheduler could not record that ${hold.systemId ?? hold.planetId ?? hold.taskId} is waiting on ${hold.provider} fuel: ${messageOf(error)}`); }
+      catch (error) { notice(`the scheduler could not record that ${hold.role === "course" ? "the course" : hold.systemId ?? hold.planetId ?? hold.taskId} is waiting on ${hold.provider} fuel: ${messageOf(error)}`); }
     }
     for (const [k, record] of failed) if (statusOf(record.taskId) !== record.status) failed.delete(k);
     for (const action of actions) {
       if (stopped) return;
+      if (action.action === "plot_course" || action.action === "finish_course"
+        || action.action === "fail_stale_course" || action.action === "recall_stale_course") {
+        const failureKey = action.action;
+        const state = courseStateKey();
+        const failure = failedCourse.get(failureKey);
+        if (failure?.state === state && failure.count >= 2) continue;
+        if (failure && failure.state !== state) failedCourse.delete(failureKey);
+        try {
+          const acted = await execute(action);
+          failedCourse.delete(failureKey);
+          if (acted) append(g.db, {
+            kind: "scheduler.acted",
+            payload: { action: action.action, rung: effectiveRung(g.config.automation.level) },
+          });
+        } catch (error) {
+          const currentState = courseStateKey();
+          const currentFailure = failedCourse.get(failureKey);
+          failedCourse.set(failureKey, { state: currentState,
+            count: currentFailure?.state === currentState ? currentFailure.count + 1 : 1 });
+          const message = action.action === "plot_course"
+            ? `the scheduler could not plot a course: ${messageOf(error)}`
+            : action.action === "finish_course"
+              ? `the scheduler could not finish recording the course: ${messageOf(error)}`
+              : `the scheduler could not end the plotting of the course: ${messageOf(error)}`;
+          runner.report({ taskId: "course", message });
+        }
+        continue;
+      }
       if (action.action === "open_prospect" || action.action === "return_expedition") {
         const id = action.action === "open_prospect" ? action.prospectId! : action.expeditionId!;
         const failureKey = `${action.action}\n${id}`;

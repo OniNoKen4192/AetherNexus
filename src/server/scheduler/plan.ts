@@ -16,6 +16,8 @@ import { shakedownView } from "../commands/shakedown-state.js";
 import { suiteBusy } from "../suite.js";
 import { nextToOpen } from "../commands/expedition.js";
 import { expeditionDue, putBackSystem } from "../commands/frontier-state.js";
+import { courseHistory, courseView } from "../commands/course-state.js";
+import { courseRefusal } from "../commands/course.js";
 
 export type Rung = "manual" | "verdicts" | "roundabout" | "highways";
 
@@ -38,7 +40,8 @@ export type PlannedAction = {
     | "survey" | "park_stale_survey" | "recall_stale_survey"
     | "draw_map" | "finish_map" | "fail_stale_map" | "recall_stale_map"
     | "shakedown" | "finish_shakedown" | "fail_stale_shakedown" | "recall_stale_shakedown"
-    | "check_landing" | "open_prospect" | "return_expedition";
+    | "check_landing" | "open_prospect" | "return_expedition"
+    | "plot_course" | "finish_course" | "fail_stale_course" | "recall_stale_course";
   taskId: string;
   /** true when this would be the first delivery sent to the moon under its current assignment */
   first: boolean;
@@ -56,6 +59,8 @@ export type PlannedAction = {
   prospectId?: string;
   /** Present only on return_expedition. */
   expeditionId?: string;
+  /** Present only on plot_course. */
+  askedBy?: "owner" | "return";
 };
 
 export type Hold = { taskId: string; role: Role; provider: string; reason: "dry" | "low"; until?: string; planetId?: string;
@@ -241,6 +246,42 @@ export function planWithHolds(g: Galaxy, ctx: PlanCtx): { actions: PlannedAction
     ...planetPlanned,
   ];
   const holds: Hold[] = [];
+
+  const course = courseView(g);
+  const pendingGalaxy = g.db.all("decisions.pendingByTarget", { target_id: "" })
+    .filter((decision) => decision["target_kind"] === "galaxy");
+  const allTrafficStopped = stopCovering(g, {}) !== null;
+  let courseAction: PlannedAction | undefined;
+  if (atLeast(rung, "verdicts") && course.unrecorded) {
+    courseAction = { action: "finish_course", taskId: "", first: false };
+  } else if (atLeast(rung, "verdicts") && course.status === "plotting" && course.dead) {
+    courseAction = { action: allTrafficStopped ? "recall_stale_course" : "fail_stale_course", taskId: "", first: false };
+  } else if (rung === "highways" && !ctx.busy?.has("galaxy") && courseRefusal(g) === null) {
+    const noDecision = pendingGalaxy.length === 0;
+    const staleWaiting = course.status === "ready" && course.stale !== null && course.debrief_due !== null
+      && pendingGalaxy.every((decision) => decision["kind"] === "set_course");
+    let unansweredReturn = false;
+    if (course.debrief_due !== null && (course.status === "none" || course.status === "set" || course.status === "discarded")
+      && course.ended === null && noDecision) {
+      const log = g.db.all("events.courseLog").map(rowToEvent);
+      const returned = log.filter((event) => event.kind === "expedition.returned" && event.payload["id"] === course.debrief_due).at(-1);
+      unansweredReturn = returned !== undefined && !log.some((event) => event.id > returned.id
+        && (event.kind === "course.requested" || (event.kind === "course.set_aside" && event.payload["outcome"] === "discarded")));
+    }
+    const firstRejection = course.status === "rejected" && noDecision;
+    const ended = course.ended !== null && noDecision;
+    if (staleWaiting || unansweredReturn || firstRejection || ended) {
+      const askedBy = staleWaiting || unansweredReturn ? "return" : courseHistory(g).askedBy ?? "return";
+      const choice = chooseProvider(g, { role: "course", tier: null, mayRefuel: false, capacity });
+      if (choice.kind === "held") {
+        holds.push({ taskId: "", role: "course", provider: choice.provider, reason: choice.reason,
+          ...(choice.until !== undefined ? { until: choice.until } : {}) });
+      } else if (choice.kind === "fly") {
+        courseAction = { action: "plot_course", taskId: "", first: false, askedBy };
+      }
+    }
+  }
+  if (courseAction) actions.push(courseAction);
 
   const prospectId = rung === "highways" ? nextToOpen(g) : null;
   if (prospectId) actions.push({ action: "open_prospect", taskId: "", first: false, prospectId });
