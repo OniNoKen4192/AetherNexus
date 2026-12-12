@@ -213,7 +213,7 @@ test("009 keeps every row of a schema-8 database with systems and decisions in i
   for (const t of ["sectors", "prospects", "expeditions", "expedition_prospects"]) assert.equal(before[t], undefined, `${t} did not exist`);
   assert.ok(!Object.hasOwn(before.systems[0], "prospect_id") && !Object.hasOwn(before.decisions[0], "via"));
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "9");
+  assert.equal(schemaVersion(db.raw), "10");
   const after = before009(rawDump(db.raw));
   assert.equal(JSON.stringify(after, null, 1), JSON.stringify(before, null, 1), "every row as it was");
   assert.deepEqual(db.raw.prepare("SELECT * FROM events ORDER BY id").all(), events, "the log is untouched");
@@ -229,8 +229,10 @@ test("009 keeps every row of a schema-8 database with systems and decisions in i
 
 test("009 adds four tables and two nullable columns, and nothing else", () => {
   const old = new DatabaseSync(oldSchemaFile(8)); const db = openDb(oldSchemaFile(8));
-  for (const t of ["events", "planets", "moons", "ships", "voyages", "verdicts", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
+  for (const t of ["events", "planets", "moons", "ships", "verdicts", "query_stats", "ground_stops"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
   const norm = (sql) => sql.replace(/\s+/g, " ");
+  // 010 rebuilds voyages with one more role and nothing else.
+  assert.equal(norm(tableSql(db.raw, "voyages")), norm(tableSql(old, "voyages")).replace(",'shakedown')", ",'shakedown','course')"), "voyages");
   assert.equal(norm(tableSql(db.raw, "systems")), `${norm(tableSql(old, "systems")).slice(0, -1)}, prospect_id TEXT)`);
   assert.equal(norm(tableSql(db.raw, "decisions")), `${norm(tableSql(old, "decisions")).slice(0, -1)}, via TEXT)`);
   const tables = (raw) => raw.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r) => r.name);

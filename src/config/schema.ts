@@ -32,10 +32,10 @@ export type NexusConfig = {
   project: { app_subdir: string; command_prefix: string };
   commands: { test: string; lint: string; typecheck: string; acceptance_runner: string };
   providers: Record<string, ProviderConfig>;
-  roles: { implement: string[]; review: string[]; plan: string[]; map: string[]; shakedown: string[] };
+  roles: { implement: string[]; review: string[]; plan: string[]; map: string[]; shakedown: string[]; course: string[] };
   shakedown?: { suite_command?: string; setup_command?: string; suite_timeout_minutes?: number; suite_tail_lines?: number };
   landing?: { via?: "merge" | "pull_request"; branch?: string; remote?: string; poll_minutes?: number };
-  planning: { max_tasks: number; max_streams: number };
+  planning: { max_tasks: number; max_streams: number; max_prospects: number };
   routing: { security_routed: string[]; do_not_touch: string[]; attention: Record<string, string[]> };
   review_suite?: { suite_command: string; id_pattern: string; id_index: string; route_map: Record<string, string[]> };
   pipeline: { plans_dir: string; tasks_dir: string; ledger: string };
@@ -57,10 +57,10 @@ const SCHEMA_V2: Record<string, Record<string, string>> = {
   project: { app_subdir: "string", command_prefix: "string" },
   commands: { test: "string", lint: "string", typecheck: "string", acceptance_runner: "string" },
   providers: {}, // map keyed by arbitrary provider ids; validated per entry
-  roles: { implement: "string[]", review: "string[]", plan: "string[]?", map: "string[]?", shakedown: "string[]?" },
+  roles: { implement: "string[]", review: "string[]", plan: "string[]?", map: "string[]?", shakedown: "string[]?", course: "string[]?" },
   shakedown: { suite_command: "string?", setup_command: "string?", suite_timeout_minutes: "posint?", suite_tail_lines: "posint?" },
   landing: { via: "string?", branch: "string?", remote: "string?", poll_minutes: "posint?" },
-  planning: { max_tasks: "posint?", max_streams: "posint?" },
+  planning: { max_tasks: "posint?", max_streams: "posint?", max_prospects: "posint?" },
   routing: { security_routed: "string[]", do_not_touch: "string[]", attention: "topic_map?" },
   review_suite: { suite_command: "string", id_pattern: "string", id_index: "string", route_map: "route_map" },
   pipeline: { plans_dir: "string", tasks_dir: "string", ledger: "string" },
@@ -213,7 +213,7 @@ export function validateConfig(cfg: unknown): string[] {
   }
   const roles = cfg["roles"] as Record<string, string[]> | undefined;
   if (roles) {
-    for (const role of ["implement", "review", "plan", "map", "shakedown"]) {
+    for (const role of ["implement", "review", "plan", "map", "shakedown", "course"]) {
       for (const id of roles[role] ?? []) {
         if (!(id in providers)) errors.push(`roles.${role} names unknown provider '${id}'`);
       }
@@ -266,9 +266,10 @@ export function normalizeConfig(cfg: unknown): NexusConfig {
     plan: (roles["plan"] as string[] | undefined) ?? [...review],
     map: (roles["map"] as string[] | undefined) ?? [...review],
     shakedown: (roles["shakedown"] as string[] | undefined) ?? [...review],
+    course: (roles["course"] as string[] | undefined) ?? [...review],
   };
   const planning = (out["planning"] ?? {}) as Obj;
-  out["planning"] = { max_tasks: planning["max_tasks"] ?? 12, max_streams: planning["max_streams"] ?? 6 };
+  out["planning"] = { max_tasks: planning["max_tasks"] ?? 12, max_streams: planning["max_streams"] ?? 6, max_prospects: planning["max_prospects"] ?? 20 };
   const sched = (out["scheduler"] ?? {}) as Obj;
   out["scheduler"] = {
     max_concurrent_ships: sched["max_concurrent_ships"] ?? 6,
@@ -356,8 +357,8 @@ export const DEFAULT_CONFIG: NexusConfig = {
       max_turns: 60,
     },
   },
-  roles: { implement: ["codex", "fake"], review: ["claude", "fake"], plan: ["claude", "fake"], map: ["claude", "fake"], shakedown: ["claude", "fake"] },
-  planning: { max_tasks: 12, max_streams: 6 },
+  roles: { implement: ["codex", "fake"], review: ["claude", "fake"], plan: ["claude", "fake"], map: ["claude", "fake"], shakedown: ["claude", "fake"], course: ["claude", "fake"] },
+  planning: { max_tasks: 12, max_streams: 6, max_prospects: 20 },
   routing: { security_routed: [], do_not_touch: [], attention: {} },
   pipeline: { plans_dir: ".nexus/plans", tasks_dir: ".nexus/specs", ledger: "docs/nexus/manifest.md" },
   automation: { level: "manual", max_fix_rounds: 2 },

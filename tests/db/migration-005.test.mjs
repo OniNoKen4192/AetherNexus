@@ -29,7 +29,7 @@ test("005 keeps every voyages row and its order", async () => {
     assert.ok(before.voyages.length >= 3 && before.verdicts.length >= 1, "there are voyages and a verdict to carry over");
     assert.ok(before.voyages.some((v) => v.status === "docked") && before.voyages.some((v) => v.status === status));
     const db = openDb(file);
-    assert.equal(schemaVersion(db.raw), "9");
+    assert.equal(schemaVersion(db.raw), "10");
     const after = before009(rawDump(db.raw));   // 009 adds only empty tables and two NULL columns
     assert.deepEqual(after.ground_stops, []);
     delete after.ground_stops;
@@ -49,7 +49,7 @@ test("005 changes only what it says", () => {
   const old = new DatabaseSync(oldSchemaFile(4)); const db = openDb(oldSchemaFile(4));
   // voyages: 005 widens the status list; 007 runs after it, lets ship_id be NULL, widens the role list and adds system_id
   assert.equal(tableSql(db.raw, "voyages"), tableSql(old, "voyages").replace("'out_of_fuel','turned_back')", "'out_of_fuel','turned_back','recalled')")
-    .replace("ship_id TEXT NOT NULL REFERENCES ships(id)", "ship_id TEXT REFERENCES ships(id)").replace("'carry','plan')", "'carry','plan','map','shakedown')")
+    .replace("ship_id TEXT NOT NULL REFERENCES ships(id)", "ship_id TEXT REFERENCES ships(id)").replace("'carry','plan')", "'carry','plan','map','shakedown','course')")
     .replace("direction IN ('hq','planet')))", "direction IN ('hq','planet')),\n                       system_id TEXT REFERENCES systems(id))"));
   for (const t of ["events", "moons", "ships", "verdicts", "query_stats"]) assert.equal(tableSql(db.raw, t), tableSql(old, t), t);
   assert.equal(tableSql(db.raw, "decisions").replace(/\s+/g, " "), `${tableSql(old, "decisions").replace(/\s+/g, " ").slice(0, -1)}, via TEXT)`, "decisions gained 009's via and nothing else");

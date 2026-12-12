@@ -1,0 +1,8 @@
+{
+  "name": "course",
+  "role": "course",
+  "steps": [
+    { "usage": { "input_tokens": 10, "output_tokens": 20 } },
+    { "done": { "course": "COURSE: PLOTTED\n\n=== OVERVIEW ===\nOne new prospect: the next thing worth building.\n\n=== PROSPECT next-step ===\nTitle: The next step\nPurpose:\nBuild the next step.\n\nBuilds on: none\n=== END PROSPECT ===\n\n=== QUESTIONS ===" } }
+  ]
+}

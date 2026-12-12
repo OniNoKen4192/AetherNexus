@@ -122,7 +122,9 @@ test("an expedition in the terminal: sets out, a prospect opens, status leads wi
     const back = JSON.parse(good(w, "prospect", "put-back", "p1", "--note", "nor this", "--json"));
     assert.deepEqual(back, { id: "p1", expeditionId: "E-1", returned: true });
     assert.match(good(w, "expedition"), /^expedition E-1 returned \d{4}-\d{2}-\d{2}: 0 landed, 2 put back\n/);
-    assert.doesNotMatch(good(w, "status"), /^expedition/, "a returned expedition is not in the way of the status");
+    const afterReturn = good(w, "status");
+    assert.doesNotMatch(afterReturn, /^expedition E-1 (returned|:)/m, "a returned expedition's own line is not in the way of the status");
+    assert.equal(afterReturn.split("\n")[0], "expedition E-1 has returned: plot a course when you like", "what the status leads with is the course's line");
   } finally { w.cleanup(); }
 });
 

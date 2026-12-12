@@ -77,6 +77,49 @@ When you approve the split map, three things happen together: the kept streams g
 - A redraw with a note keeps the split; so does a drawing that ran out of fuel or was rejected and is drawn again.
 - No trust rung splits a map: it is always your answer. At `highways` the fleet draws a split drawing again after a fuel wait, as it does any drawing.
 
+## The course
+
+A **course** is the orchestrator's answer to "what should the galaxy work on next?". The orchestrator **plots** it at Fleet HQ, reading the galaxy's landed code; you **set** it, have it **plotted again** with a note, or **discard** it. It is one thing to read and one answer to give.
+
+A course can hold, in one text:
+
+- a **debrief** of the expedition that just returned (what landed, what was put back and why), written by the orchestrator beside the server's own record of the facts: dates, what landed, what was put back, findings you overruled, tokens used per provider. The facts are the server's and come first; the account is the orchestrator's.
+- an **overview**: what changes and why;
+- new **sectors** and **prospects**, and changes to ones on record (a new title, purpose, sector, or what a prospect builds on);
+- prospects to **drop**, and a new **order** for the front of the frontier;
+- the next **expedition**, with one line of why;
+- remarks or, when it cannot plot without you, **questions** in place of a course.
+
+```
+nexus course plot [--note <text> | --file <path>]   # ask for a course; the text says what it should be about
+nexus course show [--out <path>]                    # read it (plain `nexus course` does the same)
+nexus course set [--file <path>]                    # set it, as plotted or as you edited it
+nexus course replot --note <text>                   # have it plotted again, with what to change
+nexus course discard                                # set it aside
+```
+
+**Plotting changes nothing.** Sectors, prospects, the order and the expedition are touched only when you set the course, and then all at once: every change of the course and the expedition's set-out are one step, and if any part no longer applies (you dropped a prospect meanwhile, closed a sector, sent an expedition by hand) nothing is applied and the refusal names the part. The rules are the frontier's own commands: a course can do nothing `nexus prospect sight`, `amend`, `drop`, `frontier order` and `expedition set-out` would not let you do.
+
+**Editing.** `nexus course show --out course.txt` writes the course as text; change it and give it back with `nexus course set --file course.txt`. Delete a prospect block (and its mentions in the order and the expedition), reword a purpose, take the expedition out. The debrief and the facts stay as plotted whatever the file says.
+
+**From nothing.** With an empty frontier, `nexus course plot --note "<what the product is>"` (or `--file` for a page of it) is how a galaxy gets its first prospects and its first expedition without you typing them.
+
+**A stale course.** A waiting course goes stale when an expedition returns after it was plotted, or when it names an expedition and you sent one yourself in the meantime. A stale course cannot be set: plot again or discard it.
+
+**A plotting that stopped.** If the process that was plotting dies (the server was closed, the machine restarted), the course's line reads `the plotting of the course stopped with its process: plot a course again or discard it`, and either command works at every rung. After a fuel wait or a recall you can discard too, which tells the fleet at `highways` not to plot that course again.
+
+**A change in your folder during the plotting.** If your folder changed (a commit, an edited file) while the course was being plotted, the course is kept back and its line reads `the course is back; answer the main-tree question first: nexus decision answer <id> --mine | --not-mine` (on the Bridge: `That was me` / `Not me` in the Course panel). `--mine` records the course; `--not-mine` discards it as a rejection.
+
+**What a course may change.** Only prospects still waiting on the frontier: a block for a prospect that is in an expedition, opened or landed is refused (`prospect '<id>' is no longer on the frontier`). An id the course adds uses lower-case letters, digits and dashes only.
+
+**While an expedition is out** a course may change the frontier but not send an expedition.
+
+**When it does not come back as a course.** A reply that fails its check is rejected and the next plotting is told why; a second in a row asks you. Questions ask you at once. Plotting again is the answer to each of these, and to a plotting that failed. A main-tree change during the flight keeps the reply back behind the usual question (`nexus decision answer <id> --mine | --not-mine`).
+
+Where it shows: `nexus status` prints the course's line first (`a course is ready for you: 2 new prospects, an expedition of 2 (nexus course show)`, `expedition E-1 has returned: plot a course when you like`, `course rejected: …`), and the Bridge has a Course panel at the top of the left column with the same line, the text, and the four buttons.
+
+The orchestrator for a course is `roles.course` (default: the review order). At most `planning.max_prospects` (default 20) new prospects per course.
+
 ## Rules worth knowing
 
 - **A prospect opens only from landed work.** `rules` is not opened until `csv` has landed, at any trust rung and with any flag, because its system is cut from the galaxy's branch (`landing.branch`, `main` unless you changed it) as the earlier landing left it, whatever branch your own folder is on. "Landed" means the galaxy's branch holds the work: if a landing is on record and the branch did not move, or the branch went another way afterwards, the refusal says so and says what to do. With `landing.via: "pull_request"` the base is the remote's branch after a fetch; if the fetch fails nothing is opened and the refusal carries git's own message.
@@ -96,8 +139,17 @@ When you approve the split map, three things happen together: the kept streams g
 | `verdicts`, `roundabout` | you | as above, and the scheduler writes it if a crash left it unwritten |
 | `highways` | the scheduler, one per pass, in the expedition's order | as above |
 
-No rung sends an expedition, puts a prospect back, approves or splits a map, or lands a system. If the scheduler cannot open a prospect it says so on the Bridge (`the scheduler could not open <id>: …`), tries once more, and then leaves it until something about the expedition changes; opening it by hand works at any time.
+The course by rung:
+
+| Rung | Plotting a course | Setting it |
+|---|---|---|
+| `manual`, `verdicts`, `roundabout` | you: `nexus course plot`. From `verdicts` up the scheduler finishes a record a crash cut short and ends a plotting whose process died. | you |
+| `highways` | the scheduler, when an expedition returns (the course then carries the debrief); once more after a first rejection; again after a fuel wait or a recall. Never with a note, and never after you discarded the course for that return. | you |
+
+At `highways` an expedition's return therefore costs one plotting without your asking. If you end a plotting with a ground stop and want it gone, discard the course before you lift the stop, or the fleet plots it again.
+
+No rung sets or discards a course, sends an expedition by any other way, puts a prospect back, approves or splits a map, or lands a system. If the scheduler cannot open a prospect it says so on the Bridge (`the scheduler could not open <id>: …`), tries once more, and then leaves it until something about the expedition changes; opening it by hand works at any time.
 
 ## Not built yet
 
-Planned next (the **course**): when an expedition returns the orchestrator writes a debrief of what landed, what was put back and why, proposes new prospects and changes to the frontier's order, and proposes the next expedition, all as one thing for you to read and one answer to give.
+A repair loop that turns a shakedown's findings into tasks; taking a system that was put back after opening into a later expedition; answering from a conversation.

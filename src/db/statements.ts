@@ -18,6 +18,8 @@ export const STATEMENTS = {
   "events.mapBySystem": "SELECT * FROM events WHERE system_id = @system_id AND kind IN ('map.drawn','map.rejected','map.set_aside','map.approved') ORDER BY id",
   // what happened to a system's shakedowns and its landing, oldest first
   "events.shakedownBySystem": "SELECT * FROM events WHERE system_id = @system_id AND kind IN ('shakedown.started','galaxy.taken_in','suite.ran','shakedown.stopped','shakedown.rejected','system.reviewed','landing.opened','landing.closed','system.landed') ORDER BY id",
+  // what a course stands at is read from the log: its own events, and the expeditions that set out or returned around them
+  "events.courseLog": "SELECT * FROM events WHERE kind IN ('course.requested','course.plotted','course.rejected','course.set','course.set_aside','expedition.set_out','expedition.returned') ORDER BY id",
   "events.kindByPlanet": "SELECT * FROM events WHERE kind = @kind AND planet_id = @planet_id ORDER BY id",
   "events.countKindByPlanetSince": "SELECT COUNT(*) AS n FROM events WHERE kind = @kind AND planet_id = @planet_id AND id > @id",
   "stats.upsert": "INSERT INTO query_stats(name, sql, calls, total_ms, max_ms, last_rows, last_ts) VALUES (@name, @sql, 1, @ms, @ms, @rows, @ts) ON CONFLICT(name) DO UPDATE SET calls = calls + 1, total_ms = total_ms + excluded.total_ms, max_ms = MAX(max_ms, excluded.max_ms), last_rows = excluded.last_rows, last_ts = excluded.last_ts",
@@ -79,6 +81,9 @@ export const STATEMENTS = {
   "voyages.mapBySystem": "SELECT * FROM voyages WHERE system_id = @system_id AND role = 'map' ORDER BY rowid",
   // every reading of a system's shakedowns by the orchestrator, oldest first
   "voyages.shakedownBySystem": "SELECT * FROM voyages WHERE system_id = @system_id AND role = 'shakedown' ORDER BY rowid",
+  // every plotting of a course, oldest first: a voyage for the galaxy, with no system, planet, moon or ship
+  "voyages.courseAll": "SELECT * FROM voyages WHERE role = 'course' ORDER BY rowid",
+  "voyages.ofSystem": "SELECT v.id, v.provider FROM voyages v LEFT JOIN moons m ON m.id = v.moon_id LEFT JOIN planets p ON p.id = COALESCE(v.planet_id, m.planet_id) WHERE v.system_id = @system_id OR p.system_id = @system_id ORDER BY v.rowid",
   // every transfer and supply run of a planet, oldest first
   "voyages.carryByPlanet": "SELECT * FROM voyages WHERE planet_id = @planet_id AND role = 'carry' ORDER BY rowid",
   // every survey flown for a planet, oldest first

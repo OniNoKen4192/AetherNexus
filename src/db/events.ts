@@ -6,6 +6,8 @@ export type NexusEvent = { kind: string; ts?: string; system_id?: string | null;
   assignment_id?: number | null; provider?: string | null; payload: Record<string, unknown> };
 export type EventRow = NexusEvent & { id: number; ts: string };
 export type Reducer = (db: NexusDb, ev: EventRow) => void;
+/** One part of a transaction: it reads the database as the steps before it left it and returns what to append; a throw refuses. */
+export type Step = () => NexusEvent[];
 
 export function rowToEvent(r: Row): EventRow {
   return { ...(r as unknown as EventRow), payload: JSON.parse(String(r["payload"])) as Record<string, unknown> };
@@ -32,6 +34,45 @@ function insertAndApply(db: NexusDb, ev: NexusEvent): EventRow {
   const row = rowToEvent(db.get("events.byId", { id: lastInsertRowid })!);
   applyEvent(db, row);
   return row;
+}
+/** One transaction. Each step's events are inserted and applied before the next step runs. */
+export function appendSteps(db: NexusDb, steps: Step[]): EventRow[] {
+  return db.transaction(() => {
+    const rows: EventRow[] = [];
+    for (const step of steps) for (const ev of step()) rows.push(insertAndApply(db, ev));
+    return rows;
+  });
+}
+
+class DryRunRollback {
+  constructor(readonly findings: string[]) {}
+}
+
+/** Runs steps exactly as appendSteps does, reports mapped refusals, and always rolls the transaction back. */
+export function trySteps(
+  db: NexusDb,
+  steps: { label: string; step: Step }[],
+  refusal: (error: unknown) => string | null,
+): string[] {
+  try {
+    db.transaction(() => {
+      const findings: string[] = [];
+      for (const entry of steps) {
+        try {
+          for (const ev of entry.step()) insertAndApply(db, ev);
+        } catch (error) {
+          const message = refusal(error);
+          if (message === null) throw error;
+          findings.push(`${entry.label}: ${message}`);
+        }
+      }
+      throw new DryRunRollback(findings);
+    });
+  } catch (error) {
+    if (error instanceof DryRunRollback) return error.findings;
+    throw error;
+  }
+  throw new Error("dry run transaction returned without rolling back");
 }
 export function append(db: NexusDb, ev: NexusEvent, precheck?: () => void): EventRow {
   return db.transaction(() => {

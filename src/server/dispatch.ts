@@ -25,11 +25,12 @@ export type DispatchOutcome = {
 };
 /** The outcome of a drawing of a map: the orchestrator draws at Fleet HQ and no ship leaves, so there is none to name. */
 export type DrawingOutcome = Omit<DispatchOutcome, "shipId"> & { shipId: null };
-/** Whom a voyage flies for: a moon (by its task id) for a delivery or customs, a planet for a survey, a system for a drawing of its map. Exactly one. */
+/** Whom a voyage flies for: a moon (by its task id) for a delivery or customs, a planet for a survey, a system for a drawing of its map or a shakedown's reading, the galaxy for the plotting of a course. Exactly one. */
 export type VoyageTargetInput =
-  | { taskId: string; planetId?: undefined; systemId?: undefined }
-  | { planetId: string; taskId?: undefined; systemId?: undefined }
-  | { systemId: string; taskId?: undefined; planetId?: undefined };
+  | { taskId: string; planetId?: undefined; systemId?: undefined; galaxy?: undefined }
+  | { planetId: string; taskId?: undefined; systemId?: undefined; galaxy?: undefined }
+  | { systemId: string; taskId?: undefined; planetId?: undefined; galaxy?: undefined }
+  | { galaxy: true; taskId?: undefined; planetId?: undefined; systemId?: undefined };
 export type VoyageInput = VoyageTargetInput & {
   role: Role; provider: string; worktree: string; touch: string[];
   job: Omit<Job, "voyageId">; onEvent?: (e: AgentEvent) => void; timeoutMs?: number;
@@ -177,19 +178,36 @@ export function systemFailEvents(g: Galaxy, p: { systemId: string; voyageId: str
   ];
 }
 
+/**
+ * The plotting of a course that failed: the voyage ends (its stored status is adrift) and a decision opens on the galaxy
+ * (`target_kind: "galaxy"`, `target_id: ""`, the empty id a stop on all traffic already uses). There is no ship to set
+ * adrift and no place whose row could be touched. Write the events in one transaction.
+ */
+export function galaxyFailEvents(g: Galaxy, p: { voyageId: string; reason: string; details?: string; decisionKind?: "course_failed" | "rate_limited" }): NexusEvent[] {
+  const kind = p.decisionKind ?? "course_failed";
+  const provider = g.db.get<PlanVoyageRow>("voyages.byId", { id: p.voyageId })?.provider ?? "its provider";
+  const reasoning = kind === "rate_limited"
+    ? `plotting the course hit the ${provider} wall twice in a row (${p.voyageId}). Plotting it again is the reply.`
+    : `plotting the course failed (${p.voyageId}): ${p.reason}${p.details ? ` — ${p.details}` : ""}. Plotting it again is the reply.`;
+  return [
+    { kind: "voyage.adrift", voyage_id: p.voyageId, payload: { reason: p.reason, ...(p.details !== undefined ? { details: p.details } : {}) } },
+    { kind: "decision.opened", payload: { kind, target_kind: "galaxy", target_id: "", reasoning } },
+  ];
+}
+
 type VoyageScope = Pick<NexusEvent, "system_id" | "planet_id" | "moon_id" | "task_id" | "assignment_id">;
 type WallHit = { voyageId: string; shipId: string | null; role: Role; provider: string; model?: string; resetsAt?: string; modelFamily?: string; details: string };
-/** Everything that differs between a voyage for a moon, for a planet and for a system. */
+/** Everything that differs between a voyage for a moon, for a planet, for a system and for the galaxy. */
 type VoyageTarget = {
   scope: VoyageScope;
-  /** False for a system: a drawing takes, commissions, releases and sets adrift no ship. */
+  /** False for a system and for the galaxy: a drawing, a reading and a plotting take, commission, release and set adrift no ship. */
   ship: boolean;
   place: { systemId: string | null; planetId: string | null; moonId: string | null };
-  /** The middle of the readable voyage id: the task id, the planet's stream id, or the system id. */
-  label: string;
+  /** The middle of the readable voyage id: the task id, the planet's stream id, or the system id. Null for the galaxy, whose voyage is `galaxy/<role>/<round>`. */
+  label: string | null;
   tier: string | null;
   /** Whom a main-tree question is put to. */
-  decision: { target_kind: "moon" | "planet" | "system"; target_id: string };
+  decision: { target_kind: "moon" | "planet" | "system" | "galaxy"; target_id: string };
   /** What a recall writes after the voyage and its ship: the moon learns what it waits for; a planet has nothing to learn. */
   recalled(role: Role): NexusEvent[];
   /** The reason on record when someone else ended the voyage while it flew. */
@@ -252,6 +270,20 @@ function systemTarget(g: Galaxy, systemId: string): VoyageTarget {
   };
 }
 
+/** The galaxy itself: the plotting of a course. No system, planet or moon is on its events, so only a stop on all traffic covers it. */
+function galaxyTarget(g: Galaxy): VoyageTarget {
+  return {
+    scope: {}, ship: false, label: null, tier: null,
+    place: { systemId: null, planetId: null, moonId: null },
+    decision: { target_kind: "galaxy", target_id: "" },
+    recalled: () => [],
+    endedBy: (voyageId) => endedReason(g, voyageId),
+    // One transaction: a plotting that failed is written with the question to the owner.
+    park: (p) => { appendAll(g.db, () => galaxyFailEvents(g, { voyageId: p.voyageId, reason: p.reason, details: p.details })); },
+    outOfFuel: (p) => endOutOfFuel(g, { galaxy: true, voyageId: p.voyageId, role: p.role, provider: p.provider, ...(p.model !== undefined ? { model: p.model } : {}), ...(p.resetsAt !== undefined ? { resetsAt: p.resetsAt } : {}), ...(p.modelFamily !== undefined ? { modelFamily: p.modelFamily } : {}), details: p.details }),
+  };
+}
+
 /** Record, before the write, that the system is about to write these repo-relative paths into the main tree, so no voyage mistakes them for a foreign change. */
 export function recordTreeWrite(g: Galaxy, paths: string[]): void {
   append(g.db, { kind: "tree.written", payload: { paths: paths.map((p) => p.replaceAll("\\", "/")) } });
@@ -263,14 +295,15 @@ function mainTreeSnapshot(g: Galaxy): { head: string; status: string[] } {
 }
 
 export function runVoyage(g: Galaxy, input: VoyageInput & { systemId: string }): Promise<DrawingOutcome>;
-export function runVoyage(g: Galaxy, input: VoyageInput & { systemId?: undefined }): Promise<DispatchOutcome>;
+export function runVoyage(g: Galaxy, input: VoyageInput & { galaxy: true }): Promise<DrawingOutcome>;
+export function runVoyage(g: Galaxy, input: VoyageInput & { systemId?: undefined; galaxy?: undefined }): Promise<DispatchOutcome>;
 export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<DispatchOutcome | DrawingOutcome> {
   // A survey flies for a planet, a drawing of a map and a shakedown's reading for a system, a delivery and customs for
-  // a moon: the role and the target must agree, and a voyage has exactly one target.
-  const given = [input.taskId !== undefined ? "moon" : null, input.planetId !== undefined ? "planet" : null, input.systemId !== undefined ? "system" : null].filter((kind) => kind !== null);
-  const wanted = input.role === "plan" ? "planet" : input.role === "map" || input.role === "shakedown" ? "system" : "moon";
-  if (given.length !== 1 || given[0] !== wanted) throw new Error(`${/^[aeiou]/.test(input.role) ? "an" : "a"} '${input.role}' voyage cannot fly for ${given.length === 1 ? `a ${given[0]}` : given.length === 0 ? "nothing" : `a ${given.join(" and a ")}`}`);
-  const target = input.systemId !== undefined ? systemTarget(g, input.systemId) : input.planetId !== undefined ? planetTarget(g, input.planetId) : moonTarget(g, input.taskId!);
+  // a moon, the plotting of a course for the galaxy: the role and the target must agree, and a voyage has exactly one target.
+  const given = [input.taskId !== undefined ? "moon" : null, input.planetId !== undefined ? "planet" : null, input.systemId !== undefined ? "system" : null, input.galaxy !== undefined ? "galaxy" : null].filter((kind) => kind !== null);
+  const wanted = input.role === "plan" ? "planet" : input.role === "map" || input.role === "shakedown" ? "system" : input.role === "course" ? "galaxy" : "moon";
+  if (given.length !== 1 || given[0] !== wanted || (input.galaxy !== undefined && input.galaxy !== true)) throw new Error(`${/^[aeiou]/.test(input.role) ? "an" : "a"} '${input.role}' voyage cannot fly for ${given.length === 1 ? (given[0] === "galaxy" ? "the galaxy" : `a ${given[0]}`) : given.length === 0 ? "nothing" : `a ${given.join(" and a ")}`}`);
+  const target = input.galaxy === true ? galaxyTarget(g) : input.systemId !== undefined ? systemTarget(g, input.systemId) : input.planetId !== undefined ? planetTarget(g, input.planetId) : moonTarget(g, input.taskId!);
   const scope = target.scope;
   const adapter = g.adapters[input.provider];
   if (!adapter) throw new Refusal(`provider '${input.provider}' is not configured`);
@@ -317,8 +350,8 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
       }
     }
     // A dropped-and-reassigned task restarts its rounds, so the readable id can repeat: suffix #2, #3, ...
-    // A voyage without a ship is named after where it happens: Fleet HQ.
-    const baseId = `${ship.id ?? "hq"}/${target.label}/${input.role}/${input.job.round}`;
+    // A voyage without a ship is named after where it happens: Fleet HQ, or the galaxy itself.
+    const baseId = target.label === null ? `galaxy/${input.role}/${input.job.round}` : `${ship.id ?? "hq"}/${target.label}/${input.role}/${input.job.round}`;
     voyageId = baseId;
     for (let n = 2; g.db.get("voyages.byId", { id: voyageId }); n++) voyageId = `${baseId}#${n}`;
     // Cargo is per trip and only a delivery carries any; a missing catalogue entry never stops the launch.
@@ -334,7 +367,7 @@ export async function runVoyage(g: Galaxy, input: VoyageInput): Promise<Dispatch
   try { input.onLaunched?.(voyageId); } catch (err) { process.stderr.write(`onLaunched callback threw for voyage ${voyageId}: ${err instanceof Error ? err.message : String(err)}
 `); }
 
-  // The overloads above say which of the two a caller gets: a ship's id for a moon or a planet, null for a system.
+  // The overloads above say which of the two a caller gets: a ship's id for a moon or a planet, null for a system or the galaxy.
   const out = { voyageId, shipId: ship.id, events: 0 } as DispatchOutcome | DrawingOutcome;
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let cost: number | undefined;

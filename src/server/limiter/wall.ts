@@ -1,19 +1,20 @@
 import type { Role } from "../../providers/adapter.js";
 import { append, appendAll } from "../../db/events.js";
-import { loadMoon, moonScope, parkVoyage, planetParkEvents, systemFailEvents } from "../dispatch.js";
+import { galaxyFailEvents, loadMoon, moonScope, parkVoyage, planetParkEvents, systemFailEvents } from "../dispatch.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { poolReadings } from "./pool.js";
 
 /**
- * The voyage that hit the wall flew for a moon (`taskId`), for a planet (`planetId`, a survey ship) or for a system
- * (`systemId`, a drawing of its map or a shakedown's reading): exactly one. Neither has a ship, so `shipId` is given
- * for the other two only.
+ * The voyage that hit the wall flew for a moon (`taskId`), for a planet (`planetId`, a survey ship), for a system
+ * (`systemId`, a drawing of its map or a shakedown's reading) or for the galaxy (`galaxy`, the plotting of a course):
+ * exactly one. The last two have no ship, so `shipId` is given for the first two only.
  */
 type EndOutOfFuelParams = {
   taskId?: string;
   planetId?: string;
   systemId?: string;
+  galaxy?: true;
   voyageId: string;
   shipId?: string;
   role: Role;
@@ -31,8 +32,9 @@ function parsedDate(value: string | undefined): number | undefined {
 }
 
 export function endOutOfFuel(g: Galaxy, p: EndOutOfFuelParams): { parked: boolean; until: string } {
-  if ([p.taskId, p.planetId, p.systemId].filter((id) => id !== undefined).length !== 1) throw new Error("a wall hit belongs to a moon, to a planet or to a system, one of the three");
-  if ((p.systemId === undefined) === (p.shipId === undefined)) throw new Error(p.systemId === undefined ? "a wall hit of a ship names the ship" : "a drawing of a map has no ship");
+  if ([p.taskId, p.planetId, p.systemId, p.galaxy].filter((id) => id !== undefined).length !== 1) throw new Error("a wall hit belongs to a moon, to a planet, to a system or to the galaxy, one of the four");
+  const shipless = p.systemId !== undefined || p.galaxy !== undefined;
+  if (shipless === (p.shipId !== undefined)) throw new Error(!shipless ? "a wall hit of a ship names the ship" : p.galaxy !== undefined ? "the plotting of a course has no ship" : "a drawing of a map has no ship");
   const now = g.now();
   const requestedReset = parsedDate(p.resetsAt);
   const readingResets = poolReadings(g, p.provider)
@@ -41,6 +43,22 @@ export function endOutOfFuel(g: Galaxy, p: EndOutOfFuelParams): { parked: boolea
   const reset = requestedReset ?? (readingResets.length > 0 ? Math.min(...readingResets) : now + 30 * 60 * 1000);
   const until = new Date(Math.max(reset, now + 60 * 1000)).toISOString();
   const exhausted = { until, voyage_id: p.voyageId, ...(p.modelFamily ? { model_family: p.modelFamily } : {}) };
+
+  if (p.galaxy !== undefined) {
+    // The plotting of a course: no place is on the events, and there is no ship to free.
+    append(g.db, { kind: "fuel.exhausted", voyage_id: p.voyageId, provider: p.provider, payload: exhausted });
+    // The second hit in a row: the plotting before this one, on the same provider, also ended at the wall.
+    const previous = g.db.all<{ id: string; status: string; provider: string }>("voyages.courseAll")
+      .filter((voyage) => voyage.id !== p.voyageId && voyage.provider === p.provider)
+      .at(-1);
+    if (previous?.status === "out_of_fuel") {
+      appendAll(g.db, () => galaxyFailEvents(g, { voyageId: p.voyageId, reason: "rate_limited", details: p.details, decisionKind: "rate_limited" }));
+      return { parked: true, until };
+    }
+    // The voyage ends and nothing else is recorded: the course is plotted after the reset.
+    append(g.db, { kind: "voyage.out_of_fuel", voyage_id: p.voyageId, payload: { reason: "out_of_fuel", details: p.details } });
+    return { parked: false, until };
+  }
 
   if (p.systemId !== undefined) {
     // A drawing of a map: the system stands where the moon stands, and there is no ship to free.

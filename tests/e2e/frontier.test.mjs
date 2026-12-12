@@ -15,10 +15,11 @@ import { systemIdFor } from "../../dist/server/commands/system.js";
 import { startStreams } from "../fixtures/waterfall.mjs";
 import { drawnWorld } from "../fixtures/map.mjs";
 import { GREEN_SUITE, scriptShakedown, shakedownReply } from "../fixtures/shakedown.mjs";
+import { courseReply, scriptCourse } from "../fixtures/course.mjs";
 
 const FAST = { server: { pollMs: 20, schedulerTickMs: 200 } };
 const fakeRoles = (c) => {
-  c.roles = { implement: ["fake"], review: ["fake"], plan: ["fake"], map: ["fake"], shakedown: ["fake"] };
+  c.roles = { implement: ["fake"], review: ["fake"], plan: ["fake"], map: ["fake"], shakedown: ["fake"], course: ["fake"] };
   c.shakedown = { suite_command: GREEN_SUITE };
 };
 async function until(fn, ms = 300000) {
@@ -51,6 +52,7 @@ test("highways: an expedition of two prospects is opened, worked and returned; t
     drawnWorld(w, first, [{ id: "a" }]); drawnWorld(w, second, [{ id: "b" }]);
     scriptShakedown(w, first, shakedownReply({ overview: "The first holds." }));
     scriptShakedown(w, second, shakedownReply({ overview: "The second holds." }));
+    scriptCourse(w, courseReply({ debrief: "Both landed.", overview: "Nothing more for now." }));
 
     await ok(x, "prospect.sight", { id: "first", title: "First", purpose: "Lay the ground." });
     await ok(x, "prospect.sight", { id: "second", title: "Second", purpose: "Build on the ground.", buildsOn: ["first"] });
@@ -94,7 +96,11 @@ test("highways: an expedition of two prospects is opened, worked and returned; t
     const owners = decided.filter((d) => d.kind === "approve_map" || d.kind === "land");
     assert.deepEqual(owners.map((d) => [d.kind, d.target_id, d.via]).sort(), [
       ["approve_map", first, "page"], ["approve_map", second, "page"], ["land", first, "page"], ["land", second, "page"]].sort());
-    assert.deepEqual(w.g.db.all("decisions.pending"), [], "no question is left open");
+    // At `highways` the return has a course plotted unasked (tests/e2e/course.test.mjs follows it); setting it is the owner's.
+    await until(() => w.g.db.all("decisions.pending").length > 0);
+    await delay(1000);   // five scheduler ticks: one course per return
+    assert.deepEqual(w.g.db.all("decisions.pending").map((d) => [d.kind, d.target_kind]), [["set_course", "galaxy"]], "the only open question is the course the return brought");
+    assert.equal(kind(x, "course.requested").length, 1);
     assert.deepEqual(kind(x, "scheduler.acted").filter((e) => e.payload.action === "open_prospect").map((e) => e.payload.prospect_id), ["first", "second"]);
 
     await x.srv.close();

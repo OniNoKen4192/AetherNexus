@@ -41,7 +41,7 @@ test("004 keeps every row of a schema-3 database and fills a planet's cargo from
   const file = oldSchemaFile(3, (raw) => copyRowsDown(w.g.db.raw, raw, 3));
   const old = new DatabaseSync(file); const events = old.prepare("SELECT * FROM events ORDER BY id").all(); old.close();
   const db = openDb(file);
-  assert.equal(schemaVersion(db.raw), "9");   // 005 to 009 run after it and change none of these rows
+  assert.equal(schemaVersion(db.raw), "10");   // 005 to 010 run after it and change none of these rows
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1), "the migration and the reducers agree byte for byte");
   rebuild(db);
   assert.equal(JSON.stringify(rawDump(db.raw), null, 1), JSON.stringify(expected, null, 1), "and a rebuild of the migrated database changes nothing");

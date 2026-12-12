@@ -17,6 +17,7 @@ import { sendSupplies, sendTransfer } from "../commands/transfer.js";
 import { resumeTraffic, stopTraffic } from "../commands/traffic.js";
 import { addSector, amendProspect, amendSector, closeSector, dropProspect, orderFrontier, showFrontier, sightProspect } from "../commands/frontier.js";
 import { openProspect, putBackProspect, setOutExpedition, showExpedition } from "../commands/expedition.js";
+import { discardCourse, plotCourse, replotCourse, setCourse, showCourse } from "../commands/course.js";
 import { loadMoon } from "../dispatch.js";
 import { Refusal } from "../errors.js";
 import { VIAS } from "../commands/via.js";
@@ -57,6 +58,11 @@ const COMMANDS: Record<string, Definition> = {
   "map.approve": { fields: { systemId: s(), text: s(true) }, run: (g, _r, i) => approveMap(g, i as Parameters<typeof approveMap>[1]) },
   "map.discard": { fields: { systemId: s() }, run: (g, _r, i) => discardMap(g, i as Parameters<typeof discardMap>[1]) },
   "map.show": { fields: { systemId: s() }, run: (g, _r, i) => ({ text: showMap(g, i["systemId"] as string) }) },
+  "course.plot": { fields: { text: s(true), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start("galaxy", ({ signal, onLaunched }) => plotCourse(g, { ...(i as { text?: string; provider?: string; override?: boolean }), signal, onLaunched })) },
+  "course.replot": { fields: { note: s(), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start("galaxy", ({ signal, onLaunched }) => replotCourse(g, { ...(i as { note: string; provider?: string; override?: boolean }), signal, onLaunched })) },
+  "course.set": { fields: { text: s(true) }, run: (g, _r, i) => setCourse(g, i as Parameters<typeof setCourse>[1]) },
+  "course.discard": { fields: {}, run: (g, _r, i) => discardCourse(g, i as Parameters<typeof discardCourse>[1]) },
+  "course.show": { fields: {}, run: (g) => ({ text: showCourse(g) }) },
   "shakedown.run": { fields: { systemId: s(), provider: s(true), override: boolean(true) }, run: (g, runner, i) => runner.start(i["systemId"] as string, ({ signal, onLaunched }) => runShakedown(g, { ...(i as { systemId: string; provider?: string; override?: boolean }), signal, onStarted: (round) => onLaunched(`${i["systemId"] as string}/shakedown/${round}`) })) },
   "shakedown.show": { fields: { systemId: s() }, run: (g, _r, i) => ({ text: showShakedown(g, i["systemId"] as string) }) },
   "sector.add": { fields: { id: s(), title: s(), goal: s() }, run: (g, _r, i) => addSector(g, i as Parameters<typeof addSector>[1]) },
@@ -97,7 +103,7 @@ const COMMANDS: Record<string, Definition> = {
     return parkStaleMoon(g, i as Parameters<typeof parkStaleMoon>[1]);
   } },
   "fleet.retire": { fields: { shipId: s(), reason: s() }, run: (g, _r, i) => { retireShip(g, i as Parameters<typeof retireShip>[1]); return { retired: true }; } },
-  "config.roles": { fields: { role: s(false, ["implement", "review", "plan", "map", "shakedown"]), order: strings() }, run: (g, _r, i) => setRoleOrder(g, i as Parameters<typeof setRoleOrder>[1]) },
+  "config.roles": { fields: { role: s(false, ["implement", "review", "plan", "map", "shakedown", "course"]), order: strings() }, run: (g, _r, i) => setRoleOrder(g, i as Parameters<typeof setRoleOrder>[1]) },
   "config.automation": { fields: { level: s() }, run: (g, _r, i) => setAutomationLevel(g, i as Parameters<typeof setAutomationLevel>[1]) },
   "decision.answer": { fields: { decisionId: { type: "integer" }, answer: s(false, ["mine", "not_mine"]) }, run: (g, _r, i) => answerQuestion(g, i as Parameters<typeof answerQuestion>[1]) },
 };
@@ -136,7 +142,7 @@ export async function runCommand(g: Galaxy, runner: VoyageRunner, name: string, 
   if (!Object.hasOwn(COMMANDS, name)) throw new UnknownCommand(`unknown command '${name}'`);
   const command = COMMANDS[name]!;
   const result = await command.run(g, runner, validate(body, command.fields));
-  if (name === "delivery.send" || name === "customs.send" || name === "survey.send" || name === "map.draw" || name === "map.redraw" || name === "map.split" || name === "shakedown.run") {
+  if (name === "delivery.send" || name === "customs.send" || name === "survey.send" || name === "map.draw" || name === "map.redraw" || name === "map.split" || name === "shakedown.run" || name === "course.plot" || name === "course.replot") {
     const answer = result as { launched: boolean; voyageId?: string; result?: unknown };
     if (answer.launched) return { status: 202, body: { voyageId: answer.voyageId! } };
     return { status: 200, body: { result: answer.result } };

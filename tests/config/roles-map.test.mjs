@@ -44,11 +44,11 @@ test("roles-map: unknown providers and non-list map values are refused", () => {
 
 test("roles-map: planning max_streams defaults, preserves values, and validates strictly", () => {
   const absent = config((c) => { delete c.planning; });
-  assert.deepEqual(normalizeConfig(absent).planning, { max_tasks: 12, max_streams: 6 });
+  assert.deepEqual(normalizeConfig(absent).planning, { max_tasks: 12, max_streams: 6, max_prospects: 20 });
   const missing = config((c) => { c.planning = { max_tasks: 7 }; });
-  assert.deepEqual(normalizeConfig(missing).planning, { max_tasks: 7, max_streams: 6 });
+  assert.deepEqual(normalizeConfig(missing).planning, { max_tasks: 7, max_streams: 6, max_prospects: 20 });
   const given = config((c) => { c.planning = { max_streams: 4 }; });
-  assert.deepEqual(normalizeConfig(given).planning, { max_tasks: 12, max_streams: 4 });
+  assert.deepEqual(normalizeConfig(given).planning, { max_tasks: 12, max_streams: 4, max_prospects: 20 });
 
   for (const value of [0, 1.5, "3"]) {
     const invalid = config((c) => { c.planning = { max_streams: value }; });
@@ -61,5 +61,5 @@ test("roles-map: planning max_streams defaults, preserves values, and validates 
 test("roles-map: default config is valid and contains map defaults", () => {
   assert.deepEqual(validateConfig(DEFAULT_CONFIG), []);
   assert.deepEqual(DEFAULT_CONFIG.roles.map, ["claude", "fake"]);
-  assert.deepEqual(DEFAULT_CONFIG.planning, { max_tasks: 12, max_streams: 6 });
+  assert.deepEqual(DEFAULT_CONFIG.planning, { max_tasks: 12, max_streams: 6, max_prospects: 20 });
 });

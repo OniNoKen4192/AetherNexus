@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { ProviderConfig } from "../../config/schema.js";
 import { program } from "../../core/programs.js";
-import { parseImplementReport, parseMapReport, parseReviewReport, parseShakedownReport, parseSurveyReport } from "../adapter.js";
+import { parseCourseReport, parseImplementReport, parseMapReport, parseReviewReport, parseShakedownReport, parseSurveyReport } from "../adapter.js";
 import type { AgentEvent, ErrorClass, Job, DispatchCtx, ProviderAdapter } from "../adapter.js";
 import { codexSessionsRoot, readCodexFuel } from "./fuel.js";
 
@@ -57,10 +57,12 @@ const modelHintOf = (specText: string): string | undefined => specText.match(/^\
 /** Only a delivery writes: customs, a survey and a map run in Codex's read-only sandbox. */
 const sandboxFor = (job: Job): string => (job.role === "implement" ? "workspace-write" : "read-only");
 /** A survey and a map always start fresh; a delivery or customs round after the first resumes its session. */
-const resumes = (job: Job): boolean => job.role !== "plan" && job.role !== "map" && job.role !== "shakedown" && Boolean(job.previousSessionId);
+/** The roles that only read and always start a fresh session: a survey, a map, a shakedown's reading, a course. */
+const readsOnly = (job: Job): boolean => job.role === "plan" || job.role === "map" || job.role === "shakedown" || job.role === "course";
+const resumes = (job: Job): boolean => !readsOnly(job) && Boolean(job.previousSessionId);
 
 function modelFor(job: Job, cfg?: ProviderConfig): string | undefined {
-  if (job.role === "plan" || job.role === "map" || job.role === "shakedown") return job.model;
+  if (readsOnly(job)) return job.model;
   const hint = modelHintOf(job.specText);
   return (hint ? cfg?.models?.[hint] : undefined) ?? cfg?.models?.["default"];
 }
@@ -176,7 +178,7 @@ export function createCodexAdapter(id: string, cfg: ProviderConfig, deps: Deps =
   const run = deps.run ?? realRun;
   const sessionsRoot = deps.sessionsRoot ?? codexSessionsRoot(process.env);
   return {
-    id, roles: ["implement", "review", "plan", "map", "shakedown"],
+    id, roles: ["implement", "review", "plan", "map", "shakedown", "course"],
     classify,
     async *dispatch(job: Job, ctx: DispatchCtx): AsyncIterable<AgentEvent> {
       /** One `codex` process from start to exit. */
@@ -238,13 +240,13 @@ export function createCodexAdapter(id: string, cfg: ProviderConfig, deps: Deps =
           yield errEvent(classification, flight.failure, fullest?.data.resets_at);
           return;
         }
-        if (job.role !== "plan" && job.role !== "map" && job.role !== "shakedown") {
+        if (!readsOnly(job)) {
           try { for (const p of changedPaths(ctx.cwd)) yield { kind: "file_changed", ts: ts(), data: { path: p } }; }
           catch (e) { yield text(`git status failed: ${e instanceof Error ? e.message : String(e)}`); }
         }
         yield* readings;
         const body = flight.body;
-        const report = job.role === "review" ? parseReviewReport(body) : job.role === "plan" ? parseSurveyReport(body) : job.role === "map" ? parseMapReport(body) : job.role === "shakedown" ? parseShakedownReport(body) : parseImplementReport(body);
+        const report = job.role === "review" ? parseReviewReport(body) : job.role === "plan" ? parseSurveyReport(body) : job.role === "map" ? parseMapReport(body) : job.role === "shakedown" ? parseShakedownReport(body) : job.role === "course" ? parseCourseReport(body) : parseImplementReport(body);
         yield { kind: "done", ts: ts(), data: { report, ...(reported ? { session_id: reported } : {}) } };
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
