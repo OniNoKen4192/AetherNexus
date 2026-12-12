@@ -6,17 +6,21 @@ What counts here: anything a note marks as open, still open, known and left, not
 
 Each line: the item, the date the note gives for it (if any), and the note it came from. Notes are in `docs/notes/`, rule files in `.claude/rules/`.
 
+## Decided by the owner on 2026-12-12, still to do
+
+- Remove the unused package `@modelcontextprotocol/sdk`: yes. The owner runs `npm uninstall @modelcontextprotocol/sdk` (a session's own rules block package removal), then checks `git diff package-lock.json` for dropped `@emnapi` entries before pushing. (`codex-adapter.md`)
+- Rename the stored words `dropped` (moon status, `moon.dropped`) and the `drop` outcome with a migration: yes, as its own change. (`still-open.md`)
+- Next after the open items: a second real project run through Nexus, with the orchestrator skill, before the Bridge panel or the repair loop.
+- Emily's collaborator access: set aside until she wants to contribute again.
+
 ## The scheduler and the rungs
 
 - `autopilot` loads as `highways` and cannot be selected. (2026-12-05; `the-map.md`)
-- `highways` draws every eligible system's map in the same pass, bounded only by flight slots; `scheduler.max_concurrent_systems` limits only how many prospects of an expedition are open at once (since 2026-12-10), and systems created by hand are not counted. Open, for the owner. (2026-12-05; `the-map.md`)
-- Raising the rung to `highways` warns about deliveries only, not about the maps it will draw. (2026-12-05, whole-branch review; `the-map.md`)
+- Raising the rung to `highways` warns about deliveries only, not about the maps it will draw. (2026-12-05, whole-branch review; `the-map.md`) Left on 2026-12-12: the warning is on the Bridge page, which is temporary, and it needs a count from the server of the maps a pass would draw.
 
 ## The map
 
 - The Bridge's fuel line for Fleet HQ shows whenever a drawing is on offer and the pool is low, also at `manual`, for a hand system and after a discard, and then replaces `map rejected: …`. (2026-12-05, whole-branch review; `the-map.md`)
-- A map may give a stream a territory inside paths no task may touch (`.nexus/**`, `**`), which costs one survey before the plan check refuses the tasks. (2026-12-05, whole-branch review; `the-map.md`)
-- `nexus map show --out` into the repository writes with no `tree.written`, so a voyage flying in another system asks its main-tree question. (2026-12-05, whole-branch review; `the-map.md`)
 - The Bridge has no `Send anyway` for a drawing waiting on fuel (`--override` is CLI only). (2026-12-05, whole-branch review; `the-map.md`)
 - A crash inside `assignPlanet` between the event and the worktree is not repaired by finishing an approval (older behaviour). (2026-12-05, whole-branch review; `the-map.md`)
 - Not checked, because only the orchestrator can judge it: a mission that leans on a stream it does not depend on. (2026-12-09; `stream-provides.md`)
@@ -30,7 +34,6 @@ Each line: the item, the date the note gives for it (if any), and the note it ca
 - A status line inside an ignored BRIEF block still counts for a plain map. (2026-12-11, task reviews; `frontier-split.md`)
 - Fleet HQ's line and the Bridge say nothing of a standing split unless a split map waits (only the terminal's `split standing` line does). (2026-12-11, whole-branch review; `frontier-split.md`)
 - In a prospect's prompt "the brief" names both the purpose to be cut and the block to write. (2026-12-11, whole-branch review; `frontier-split.md`)
-- An empty `Reason:` prints `(suggested: )`. (2026-12-11, whole-branch review; `frontier-split.md`)
 - `mapView` reads the map events twice per call. (2026-12-11, whole-branch review; `frontier-split.md`)
 
 ## The frontier and expeditions
@@ -38,10 +41,7 @@ Each line: the item, the date the note gives for it (if any), and the note it ca
 - No later expedition can take a system whose prospect was put back after opening back in yet (set-out takes only prospects on the frontier), so it stays the owner's by hand. (2026-12-11; `frontier-review.md`)
 - Nothing on the Bridge or in `hq_line` says a system was put back. (2026-12-11; `frontier-review.md`)
 - A test that appends `prospect.opened` for a prospect in no expedition makes its system read as put back. (2026-12-11; `frontier-review.md`)
-- Known and left: `decision answer` on a `land` decision refuses with a map message. (2026-12-11; `frontier-review.md`)
 - Known and left: a sector or prospect whose id is `none` cannot be named in `prospect amend`. (2026-12-11; `frontier-review.md`)
-- Known and left: `isFrontierEvent` in `web/src/frontier.ts` is used by nothing. (2026-12-11; `frontier-review.md`)
-- Known and left: putting back a prospect that another member builds on leaves that member waiting with nothing in the waiting list. (2026-12-11; `frontier-review.md`)
 
 ## The course
 
@@ -50,9 +50,6 @@ From the task reviews (2026-12-11; `the-course.md`):
 - A wrapped step refusal drops the original `details`.
 - A due return is written by `setCourse`'s settle step even when the set then refuses.
 - Under a stop `course_actions` is `[]` although `course.discard` is not refused.
-- `plotting the course failed: backend_failure` shows a stored identifier.
-- `nexus course show --out` into the repository writes with no `tree.written`.
-- `showCourse`'s text ends with an empty `=== QUESTIONS ===` block.
 - The snapshot computes `courseView` about four times.
 - A missing `Purpose:` or `Goal:` gives two findings (shape and dry run).
 - A failed flight between two check rejections does not break "in a row".
@@ -64,11 +61,8 @@ From the task reviews (2026-12-11; `the-course.md`):
 Still open from the whole-branch review (2026-12-11; `the-course.md`):
 
 - In the snapshot the fuel line replaces every other course line at `highways`.
-- An expedition that returns while a course is being plotted does not make that course stale, so its debrief comes one course later.
 - After this piece is merged a galaxy at `highways` whose newest expedition returned earlier gets one plotting unasked.
 - A plotting that fails before launch is reported twice and then left until the state changes.
-- `plotting the course failed: …` shows stored identifiers (`rate_limited`, `stale`, `timeout`).
-- The `set_course` decision's reasoning prints zero counts.
 - Two processes plotting at the same instant could compute the same round.
 - The terminal's line after a course's main-tree answer is covered by a server test, not through the CLI.
 
@@ -100,14 +94,13 @@ Not verified (2026-12-12; `orchestrator.md`):
 - Verification runs once (a ship checks its own task's tests, and the project's full suite runs once per task at review, one at a time on the machine) is the owner's decision and is not built into AetherNexus yet. (2026-12-02; `verification-runs-once.md`)
 - Open: where AetherNexus runs that one full check (customs or the dock). (2026-12-02; `verification-runs-once.md`)
 - Open: a cap on concurrent local verification separate from `scheduler.max_concurrent_ships`. (2026-12-02; `verification-runs-once.md`)
-- Open: `tests/e2e/fuel.test.mjs:363` fails under the suite's own load at default parallelism (seen again 2026-12-05, with `tests/http/cargo-lore.test.mjs:12` timing out at 30 s in another run; both pass alone). (`verification-runs-once.md`)
-- `tests/server/shakedown-recovery.test.mjs:48` failed once in the full suite under load (its "dead" pid read as alive) and passes alone. (2026-12-11; `frontier-split.md`)
+- Open: `tests/e2e/fuel.test.mjs:363` fails under the suite's own load at default parallelism (seen again 2026-12-05, with `tests/http/cargo-lore.test.mjs:12` timing out at 30 s in another run; both pass alone). (`verification-runs-once.md`) Its waits were lengthened on 2026-12-12 (`open-items-1.md`); whether that is enough under load is not confirmed.
+- `tests/http/pid-reuse.test.mjs` skips its three stranger tests, with the reason, when the system gives no answer about a process's start time after four tries (a loaded Windows CI runner, 2026-12-12). A run where they are skipped has not shown that a reused pid reads as dead. (`open-items-1.md`)
 - Not covered by the tests' guard against real adapters: a child started with an environment that drops the variable, and a bare `node --test <file>` on a test that does not import the helpers. (`.claude/rules/tests.md`)
 - Not covered by starting programs by full path: `codex`, which is npm's `codex.cmd` and goes through a shell from the ship's worktree. (2026-12-10; `.claude/rules/programs-and-pids.md`)
 
 ## Wording and stored words
 
-- The stored words `dropped` (moon status, `moon.dropped`) and the `drop` outcome are in the log and need a migration. (`still-open.md`)
 - The legacy class `freighter` survives only in old `ship.registered` events. (`still-open.md`)
 - Not given flight words: diagnostic park reasons (`backend_failure`, `audit_violations`, …), the verdicts, the Activity tab's event names. (2026-12-08; `shown-words.md`)
 
@@ -120,7 +113,6 @@ Not verified (2026-12-12; `orchestrator.md`):
 
 ## Packages
 
-- `@modelcontextprotocol/sdk` is no longer imported by anything and is still in `package.json` (removing a package is the owner's to do). (2026-12-09; `codex-adapter.md`)
 
 ## Live checks: not flown, or one sample
 
@@ -131,6 +123,8 @@ Not verified (2026-12-12; `orchestrator.md`):
 - Split drawing: run once on 2026-12-11 on the Claude SDK provider (one sample); Codex has not drawn a split. (`frontier-split.md`)
 - Course: run once on 2026-12-11 on the Claude SDK provider (one sample); a debrief, a replot and Codex have not been flown live. (`the-course.md`)
 - Codex adapter: one delivery with a real write on 2026-12-09 on 0.153.4; a resumed round, a wall hit and an abort have not been flown live. (`.claude/rules/codex.md`)
+- Cargo lore: the 8 s model deadline has never been tested live (pinned 2026-11-29). To be tried during the next real project: turn `cargo_lore` on there, watch for `cargo.lore_recorded` against attempts that ran out of time, and raise the deadline if real replies miss it. (`cargo-lore.md`, `docs/CARGO-LORE.md`)
+- The orchestrator skill: `/nexus-hq` has not been used in a real Claude Code session; the next real project is its first use. (`orchestrator.md`)
 
 ## Ideas for later
 
