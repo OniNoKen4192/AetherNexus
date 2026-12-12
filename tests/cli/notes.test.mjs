@@ -93,3 +93,24 @@ test("system show prints the newest note's first line", () => {
     assert.equal(lines[at + 1], `newest note: the store contract is missing (nexus notes ${w.systemId})`);
   } finally { w.cleanup(); }
 });
+
+test("notes --galaxy lists only the galaxy's own notes, and takes no id with it", () => {
+  const w = setup();
+  try {
+    good(w.dir, "note", "add", w.systemId, "--text", "one system");
+    good(w.dir, "note", "add", "--galaxy", "--text", "everything");
+    assert.deepEqual(notes(w.dir, "--galaxy").map((note) => note.text), ["everything"]);
+    refused(w.dir, `give either an id or --galaxy, not both (got '${w.systemId}' and --galaxy)`, "notes", w.systemId, "--galaxy");
+  } finally { w.cleanup(); }
+});
+
+test("system show cuts a long first line of the newest note to one terminal line", () => {
+  const w = setup();
+  try {
+    good(w.dir, "note", "add", w.systemId, "--text", "x".repeat(150));
+    const line = good(w.dir, "system", "show", w.systemId).split("\n").find((l) => l.startsWith("newest note: "));
+    assert.equal(line, `newest note: ${"x".repeat(99)}… (nexus notes ${w.systemId})`);
+    good(w.dir, "note", "add", w.systemId, "--text", "y".repeat(100));
+    assert.match(good(w.dir, "system", "show", w.systemId), new RegExp(`^newest note: ${"y".repeat(100)} \\(nexus`, "m"));
+  } finally { w.cleanup(); }
+});

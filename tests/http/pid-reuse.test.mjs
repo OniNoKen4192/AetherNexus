@@ -27,11 +27,22 @@ async function stranger() {
     child.kill();
   }
 }
+// Four children and still no answer (seen on a loaded Windows CI runner, 2026-12-12: 41 s without one): the system
+// is too busy to say when a process started, so nothing about a stranger can be shown here. The test is skipped with
+// that reason; it never passes on the fallback, and an answer that is wrong still fails it. Only on Windows, where the
+// answer comes from a PowerShell start: anywhere else no answer means the question itself is broken, and that fails.
+function unanswered(t, child) {
+  if (processStartedAt(child.pid) !== null) return false;
+  assert.equal(process.platform, "win32", "the system gave no answer about when a process started");
+  t.skip("the system gave no answer about when a process started");
+  return true;
+}
 const AN_HOUR_AGO = () => new Date(Date.now() - 3_600_000).toISOString();
 
-test("a pid recorded before the process that now holds it started is not alive", async () => {
+test("a pid recorded before the process that now holds it started is not alive", async (t) => {
   const child = await stranger();
   try {
+    if (unanswered(t, child)) return;
     assert.equal(pidAlive(child.pid), true, "with no record time, a process with this pid exists");
     const started = processStartedAt(child.pid);
     assert.ok(started !== null && Math.abs(started - Date.now()) < 60_000, `the system reports when the process started (${started})`);
@@ -54,10 +65,11 @@ test("no answer about a process is asked again after a minute; an answer is kept
   assert.deepEqual(asked, [pid, pid]);
 });
 
-test("a server lock whose pid went to another program is replaced; a lock a live server wrote still refuses", async () => {
+test("a server lock whose pid went to another program is replaced; a lock a live server wrote still refuses", async (t) => {
   const x = await startWorld();
   const child = await stranger();
   try {
+    if (unanswered(t, child)) return;
     await x.srv.close();
     const lockFile = path.join(x.w.g.paths.nexusDir, "server.json");
     fs.writeFileSync(lockFile, JSON.stringify({ pid: child.pid, port: 7341, started: AN_HOUR_AGO() }));
@@ -70,10 +82,11 @@ test("a server lock whose pid went to another program is replaced; a lock a live
   } finally { child.kill(); await x.close(); }
 });
 
-test("a ship whose pid went to another program reads as stale and can be set adrift", async () => {
+test("a ship whose pid went to another program reads as stale and can be set adrift", async (t) => {
   const x = await startWorld();
   const child = await stranger();
   try {
+    if (unanswered(t, child)) return;
     const moon = loadMoon(x.w.g, "T1"), scope = moonScope(x.w.g, moon);
     const ship = idleShip(x.w.g.db);
     append(x.w.g.db, { kind: "moon.gated", ...scope, payload: { baseline_sha: "x" } });

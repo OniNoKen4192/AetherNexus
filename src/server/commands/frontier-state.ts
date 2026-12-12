@@ -123,7 +123,14 @@ export function expeditionView(g: Galaxy): ExpeditionView | null {
   });
   const landed = prospects.filter((prospect) => prospect.put_back === null && prospect.state === "landed").length;
   const waiting_on_owner = expedition.status === "returned" ? [] : prospects.flatMap((prospect) => {
-    if (prospect.put_back !== null || prospect.system_id === null) return [];
+    if (prospect.put_back !== null) return [];
+    // A member that builds on one the owner put back can never open while it stays in the expedition: nothing else
+    // would say so, and the expedition would wait for ever.
+    const gone = prospects.find((other) => other.put_back !== null && prospect.waits_for.includes(other.id));
+    // Put back before it was opened, it is on the frontier again and cannot open while this expedition is out. Put back
+    // after, its system is still there and the owner may see it through by hand; landing it lets the member open.
+    if (gone) return [`${prospect.title} builds on ${gone.title}, which was put back: ${gone.system_id === null ? "" : `land ${gone.title} by hand, or `}put ${prospect.title} back too`];
+    if (prospect.system_id === null) return [];
     const system = g.db.get<SystemRow>("systems.byId", { id: prospect.system_id });
     if (!system) return [];
     // A landing on record whose branch has not moved is the owner's to finish, and what builds on it waits for that.

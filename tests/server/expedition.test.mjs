@@ -214,7 +214,7 @@ test("a prospect put back after opening is not counted while the expedition is o
   const systemBefore = { ...w.g.db.get("systems.byId", { id: w.systemId }) };
   assert.deepEqual(putBackProspect(w.g, { id: "p1", note: "  not this time  " }), { id: "p1", expeditionId: "E-1", returned: false });
   const view = expeditionView(w.g);
-  assert.equal(view.line, "expedition E-1: 0 of 2 landed");
+  assert.equal(view.line, "expedition E-1: 0 of 2 landed; waiting for you: Title p2 builds on Title p1, which was put back: land Title p1 by hand, or put Title p2 back too");
   assert.equal(view.landed, 0);
   assert.deepEqual(view.prospects[0], { id: "p1", title: "Title p1", state: "opened", system_id: w.systemId, put_back: "not this time", waits_for: [] });
   assert.equal(frontierView(w.g).frontier.some((entry) => entry.id === "p1"), false);
@@ -330,4 +330,17 @@ test("a stale request to land reads as a shakedown to run again, and at highways
   w.g.config.automation.level = "highways";
   assert.deepEqual(expeditionView(w.g).waiting_on_owner, [], "the fleet runs it again by itself");
   finish(w);
+});
+
+test("a member that builds on a prospect that was put back is the owner's to settle, and says so", async () => {
+  const w = await sentWorld(["one", "two", "three"]);
+  try {
+    const title = (id) => expeditionView(w.g).prospects.find((p) => p.id === id).title;
+    assert.deepEqual(expeditionView(w.g).waiting_on_owner, []);
+    putBackProspect(w.g, { id: "one", note: "not now" });
+    const view = expeditionView(w.g);
+    assert.equal(view.status, "out");
+    assert.deepEqual(view.waiting_on_owner, [`${title("two")} builds on ${title("one")}, which was put back: put ${title("two")} back too`]);
+    assert.match(view.line, /; waiting for you: .* builds on .*, which was put back: put .* back too$/);
+  } finally { w.cleanup(); }
 });

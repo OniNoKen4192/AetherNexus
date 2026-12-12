@@ -45,7 +45,3 @@ export function moved(order: string[], id: string, by: -1 | 1): string[] {
   [result[index], result[next]] = [result[next]!, result[index]!];
   return result;
 }
-
-export function isFrontierEvent(kind: string): boolean {
-  return ["sector.", "prospect.", "frontier.", "expedition."].some((prefix) => kind.startsWith(prefix));
-}

@@ -12,7 +12,7 @@ export const WORDS: Record<"moon" | "voyage" | "ship" | "role" | "reason" | "pro
     audited: "awaiting customs",
     reviewing: "in customs",
     merged: "docked",
-    dropped: "delivery cancelled",
+    delivery_cancelled: "delivery cancelled",
     awaiting_pickup: "cargo awaiting pickup",
   },
   voyage: { working: "in flight", cleared: "cleared customs", superseded: "stood down" },

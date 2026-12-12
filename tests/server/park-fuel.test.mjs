@@ -134,7 +134,7 @@ test("26. refusal wording says cargo awaits pickup and adrift means a reply is n
   const awaiting = await worldWithMoon("wall", (c) => config(c));
   try {
     assert.equal((await sendDelivery(awaiting.g, { taskId: "T1" })).moonStatus, "awaiting_pickup");
-    assert.throws(() => replyMoon(awaiting.g, { taskId: "T1", note: "try again" }), /only an adrift or quarantined moon can be replied to$/);
+    assert.throws(() => replyMoon(awaiting.g, { taskId: "T1", note: "try again" }), /cargo awaits pickup and nobody stopped its ship — only an adrift or quarantined moon, or one whose ship was recalled, can be replied to$/);
   } finally { awaiting.cleanup(); }
 });
 

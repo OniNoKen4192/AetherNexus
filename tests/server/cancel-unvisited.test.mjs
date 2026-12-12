@@ -40,7 +40,7 @@ test("1. an emitted moon can be cancelled without deleting its spec", async () =
     const cleared = w.g.db.get("moons.byId", { id: result.moonId });
     assert.deepEqual([cleared.body_status, cleared.task_id], ["barren", null]);
     const kinds = w.g.db.all("events.byAssignment", { assignment_id: assignmentId }).map(rowToEvent).map((event) => event.kind);
-    assert.deepEqual(kinds.slice(-2), ["moon.dropped", "moon.cleared"]);
+    assert.deepEqual(kinds.slice(-2), ["delivery.cancelled", "moon.cleared"]);
     assert.equal(fs.readFileSync(spec, "utf8"), content);
     stable(w);
   } finally { w.cleanup(); }
@@ -166,7 +166,7 @@ test("9. cancelling an emitted moon resolves its pending decision with drop", as
     const decision = w.g.db.all("decisions.pendingByTarget", { target_id: "T1" }).at(-1);
     assert.deepEqual(availableActions(w.g, "T1", { ownPid: process.pid }), ["answer", "cancel_delivery"]);
     cancelDelivery(w.g, { taskId: "T1" });
-    assert.equal(w.g.db.get("decisions.byId", { id: decision.id }).outcome, "drop");
+    assert.equal(w.g.db.get("decisions.byId", { id: decision.id }).outcome, "delivery_cancelled");
     stable(w);
   } finally { w.cleanup(); }
 });

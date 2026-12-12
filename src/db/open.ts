@@ -57,6 +57,10 @@ function migrate(raw: DatabaseSync): void {
   raw.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   const cur = Number((raw.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as Row | undefined)?.["value"] ?? 0);
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => /^\d{3}\.sql$/.test(f)).sort();
+  // A file a newer build has migrated holds words and tables this build does not know (011 renamed stored words): writing
+  // to it would leave a command half done. Refuse to open it at all.
+  const newest = Number(files[files.length - 1]?.slice(0, 3) ?? 0);
+  if (cur > newest) throw new Error(`this database is at schema ${cur}, newer than this build knows (${newest}): it was opened by a newer nexus — update this one, and restart a running 'nexus serve'`);
   for (const f of files) {
     const n = Number(f.slice(0, 3)); if (n <= cur) continue;
     raw.exec("BEGIN IMMEDIATE");

@@ -39,7 +39,7 @@ test("while the question is pending, inspect, dock, launch and reply refuse; dro
   assert.throws(() => replyMoon(w.g, { taskId: "T1", note: "n" }), re);
   assert.equal(w.g.db.all("decisions.pending").length, 2, "refusals changed nothing");
   cancelDelivery(w.g, { taskId: "T1" });
-  const row = w.g.db.get("decisions.byId", { id }); assert.equal(row.status, "resolved"); assert.equal(row.outcome, "drop");
+  const row = w.g.db.get("decisions.byId", { id }); assert.equal(row.status, "resolved"); assert.equal(row.outcome, "delivery_cancelled");
   assert.equal(w.g.db.all("decisions.pending").length, 0);
   settle(w);
 });

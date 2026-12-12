@@ -426,3 +426,19 @@ test("a plain map with a stream after an ignored split block keeps that stream",
   const text = `${mapReply({ streams: [mapStream("a")] })}\n=== SPLIT ===\nKeep: a\nReason: r\n${mapStream("b")}\n`;
   assert.deepEqual(ids(parseMap(text)), ["a", "b"]); assert.deepEqual(check(text), []);
 });
+
+test("a territory inside paths no task may touch is a finding; one that only also covers such paths is not", () => {
+  const excluded = [".nexus/**", "src/secrets/**", "package.json"];
+  assert.deepEqual(one(mapStream("a", { territory: [".nexus/**"] }), { excluded }), ["a: territory entry '.nexus/**' is inside paths no task may touch (.nexus/**)"]);
+  assert.deepEqual(one(mapStream("a", { territory: ["src/secrets/keys/*.ts"] }), { excluded }), ["a: territory entry 'src/secrets/keys/*.ts' is inside paths no task may touch (src/secrets/**)"]);
+  assert.deepEqual(one(mapStream("a", { territory: ["package.json"] }), { excluded }), ["a: territory entry 'package.json' is inside paths no task may touch (package.json)"]);
+  for (const territory of [["**"], ["src/**"], ["src/a/**", "docs/**"], ["package.json5"]]) assert.deepEqual(one(mapStream("a", { territory }), { excluded }), [], territory.join());
+  assert.deepEqual(one(mapStream("a", { territory: [".nexus/**"] })), [], "no exclusions given: nothing to refuse");
+  // An exclusion of one folder level leaves the folders beneath it open, so a territory over the whole folder can hold a task.
+  for (const territory of [["docs/**"], ["docs/*/**"], ["docs/guide/**"]]) assert.deepEqual(one(mapStream("a", { territory }), { excluded: ["docs/*", "**/*.env"] }), [], territory.join());
+  // The exclusions of a default config are plain folders and files: only a territory under one of them is refused.
+  const usual = [".nexus/specs", ".nexus/plans", "docs/nexus/manifest.md"];
+  assert.deepEqual(one(mapStream("a", { territory: [".nexus/specs/**"] }), { excluded: usual }), ["a: territory entry '.nexus/specs/**' is inside paths no task may touch (.nexus/specs)"]);
+  assert.deepEqual(one(mapStream("a", { territory: [".nexus/plans/old/*.md"] }), { excluded: usual }), ["a: territory entry '.nexus/plans/old/*.md' is inside paths no task may touch (.nexus/plans)"]);
+  for (const territory of [[".nexus/**"], [".nexus/s*/**"], ["docs/**"], ["*.md"]]) assert.deepEqual(one(mapStream("a", { territory }), { excluded: usual }), [], territory.join());
+});

@@ -10,6 +10,7 @@ import { pidAlive } from "../lock.js";
 import { pendingTreeDecision } from "./decision.js";
 import { dependencyState } from "./deps.js";
 import { repliedSincePark } from "./delivery.js";
+import { shipRecalled } from "./park.js";
 import { unrecordedReturn } from "./customs.js";
 import { showSystem, type HqView, type MapAction, type PlanetView } from "./system.js";
 import type { SystemAction } from "./system.js";
@@ -328,7 +329,7 @@ function usualActions(g: Galaxy, taskId: string, ctx: OwnerCtx): Action[] {
   if (moon.status === "adrift" || moon.status === "quarantined") {
     return ["reply", "cancel_delivery", ...(repliedSincePark(g, moon.assignment_id) ? ["send" as const] : [])];
   }
-  if (moon.status === "awaiting_pickup") return ["send", "cancel_delivery"];
+  if (moon.status === "awaiting_pickup") return ["send", ...(shipRecalled(g, moon) ? ["reply" as const] : []), "cancel_delivery"];
   return [];
 }
 

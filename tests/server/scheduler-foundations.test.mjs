@@ -14,7 +14,7 @@ test("moon-only park transitions include scheduler failure states and re-parks",
   assert.equal(nextMoonStatus("adrift", "moon.adrift", "T1"), "adrift");
   assert.equal(nextMoonStatus("quarantined", "moon.adrift", "T1"), "quarantined");
   assert.throws(() => nextMoonStatus("merged", "moon.adrift", "T1"), TransitionRefused);
-  assert.throws(() => nextMoonStatus("dropped", "moon.adrift", "T1"), TransitionRefused);
+  assert.throws(() => nextMoonStatus("delivery_cancelled", "moon.adrift", "T1"), TransitionRefused);
 });
 
 test("parkMoonOnly parks an emitted moon and opens an adrift decision", async () => {

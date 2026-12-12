@@ -11,7 +11,7 @@ const MOON_WORDS: Record<string, string> = {
   audited: "awaiting customs",
   reviewing: "in customs",
   merged: "docked",
-  dropped: "delivery cancelled",
+  delivery_cancelled: "delivery cancelled",
   awaiting_pickup: "cargo awaiting pickup",
 };
 
@@ -76,6 +76,9 @@ export const shipStatusWord = (status: unknown): string => word(SHIP_WORDS, stat
 export const roleWord = (role: unknown): string => word(ROLE_WORDS, role);
 /** A park reason or a decision kind. One typed by a person has no underscores and is shown as typed. */
 export const reasonWord = (reason: unknown): string => word(REASON_WORDS, reason);
+
+/** A line that starts with a stored reason ("backend_failure", "rate_limited: …"): the reason in words, the rest as it is. */
+export const reasonLine = (text: string): string => text.replace(/^[a-z]+(?:_[a-z]+)+(?=$|:)/, (stored) => reasonWord(stored));
 
 /** A prospect's state as the reads give it (`prospectState`). */
 export const prospectStateWord = (state: unknown): string => word(PROSPECT_WORDS, state);

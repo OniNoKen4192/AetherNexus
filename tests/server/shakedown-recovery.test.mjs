@@ -1,7 +1,7 @@
 // A shakedown round cut short: each test appends the events a process that died left behind (its owner pid is that of
 // a child process that has finished) and then runs the shakedown, or lets the scheduler's two commands end the round.
 import { test } from "node:test"; import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { pidAlive } from "../../dist/server/lock.js";
 import { deliveredWorld, shakedownReply, GREEN_SUITE } from "../fixtures/shakedown.mjs";
 import { append, rowToEvent } from "../../dist/db/events.js";
 import { rebuild, dumpProjections } from "../../dist/db/rebuild.js";
@@ -12,7 +12,9 @@ import { hqWorktree } from "../../dist/server/commands/transfer.js";
 import { stopTraffic } from "../../dist/server/commands/traffic.js";
 import { suiteBusy, suiteWorktree } from "../../dist/server/suite.js";
 
-const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
+// A pid no process holds. The pid of a process that has just exited is not one: under the full suite the system hands
+// it to another process within moments, and the "dead" owner then reads as alive (seen 2026-12-11).
+const deadPid = () => { for (let pid = 2_000_000_001; ; pid += 4) if (!pidAlive(pid)) return pid; };
 const maxId = (w) => w.g.db.get("events.maxId").id;
 const since = (w, id) => w.g.db.all("events.since", { id }).map(rowToEvent);
 const NOISE = new Set(["voyage.event", "fuel.reading"]);

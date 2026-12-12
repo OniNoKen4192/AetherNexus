@@ -94,7 +94,7 @@ const USAGE = `usage: nexus [--json] <command>
   traffic stop <id> [--note <text>] | --all [--note <text>]
   traffic resume <id> | --all
   note add <id> | --galaxy (--text <t> | --file <path>)   write the orchestrator's note on a place into the log
-  notes [<id>]                                   the notes on a place and the places inside it, newest first
+  notes [<id> | --galaxy]                        the notes on a place and the places inside it, newest first
   status [<system-id>]
   events [--follow] [--since <id>] [--moon <id>]
   fleet [retire <ship-id> --reason <r>]
@@ -315,8 +315,9 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     return out(r, () => eventsTable(r));
   }
   if (c0 === "notes") {
+    if (o.galaxy && c1 !== undefined) throw new Refusal(`give either an id or --galaxy, not both (got '${c1}' and --galaxy)`);
     const place = c1 === undefined ? undefined : placeTarget(g, c1, "");
-    const r = listNotes(g, place === undefined ? {} : { target: place.kind, id: place.id });
+    const r = listNotes(g, o.galaxy ? { target: "galaxy" } : place === undefined ? {} : { target: place.kind, id: place.id });
     return out(r, () => r.length === 0 ? "no notes" : r.map((note) => [`[${note.ts}] ${notePlace(g, note)} (via ${note.via})`, ...note.text.split("\n").map((line) => `  ${line}`)].join("\n")).join("\n\n"));
   }
   if (c0 === "frontier" && c1 === undefined) return out(frontierView(g), () => showFrontier(g));
@@ -347,7 +348,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       return out(r, () => {
         const newest = listNotes(g, { target: "system", id: String(r.system["id"]) })[0];
         const lines = waterfallLines({ ...r, systemId: String(r.system["id"]) }).flatMap((line) => line.startsWith("Fleet HQ: ") && newest
-          ? [line, `newest note: ${newest.text.split("\n", 1)[0]} (nexus notes ${String(r.system["id"])})`] : [line]);
+          ? [line, `newest note: ${shortLine(newest.text)} (nexus notes ${String(r.system["id"])})`] : [line]);
         return [...stopLines(stops), `${r.system["id"]}  ${r.system["title"]}`, ...r.planets.map((p) => `  ${p["id"]}  ${p["name"]}  moons: ${p.moons.length}`), ...lines].join("\n");
       });
     }
@@ -417,8 +418,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "map show": {
       const text = showMap(g, need(rest[0], "<system-id>"));
       if (o.out !== undefined) {
-        const target = need(o.out, "--out");
-        fs.writeFileSync(target, text, "utf8");
+        const target = writeOut(g, need(o.out, "--out"), text);
         return out({ path: target }, () => `map written to ${target}`);
       }
       return out({ text }, () => text);
@@ -435,11 +435,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "shakedown show": {
       const text = showShakedown(g, need(rest[0], "<system-id>"));
       if (o.out !== undefined) {
-        const target = need(o.out, "--out");
-        const absolute = path.resolve(target);
-        const relative = path.relative(path.resolve(g.repoRoot), absolute);
-        if (relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) append(g.db, { kind: "tree.written", payload: { paths: [relative.replaceAll("\\", "/")] } });
-        fs.writeFileSync(target, text, "utf8");
+        const target = writeOut(g, need(o.out, "--out"), text);
         return out({ path: target }, () => `shakedown written to ${target}`);
       }
       return out({ text }, () => text);
@@ -484,8 +480,7 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     case "course show": {
       const text = showCourse(g);
       if (o.out !== undefined) {
-        const target = need(o.out, "--out");
-        fs.writeFileSync(target, text, "utf8");
+        const target = writeOut(g, need(o.out, "--out"), text);
         return out({ path: target }, () => `course written to ${target}`);
       }
       return out({ text }, () => text);
@@ -654,12 +649,29 @@ function trafficTarget(g: Galaxy, id: string | undefined, all: boolean, action: 
   return placeTarget(g, need(id, "<id> or --all"), ` to ${action}`);
 }
 
+/**
+ * `--out <path>`: write a read's text to a file. A file inside the repository is a change to the main tree the server
+ * made itself, so it is put on record first (`tree.written`) and no voyage in flight asks the owner about it.
+ */
+function writeOut(g: Galaxy, target: string, text: string): string {
+  const relative = path.relative(path.resolve(g.repoRoot), path.resolve(target));
+  if (relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) append(g.db, { kind: "tree.written", payload: { paths: [relative.replaceAll("\\", "/")] } });
+  fs.writeFileSync(target, text, "utf8");
+  return target;
+}
+
 /** What an id names: a system, a planet, or a moon by its task id. `toDo` ends the refusal (" to stop", " to note", or nothing). */
 function placeTarget(g: Galaxy, value: string, toDo: string): { kind: "system" | "planet" | "moon"; id: string } {
   if (g.db.get("systems.byId", { id: value })) return { kind: "system", id: value };
   if (g.db.get("planets.byId", { id: value })) return { kind: "planet", id: value };
   if (g.db.get("moons.byTask", { task_id: value })) return { kind: "moon", id: value };
   throw new Refusal(`nothing called '${value}'${toDo}`);
+}
+
+/** A note's first line, cut to fit one line of a terminal. */
+function shortLine(text: string): string {
+  const first = text.split("\n", 1)[0]!;
+  return first.length > 100 ? `${first.slice(0, 99).trimEnd()}…` : first;
 }
 
 /** A note's place in words, as a ground stop names its own. */

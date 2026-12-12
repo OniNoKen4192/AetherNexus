@@ -209,7 +209,8 @@ export function recordCourse(g: Galaxy, voyageId: string): CourseResult {
     if (courseView(g).status === "plotting") throw new Refusal(`the course has moved on: the plotting '${voyageId}' is not recorded`);
     const counts = { sighted: parsed.prospects.filter((p) => !g.db.get("prospects.byId", { id: p.id })).length,
       changed: parsed.prospects.filter((p) => g.db.get("prospects.byId", { id: p.id })).length, dropped: parsed.drops.length, expedition: parsed.expedition?.prospects.length ?? 0 };
-    const held = [`${counts.sighted} new prospect${counts.sighted === 1 ? "" : "s"}`, `${counts.changed} changed`, `${counts.dropped} dropped`, `an expedition of ${counts.expedition}`].join(", ");
+    const held = [counts.sighted ? `${counts.sighted} new prospect${counts.sighted === 1 ? "" : "s"}` : "", counts.changed ? `${counts.changed} changed` : "", counts.dropped ? `${counts.dropped} dropped` : "",
+      counts.expedition ? `an expedition of ${counts.expedition}` : ""].filter(Boolean).join(", ") || "changes to sectors or the order only";
     return [{ kind: "course.plotted", voyage_id: voyageId, payload: { voyage_id: voyageId, round: voyage.round,
       ...(expeditionId ? { expedition_id: expeditionId, facts } : {}), ...(parsed.debrief ? { debrief: parsed.debrief } : {}), overview: parsed.overview,
       sectors: parsed.sectors, prospects: parsed.prospects, drops: parsed.drops, order: parsed.order, expedition: parsed.expedition, notes } },

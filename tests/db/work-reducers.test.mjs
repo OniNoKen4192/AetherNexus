@@ -73,12 +73,12 @@ test("REJECT -> quarantined + decision; drop -> dropped then moon.cleared -> bar
   append(db, { kind: "voyage.quarantined", ...base, voyage_id: vi, payload: {} });
   append(db, { kind: "decision.opened", ...base, payload: { kind: "reject", target_kind: "moon", target_id: "T1", reasoning: "no" } });
   const d = db.all("decisions.pending")[0]; assert.equal(d.kind, "reject"); assert.equal(d.reasoning, "no");
-  append(db, { kind: "decision.resolved", ...base, payload: { decision_id: d.id, outcome: "drop", human_note: "" } });
+  append(db, { kind: "decision.resolved", ...base, payload: { decision_id: d.id, outcome: "delivery_cancelled", human_note: "" } });
   assert.equal(db.all("decisions.pending").length, 0);
   assert.throws(() => append(db, { kind: "decision.resolved", ...base, payload: { decision_id: d.id, outcome: "retry", human_note: "again" } }), new RegExp(`decision ${d.id} is 'resolved'`));
-  assert.equal(db.get("decisions.byId", { id: d.id }).outcome, "drop");
-  append(db, { kind: "moon.dropped", ...base, payload: {} });
-  assert.equal(db.get("moons.byId", { id: moon }).status, "dropped");
+  assert.equal(db.get("decisions.byId", { id: d.id }).outcome, "delivery_cancelled");
+  append(db, { kind: "delivery.cancelled", ...base, payload: {} });
+  assert.equal(db.get("moons.byId", { id: moon }).status, "delivery_cancelled");
   append(db, { kind: "moon.cleared", ...base, payload: {} });
   const m = db.get("moons.byId", { id: moon }); assert.equal(m.body_status, "barren"); assert.equal(m.task_id, null); assert.equal(m.status, null);
   db.close();
@@ -106,8 +106,8 @@ test("assignment_id: moon.assigned sets it, moon.cleared nulls it, a voyage afte
   assert.equal(db.get("voyages.byId", { id: `${f}/T1/implement/1` }).assignment_id, first);
   append(db, { kind: "voyage.adrift", ...base, assignment_id: first, voyage_id: `${f}/T1/implement/1`, payload: { reason: "rate_limited" } });
   append(db, { kind: "moon.adrift", ...base, assignment_id: first, payload: { reason: "rate_limited" } });
-  append(db, { kind: "ship.released", ship_id: f, payload: { outcome: "drop" } });
-  append(db, { kind: "moon.dropped", ...base, assignment_id: first, payload: {} });
+  append(db, { kind: "ship.released", ship_id: f, payload: { outcome: "delivery_cancelled" } });
+  append(db, { kind: "delivery.cancelled", ...base, assignment_id: first, payload: {} });
   append(db, { kind: "moon.cleared", ...base, assignment_id: first, payload: {} });
   assert.equal(db.get("moons.byId", { id: moon }).assignment_id, null);
   const again = append(db, { kind: "moon.assigned", ...base, payload: { task_id: "T1", spec_path: ".nexus/specs/T1.md", spec_sha: "abc", touch: ["src/lib/thing.js"], depends_on: [], tier: "terra" } });
