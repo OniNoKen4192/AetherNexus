@@ -116,7 +116,7 @@ test("g03: main-tree questions gate a failed plotting and answer atomically", as
   assert.deepEqual(answerQuestion(mine.g, { decisionId: tree.decisionId, answer: "mine", via: "page" }), { moonStatus: null, parked: false, course: { outcome: "plotted", voyageId: "galaxy/course/1", decisionId: 2, counts: { sighted: 1, changed: 0, dropped: 0, expedition: 0 }, notes: [] } });
   assert.deepEqual(since(mine, mineAt).map((event) => event.kind), ["decision.resolved", "course.plotted", "decision.opened"]);
   assert.throws(() => answerQuestion(mine.g, { decisionId: 1, answer: "mine" }), (error) => error instanceof Refusal && error.message === "decision 1 is 'resolved' — only a pending decision can be answered");
-  assert.throws(() => answerQuestion(mine.g, { decisionId: 2, answer: "mine" }), (error) => error instanceof Refusal && error.message === "decision 2 is not a main-tree question about a course");
+  assert.throws(() => answerQuestion(mine.g, { decisionId: 2, answer: "mine" }), (error) => error instanceof Refusal && error.message === "decision 2 is not a main-tree question — it asks you to set the course: nexus course set (or course replot, course discard)");
   finish(mine);
   const failed = await worldWithStreams([]);
   const original = failed.g.adapters.fake;
