@@ -1,0 +1,3 @@
+# Cargo lore
+
+- Cargo lore became available on 2026-11-29. Opt-in `cargo_lore` uses the configured Claude SDK provider to name the products in a waterfall. `src/server/cargo-lore.ts` groups committed assignments, checks the selected model's pool before each attempt, and records validated text in `cargo.lore_recorded`. The Bridge shows generated products under each planet and on transfer ship manifests in both directions. Transfer and supply commands use the same functional state and catalogue data. A provider with no metered pool (`free`) needs no reading; any other pool must read `ok`. See `docs/CARGO-LORE.md` for configuration and examples.

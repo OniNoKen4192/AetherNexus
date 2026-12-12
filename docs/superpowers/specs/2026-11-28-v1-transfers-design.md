@@ -80,7 +80,7 @@ A ship with the job `transfer` is commissioned on demand, as every ship is. It m
 - No model, no provider call, no fuel, and the limiter is not asked. It does not count against `scheduler.max_concurrent_ships` or `per_provider_max` **(call)**: like a dock it is over in one step.
 - Fleet HQ gets a worktree of its own for the merge (suggested `.nexus/worktrees/<system-id>/hq`), recreated if it was deleted by hand, as the planet worktree is.
 - Check before act, as in `dockCargo`: if the planet commit is already an ancestor of the integration branch, only the events are written. A crash between the merge and its events must not merge twice.
-- The events that end the voyage are one transaction with the release of the ship (`appendAll`), as CLAUDE.md requires for every way a voyage can end.
+- The events that end the voyage are one transaction with the release of the ship (`appendAll`), as `.claude/rules/voyages.md` requires for every way a voyage can end.
 
 ### 4.3 Supply run (Fleet HQ → planet)
 
@@ -114,7 +114,7 @@ The stages are computed, not stored **(call)**: stage 1 is every assigned planet
 
 ## 5. Commands, actions, names
 
-Commands are named after what moves (CLAUDE.md, command names).
+Commands are named after what moves (`docs/notes/command-names.md`).
 
 | What | Command | Function | CLI | Action name |
 |---|---|---|---|---|

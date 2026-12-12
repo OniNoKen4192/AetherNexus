@@ -7,7 +7,7 @@
 **Parked:**
 - `.lanes/config.json` is modified locally: the ledger path points at the course run.
 - 11 empty folders under `.lanes/worktrees/`; git-ignored, delete by hand.
-- Open items from the course's whole-branch review: the fork note "The frontier, part 2 piece 2" in `CLAUDE.md`.
+- Open items from the course's whole-branch review: `docs/notes/the-course.md` (the fork note "The frontier, part 2 piece 2"), collected in `docs/OPEN.md`.
 - Owner decision, still open: should a recalled moon accept new instructions before it is sent again?
 - `highways` draws every eligible system's map in one pass, bounded only by flight slots.
 - A system whose prospect was put back after opening cannot be taken into a later expedition.

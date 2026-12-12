@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node ≥ 22.13, TypeScript, `node:sqlite`, git; Preact + Vite for the page; tests with `node --test`.
 
-**Spec:** `docs/superpowers/specs/2026-12-11-frontier-flights-design.md`, §7 (read §1–§4, §8 and §11 too). Piece 1 (§6) is built and merged (PR #32); its fork note in `CLAUDE.md` is the pattern for how a flight's reply, check, record and read model fit together, and `src/server/commands/map.ts` / `map-state.ts` are the code to follow.
+**Spec:** `docs/superpowers/specs/2026-12-11-frontier-flights-design.md`, §7 (read §1–§4, §8 and §11 too). Piece 1 (§6) is built and merged (PR #32); its fork note (`docs/notes/frontier-split.md`) is the pattern for how a flight's reply, check, record and read model fit together, and `src/server/commands/map.ts` / `map-state.ts` are the code to follow.
 
 ## Global Constraints
 
