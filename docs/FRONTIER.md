@@ -152,4 +152,4 @@ No rung sets or discards a course, sends an expedition by any other way, puts a 
 
 ## Not built yet
 
-A repair loop that turns a shakedown's findings into tasks; taking a system that was put back after opening into a later expedition; answering from a conversation.
+A repair loop that turns a shakedown's findings into tasks; taking a system that was put back after opening into a later expedition. Answering from a conversation: see `docs/ORCHESTRATOR.md`.

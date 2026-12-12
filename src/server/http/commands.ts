@@ -21,6 +21,7 @@ import { discardCourse, plotCourse, replotCourse, setCourse, showCourse } from "
 import { loadMoon } from "../dispatch.js";
 import { Refusal } from "../errors.js";
 import { VIAS } from "../commands/via.js";
+import { addNote, listNotes, type NoteTarget } from "../commands/notes.js";
 import type { Galaxy } from "../galaxy.js";
 import type { VoyageRunner } from "./runner.js";
 
@@ -89,6 +90,14 @@ const COMMANDS: Record<string, Definition> = {
   "traffic.resume": { fields: { target: s(false, ["galaxy", "system", "planet", "moon"]), id: s(true) }, run: (g, _r, i) => {
     if (i["target"] !== "galaxy" && i["id"] === undefined) throw new BadRequest("missing field 'id'");
     return resumeTraffic(g, { target: i["target"] as Parameters<typeof resumeTraffic>[1]["target"], ...(i["target"] !== "galaxy" && i["id"] !== undefined ? { id: i["id"] as string } : {}) });
+  } },
+  "note.add": { fields: { target: s(false, ["galaxy", "system", "planet", "moon"]), id: s(true), text: s() }, run: (g, _r, i) => {
+    if (i["target"] !== "galaxy" && i["id"] === undefined) throw new BadRequest("missing field 'id'");
+    return addNote(g, i as Parameters<typeof addNote>[1]);
+  } },
+  "note.list": { fields: { target: s(true, ["galaxy", "system", "planet", "moon"]), id: s(true) }, run: (g, _r, i) => {
+    if (i["target"] !== undefined && i["target"] !== "galaxy" && i["id"] === undefined) throw new BadRequest("missing field 'id'");
+    return { notes: listNotes(g, { ...(i["target"] !== undefined ? { target: i["target"] as NoteTarget } : {}), ...(i["id"] !== undefined ? { id: i["id"] as string } : {}) }) };
   } },
   "voyage.cancel": { fields: { voyageId: s() }, run: (_g, runner, i) => { runner.cancel(i["voyageId"] as string); return { cancelled: true }; } },
   "moon.reply": { fields: { taskId: s(), note: s() }, run: (g, _r, i) => replyMoon(g, i as Parameters<typeof replyMoon>[1]) },

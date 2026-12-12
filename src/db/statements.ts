@@ -8,6 +8,7 @@ export const STATEMENTS = {
   "events.maxId": "SELECT COALESCE(MAX(id), 0) AS id FROM events",
   "events.kindSince": "SELECT * FROM events WHERE kind = @kind AND id > @id ORDER BY id",
   "events.all": "SELECT * FROM events ORDER BY id",
+  "events.notes": "SELECT * FROM events WHERE kind = 'hq.noted' ORDER BY id DESC",
   "events.byVoyage": "SELECT * FROM events WHERE voyage_id = @voyage_id ORDER BY id",
   "events.byMoon": "SELECT * FROM events WHERE moon_id = @moon_id ORDER BY id",
   "events.byTask": "SELECT * FROM events WHERE task_id = @task_id ORDER BY id",

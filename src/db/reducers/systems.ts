@@ -9,6 +9,8 @@ function marked(db: NexusDb, statement: "systems.setShakedown" | "systems.setLan
 }
 
 export const systemReducers: Record<string, Reducer> = {
+  // The orchestrator's note on a place: log-only, read back from the log (commands/notes.ts).
+  "hq.noted": () => {},
   "system.created": (db, ev) => {
     const p = ev.payload as { kind: string; title: string; brief: string; base_sha: string; integration_branch: string; seed: number; theme: string; planets: GeneratedPlanet[]; map_from?: string; prospect_id?: string };
     db.run("systems.insert", { id: ev.system_id!, kind: p.kind, title: p.title, brief: p.brief, base_sha: p.base_sha, integration_branch: p.integration_branch, seed: p.seed, theme: p.theme, created_ts: ev.ts, last_event_id: ev.id, map_from: p.map_from ?? null, prospect_id: p.prospect_id ?? null });
