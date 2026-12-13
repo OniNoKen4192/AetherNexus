@@ -4,6 +4,20 @@ Session-by-session project memory, newest first: what shipped, what
 was decided and why, what was left loose. Written by /lanes-rest-stop;
 the dated specs remain the deep record each entry links to.
 
+## 2026-12-13 — the orchestrator skill; open items; the second real project (HockeyVision)
+
+**Shipped:** fbe2707..8d7e8b1 — merged to `main` (PRs #34–#37): the `orchestrator` skill, `/nexus-hq`, notes in the log and `--via` (#34); `CLAUDE.md` split into `docs/notes/`, path-scoped rules and `docs/OPEN.md` (#35); open items, first pass: a recalled ship's moon takes a reply, a reply during a pickup's preparation flies with that ship, the map's territory rule, a database from a newer build is refused (#36); migration 011: a cancelled delivery is stored in its own words and the log is rewritten (#37). Full suite on the migration branch: 2109 tests, 0 fail. Not shipped: HockeyVision, a throwaway project, was founded by hand and landed one system of 20 tasks; its records are in `docs/research/2026-12-13-hockeyvision/`.
+
+**Decisions:**
+- The orchestrator is a Claude Code session with a skill, not a separate component: Aether Nexus is an automation skin over what the owner and a session already do. Design: `docs/superpowers/specs/2026-12-12-orchestrator-conversation-design.md`.
+- A recalled ship's moon accepts new instructions before it is sent again; no cap on `highways` maps; the stored word `dropped` was migrated, not left (`docs/notes/open-items-1.md`, `delivery-cancelled.md`).
+- The orchestrator may change the galaxy's plumbing by hand on the owner's yes (ignore rules, the config, build leftovers); product code, specs and the database stay with ships and commands. Drafted in the skill, not committed.
+- A delivery set adrift is handled in conversation with the orchestrator; that counts as the way to deal with it, and no Bridge feature is needed for it.
+- Founding a galaxy is to be designed as one onboarding process (a fleet founding screen); discussion before anything is recorded as decided.
+- On HockeyVision: an overlap that existed at the click is exempt from the lost-player rule until it ends (the session's ruling, flagged by the shakedown as a trade-off); the system was landed over one blocking finding by overrule.
+
+**Loose ends:** uncommitted drafts on `docs/founding-open-items` (`docs/notes/founding.md`, `docs/OPEN.md`, `docs/ORCHESTRATOR.md`, `skills/orchestrator/SKILL.md`, `CLAUDE.md`, `.gitignore`, `docs/research/`); `.lanes/config.json` modified locally; 11 empty folders under `.lanes/worktrees/`; `S:\HockeyVision` still on disk; `@modelcontextprotocol/sdk` not yet removed; not tested: the orchestrator diagnosing an adrift ship, the frontier path on a real project, cargo lore's 8 s deadline.
+
 ## 2026-12-12 — slice 3 finished; the trial's fixes; the frontier, expeditions and the course
 
 **Shipped:** 4862a1b..ff32838 — merged to `main` (PRs #14–#33): surveys (#15); the map and the rung `highways` (#16, #17); the shakedown and landing a system (#28); from the Goblin Ledger trial: shown words (#21), a stored pid is not an identity (#22), one second try after a backend failure (#23), what a stream provides (#25), `planet amend` does more (#26), the `codex exec` adapter (#27); the frontier and expeditions, part 1 (#30); part 2: the brief and the split on the map drawing (#32) and the course (#33). Full suite on the course branch: 2068 tests, 0 fail. Live checks, one sample each on the Claude SDK: survey, map, shakedown, split, course.
