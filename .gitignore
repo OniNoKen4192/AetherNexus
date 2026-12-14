@@ -6,3 +6,9 @@ dist/
 .nexus/nexus.db-wal
 .nexus/nexus.db-shm
 .nexus/worktrees/
+
+# research copies of a galaxy's database, event log and status stay local (they hold the owner's paths)
+docs/research/**/nexus.db*
+docs/research/**/events.json
+docs/research/**/events.txt
+docs/research/**/status.json

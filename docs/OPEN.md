@@ -8,9 +8,36 @@ Each line: the item, the date the note gives for it (if any), and the note it ca
 
 ## Decided by the owner on 2026-12-12, still to do
 
-- Remove the unused package `@modelcontextprotocol/sdk`: yes. The owner runs `npm uninstall @modelcontextprotocol/sdk` (a session's own rules block package removal), then checks `git diff package-lock.json` for dropped `@emnapi` entries before pushing. (`codex-adapter.md`)
-- Next after the open items: a second real project run through Nexus, with the orchestrator skill, before the Bridge panel or the repair loop.
 - Emily's collaborator access: set aside until she wants to contribute again.
+
+## Decided by the owner on 2026-12-13: the order of work
+
+The second real project (HockeyVision) was run on 2026-12-13 and landed one system. Next, in this order: the open items in this file, then founding (an intake step when a project is started), then the repair loop.
+
+## Founding a galaxy (onboarding)
+
+The owner's direction (2026-12-13): one onboarding process, something like a fleet founding screen; some intake step is needed when a project is started. Not designed, and where it happens (a Bridge screen or the conversation with the orchestrator) is not decided.
+
+- No founding step on the Bridge: a galaxy is created with `nexus init` in a terminal, before `nexus serve` can start. (2026-12-13; `founding.md`)
+- Config other than the trust rung (`roles`, the test commands, the providers' models) is changed only by editing `.nexus/config.json`. (2026-12-13; `founding.md`)
+- A project with no stack yet has no test command, and Nexus has no step for deciding the stack and making the starter commit; done by hand for the second project. (2026-12-13; `founding.md`)
+- Not verified: that the test command is needed before the first survey, and whether a running server picks up a changed test command. (2026-12-13; `founding.md`)
+- The owner's direction: a delivery set adrift is handled in conversation with the orchestrator, which explains it and fixes it on the owner's yes. Seen on HockeyVision: Python cache files set `video.01` adrift (`audit_violations`); the fix was a hand edit of `.git/info/exclude` in an ordinary session. The orchestrator skill allows only `nexus` commands, so it could not have made that edit; not tried with the orchestrator. (2026-12-13; `founding.md`)
+- Nothing writes a stack's ignore rules for a new project, and nothing checks that the test command can be run (a bare `pytest` was proposed and is not on the PATH). (2026-12-13; `founding.md`)
+- The orchestrator's brief waits for the owner's yes as a file in a temp folder. (2026-12-13; `founding.md`)
+- `nexus init` does not check that the galaxy's landing branch exists: `git init` on the owner's PC names the first branch `master`, the landing branch defaults to `main`, and nothing said so until the shakedown. (2026-12-13; `founding.md`)
+- Nothing installs a project's dependencies and no ship may: `video.02` and `video.05` went adrift (`backend_failure`) on `No module named 'cv2'`. (2026-12-13; `founding.md`)
+- Open: whether the scope audit should treat a stack's known build leftovers differently, or the founding step should write the ignore rules; and whether the starter commit is the fleet's first job instead of the owner's. (2026-12-13; `founding.md`)
+
+## Found on the second real project's run, outside founding
+
+All from HockeyVision (2026-12-13; `founding.md`). The run's records are in `docs/research/2026-12-13-hockeyvision/`.
+
+- A reply cannot widen a task's scope: the audit reads scope from the spec's body, which a reply does not change. `tracking.06` needed one line of a test owned by `tracking.05`, and the reply had to rule inside the task's own files instead.
+- The two streams' specs name different test commands: the tracking stream's say `npm test -- <file>`, the video stream's say `python -m pytest`, which was the galaxy's command by then. Not looked into: where the survey took `npm test` from.
+- A ship left a folder the owner could not open (`%TEMP%\pytest-of-<user>`), and the shakedown's suite failed on 32 of 155 tests until the owner removed it in an administrator terminal. A guess, not verified: a Codex ship created it under its sandbox's identity.
+- Two shakedowns of the same code rated one issue differently (a note in round 2, blocking in round 3); the owner landed with an overrule. Turning the finding into a task needs the repair loop (see Shakedown and landing).
+- Not checked on this run: the app itself on a real LiveBarn file, and the frontier path (the orchestrator created the system by hand and plotted no course).
 
 ## The scheduler and the rungs
 
@@ -89,6 +116,8 @@ Not built, piece 2 (2026-12-12; `orchestrator.md`):
 Not verified (2026-12-12; `orchestrator.md`):
 
 - That a Claude Code session finds `nexus` on PATH (the skill asks).
+- The orchestrator fixing the galaxy's plumbing by hand on the owner's yes (the rule loosened on 2026-12-13, in `skills/orchestrator/SKILL.md` and `docs/ORCHESTRATOR.md`): not tried in a session. The installed `nexus` plugin is a copy, so the changed skill reaches other folders only after a merge and a plugin update. (`founding.md`)
+- The orchestrator diagnosing a ship set adrift: on HockeyVision those were settled in an ordinary session. (2026-12-13; `founding.md`)
 
 ## Verification and tests
 
@@ -112,10 +141,6 @@ Not verified (2026-12-12; `orchestrator.md`):
 - The parent design's section 11 (`docs/2026-10-10-aether-nexus-design.md`: scene layout, event → animation table) predates the ship catalogue and the command rename and still uses the old ship classes and event names, so it needs a pass for jobs, factions, weights and formations before anyone builds from it. (2026-11-28; `open-galaxy-v1-5.md`)
 - Nothing yet designs how the Bridge panels should look and feel (the owner wants a UI that reads as a UI, not a web page). (2026-11-28; `open-galaxy-v1-5.md`)
 
-## Packages
-
-- The unused `@modelcontextprotocol/sdk`: see the decided items at the top of this file.
-
 ## Live checks: not flown, or one sample
 
 - Fuel readings: one sample each for Codex and the Claude SDK, live check 2026-11-19 (`tests/live/fuel.live.test.mjs`). (`v1-fuel.md`)
@@ -125,8 +150,8 @@ Not verified (2026-12-12; `orchestrator.md`):
 - Split drawing: run once on 2026-12-11 on the Claude SDK provider (one sample); Codex has not drawn a split. (`frontier-split.md`)
 - Course: run once on 2026-12-11 on the Claude SDK provider (one sample); a debrief, a replot and Codex have not been flown live. (`the-course.md`)
 - Codex adapter: one delivery with a real write on 2026-12-09 on 0.153.4; a resumed round, a wall hit and an abort have not been flown live. (`.claude/rules/codex.md`)
-- Cargo lore: the 8 s model deadline has never been tested live (pinned 2026-11-29). To be tried during the next real project: turn `cargo_lore` on there, watch for `cargo.lore_recorded` against attempts that ran out of time, and raise the deadline if real replies miss it. (`cargo-lore.md`, `docs/CARGO-LORE.md`)
-- The orchestrator skill: `/nexus-hq` has not been used in a real Claude Code session; the next real project is its first use. (`orchestrator.md`)
+- Cargo lore: the 8 s model deadline has never been tested live (pinned 2026-11-29). To be tried during a real project: turn `cargo_lore` on there, watch for `cargo.lore_recorded` against attempts that ran out of time, and raise the deadline if real replies miss it. Not checked on HockeyVision (2026-12-13): one search found no lore events and nothing more was looked for. (`cargo-lore.md`, `docs/CARGO-LORE.md`, `founding.md`)
+- The orchestrator skill: used in one real project (HockeyVision, 2026-12-13), where it wrote the brief, created the system and left a note. One sample; diagnosing and the course were not exercised. (`orchestrator.md`, `founding.md`)
 
 ## Ideas for later
 

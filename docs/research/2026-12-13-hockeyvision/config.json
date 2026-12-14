@@ -1,0 +1,116 @@
+{
+  "schema_version": 2,
+  "project": {
+    "app_subdir": "",
+    "command_prefix": ""
+  },
+  "commands": {
+    "test": "python -m pytest",
+    "lint": "",
+    "typecheck": "",
+    "acceptance_runner": "python -m pytest"
+  },
+  "providers": {
+    "fake": {
+      "adapter": "fake"
+    },
+    "codex": {
+      "adapter": "codex-exec",
+      "faction": "openai",
+      "weights": {
+        "sol": "heavy",
+        "terra": "standard",
+        "luna": "light"
+      },
+      "tiers": [
+        "sol",
+        "terra",
+        "luna"
+      ],
+      "ratelimit_signal": [
+        "usage limit",
+        "rate limit",
+        "429"
+      ],
+      "pool": {
+        "kind": "window",
+        "reserve_floor": 0.1
+      }
+    },
+    "claude": {
+      "adapter": "claude-sdk",
+      "faction": "anthropic",
+      "weights": {
+        "default": "heavy",
+        "claude-haiku-5-5": "light"
+      },
+      "auth": "login",
+      "models": {
+        "frontier": "claude-opus-5-5",
+        "fast": "claude-haiku-5-5"
+      },
+      "pool": {
+        "kind": "window",
+        "reserve_floor": 0.25
+      },
+      "max_turns": 60
+    }
+  },
+  "roles": {
+    "implement": [
+      "codex"
+    ],
+    "review": [
+      "claude"
+    ],
+    "plan": [
+      "claude"
+    ],
+    "map": [
+      "claude"
+    ],
+    "shakedown": [
+      "claude"
+    ],
+    "course": [
+      "claude"
+    ]
+  },
+  "planning": {
+    "max_tasks": 12,
+    "max_streams": 6,
+    "max_prospects": 20
+  },
+  "routing": {
+    "security_routed": [],
+    "do_not_touch": [],
+    "attention": {}
+  },
+  "pipeline": {
+    "plans_dir": ".nexus/plans",
+    "tasks_dir": ".nexus/specs",
+    "ledger": "docs/nexus/manifest.md"
+  },
+  "automation": {
+    "level": "roundabout",
+    "max_fix_rounds": 2
+  },
+  "scheduler": {
+    "max_concurrent_ships": 6,
+    "max_concurrent_systems": 1,
+    "per_provider_max": {}
+  },
+  "server": {
+    "port": 7341
+  },
+  "db": {
+    "stats": false
+  },
+  "fleet": {
+    "freighters": 6,
+    "customs": 2,
+    "carriers": 1,
+    "surveyors": 1,
+    "name_theme": "classic"
+  }
+}

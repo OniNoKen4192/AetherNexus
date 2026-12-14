@@ -1,0 +1,139 @@
+MAP: DRAWN
+
+=== OVERVIEW ===
+The repository is empty apart from a blank README.md and the .nexus config, so this system is built from scratch as one Python package, `hockeyvision`. The work splits into three streams. Two of them can start at once.
+
+`tracking` holds the core of the system: the record shapes, the seam that hides the GPU model, the follow logic and the track file writer. The follow logic picks the clicked player from the detections, follows their tracker id, and declares them lost rather than risk an identity switch. Most of the pytest work is here, on synthetic detections with no GPU. This stream also owns the project files: pyproject.toml, and a package.json whose only job is to make the configured `npm test` command run pytest. `.nexus/config.json` sets the test command to `npm test`, and no stream may change that file, so the shim is how the Python tests run.
+
+`video` covers the OpenCV and ffmpeg side: reading frames and parsing times, the click window, drawing the marker and writing the output video through ffmpeg. It exchanges boxes as plain `(x1, y1, x2, y2)` float tuples, so it needs nothing from `tracking`.
+
+`cli` waits for both and joins them into the command-line tool. Here is how a run goes:
+1. You give the video, a start time and, optionally, more `--at` times for picking the player up again.
+2. All the click windows open first, so the long GPU pass can then run unattended.
+3. The video is processed from the first click to the end of the segment.
+4. The tool writes the marked copy of the video and the track file, then reports processing speed.
+
+Splitting further would only create seams with no parallel gain.
+
+=== STREAM tracking ===
+Mission:
+Set up the Python project and build the logic that can be tested without a GPU:
+- the shared record types;
+- the detector/tracker seam, with a real Ultralytics implementation and a fake for tests;
+- the `Follower`, which turns one owner click plus per-frame detections into per-frame tracked/lost states;
+- the track file writer, for JSON and CSV.
+
+The `Follower` must prefer "lost" over following the wrong player. Declare lost when any of these happens:
+- the followed tracker id disappears;
+- its score drops below a threshold;
+- another person box overlaps it heavily, which signals a risk of identity swap;
+- its box jumps by more than a multiple of its own size in one frame. Measure jumps relative to box size, not absolute frame position, because the camera pans.
+
+Once lost, it stays lost until the next click. Cover all of this with pytest on small synthetic data. Importing any module in this stream must not require ultralytics, torch or a GPU.
+
+Territory:
+- pyproject.toml
+- package.json
+- .gitignore
+- hockeyvision/__init__.py
+- hockeyvision/tracking/**
+- tests/tracking/**
+
+Depends on: none
+
+Provides:
+- Project setup:
+  - pyproject.toml declares the package `hockeyvision` for Python >=3.10.
+  - Dependencies: numpy and opencv-python, with ultralytics (which brings torch) as an extra named `gpu`.
+  - The console script `hockeyvision = hockeyvision.cli:main`.
+  - pytest config `testpaths = ["tests"]` and `pythonpath = ["."]`.
+  - package.json has `"scripts": {"test": "python -m pytest"}`.
+  - hockeyvision/__init__.py exists and is empty apart from `__version__`.
+- `hockeyvision.tracking.types`:
+  - `Box`: NamedTuple `(x1: float, y1: float, x2: float, y2: float)` in source-frame pixels.
+  - `Detection`: frozen dataclass `(box: Box, score: float, track_id: int | None)`.
+  - `Click`: frozen dataclass `(frame_index: int, x: float, y: float)`.
+  - `FrameState`: frozen dataclass `(frame_index: int, time_s: float, tracked: bool, box: Box | None, score: float | None, reason: str | None)`. `reason` is None when tracked. Otherwise it is one of `"not_started"`, `"no_match_at_click"`, `"lost_missing"`, `"lost_low_score"`, `"lost_ambiguous"`, `"lost_jump"`.
+- `hockeyvision.tracking.detector`:
+  - `FrameTracker` is a Protocol with two methods. `update(frame: numpy.ndarray) -> list[Detection]` takes a BGR HxWx3 uint8 frame, is called on consecutive frames, and returns person detections with persistent `track_id`s. `reset() -> None` clears tracker state.
+  - `UltralyticsTracker(model: str = "yolo11m.pt", tracker: str = "bytetrack.yaml", device: str = "cuda:0", conf: float = 0.1, imgsz: int = 1280)` implements `FrameTracker` for the person class only. It imports ultralytics inside `__init__`.
+- `hockeyvision.tracking.fakes`: `FakeTracker(frames: list[list[Detection]])` implements `FrameTracker`. It returns the next list on each `update` call, and an empty list once the lists run out.
+- `hockeyvision.tracking.follow`:
+  - `FollowConfig`: dataclass with defaults: `min_score=0.3`, `ambiguity_iou=0.3`, `max_jump_ratio=1.0`, `max_missing_frames=0`, `click_margin_px=10.0`.
+  - `Follower(config: FollowConfig | None = None)`.
+  - `Follower.step(frame_index: int, time_s: float, detections: list[Detection], click: Click | None = None) -> FrameState` is called once per frame, in order.
+  - When a click is given, it picks the detection whose box (grown by `click_margin_px`) contains the click, choosing the nearest box centre if several do. It starts following that detection's `track_id`. If none matches, it returns `tracked=False, reason="no_match_at_click"`.
+  - Before any click it returns `reason="not_started"`.
+  - `Follower.is_following -> bool` (property).
+- `hockeyvision.tracking.trackfile`:
+  - `TrackMeta`: dataclass `(video: str, fps: float, width: int, height: int, frame_count: int)`.
+  - `write_track(path: pathlib.Path, states: Sequence[FrameState], meta: TrackMeta) -> None` picks the format by suffix, `.json` or `.csv`, and raises `ValueError` for any other suffix.
+  - JSON shape: `{"video", "fps", "width", "height", "frame_count", "frames": [{"frame", "time", "tracked", "box": [x1,y1,x2,y2] | null, "score", "reason"}]}`.
+  - CSV columns: `frame,time,tracked,x1,y1,x2,y2,score,reason`, with empty cells when untracked.
+=== END STREAM ===
+
+=== STREAM video ===
+Mission:
+Build the video input/output layer with OpenCV and ffmpeg:
+- probing a video file;
+- parsing owner time strings;
+- reading frames sequentially from a start frame, and reading one frame at a given index;
+- a click window that shows one frame scaled to fit the screen and returns the click in original-frame pixels;
+- drawing a clear box-plus-halo marker on a frame, and nothing when the box is None;
+- an ffmpeg-piped video writer that copies the audio from the source when it is present.
+
+Boxes are plain `(x1, y1, x2, y2)` float tuples; this stream imports nothing from other streams. Tests use tiny synthetic videos generated in a temp folder. Skip the ffmpeg writer tests when ffmpeg is not on PATH, and do not test the click window interactively. Test only its coordinate scaling helper.
+
+Territory:
+- hockeyvision/video/**
+- tests/video/**
+
+Depends on: none
+
+Provides:
+- `hockeyvision.video.reader`:
+  - `VideoInfo`: frozen dataclass `(path: str, fps: float, frame_count: int, width: int, height: int, duration_s: float)`.
+  - `probe(path: str | Path) -> VideoInfo`.
+  - `parse_time(text: str) -> float` accepts `"SS"`, `"MM:SS"` and `"HH:MM:SS"`, with optional decimals, and raises `ValueError` otherwise.
+  - `time_to_frame(time_s: float, fps: float) -> int`.
+  - `FrameReader(path, start_frame: int = 0)` is a context manager. Iterating it yields `(frame_index: int, frame: numpy.ndarray)` with BGR uint8 frames, until the end of the file.
+  - `read_frame(path, frame_index: int) -> numpy.ndarray`.
+- `hockeyvision.video.clicker`:
+  - `ask_click(frame: numpy.ndarray, title: str) -> tuple[float, float] | None` opens an OpenCV window. A left click marks the point and can be redone. Enter or Space confirms. Esc or closing the window returns None. The returned coordinates are in original-frame pixels.
+  - `window_to_frame(x: float, y: float, scale: float) -> tuple[float, float]`.
+- `hockeyvision.video.render`:
+  - `draw_marker(frame: numpy.ndarray, box: tuple[float, float, float, float] | None, label: str | None = None) -> numpy.ndarray` returns an annotated copy, or the frame unchanged when `box` is None.
+  - `find_ffmpeg() -> str` raises `FfmpegNotFoundError` with an install hint.
+  - `VideoWriter(path, fps: float, width: int, height: int, audio_source: str | Path | None = None, codec: str = "libx264")` is a context manager with `write(frame: numpy.ndarray) -> None` and `close() -> None`. `codec` may be `"h264_nvenc"`.
+=== END STREAM ===
+
+=== STREAM cli ===
+Mission:
+Build the command-line tool and the pipeline that joins tracking and video. The command is `python -m hockeyvision VIDEO --start TIME [--at TIME ...] [--out-video PATH] [--track PATH(.json|.csv)] [--model] [--device] [--codec]`. Defaults put `<video>_tracked.mp4` and `<video>_track.json` next to the input.
+
+Flow:
+1. Probe the video.
+2. Open `ask_click` first at the start time and then at each `--at` time, so all clicks are gathered before the long pass. A skipped click is simply ignored.
+3. Write the frames before the first click unmarked, with state `not_started`, so the output stays a full copy of the segment.
+4. From the first click onward, run `FrameTracker.update`, then `Follower.step` (passing the click on its frame), then `draw_marker` with the box only when tracked, then `VideoWriter.write`.
+5. Write the track file.
+6. Print a summary: frames processed, wall time, processing fps against source fps, the percentage of frames tracked, and the times at which the player was lost.
+
+Put the pipeline in a function that takes an injected `FrameTracker` and writer, so pytest can run it end to end with `FakeTracker` and a tiny synthetic video. Update README.md with Windows setup and usage: CUDA PyTorch install, ffmpeg on PATH, an example command, and what the outputs mean.
+
+Territory:
+- hockeyvision/__main__.py
+- hockeyvision/cli.py
+- hockeyvision/app/**
+- tests/cli/**
+- README.md
+
+Depends on: tracking, video
+
+Provides:
+nothing
+=== END STREAM ===
+
+=== QUESTIONS ===
+
+

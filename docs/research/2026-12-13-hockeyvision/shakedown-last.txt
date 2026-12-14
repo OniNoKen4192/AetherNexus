@@ -1,0 +1,57 @@
+Shakedown of First track: follow one clicked player through a LiveBarn segment, round 3: found blocking problems
+Suite: passed in 4 s: python -m pytest
+Fleet HQ 04fe66eb95, the galaxy 598684e1a6
+
+SHAKEDOWN: PROBLEMS
+
+=== OVERVIEW ===
+This lands the first version of `hockeyvision`. It's a Python command-line tool that takes one downloaded LiveBarn segment and opens a click window at `--start` and at each `--at` time. It then follows the clicked player with Ultralytics YOLO and ByteTrack, and writes two outputs: a marked copy of the video made through ffmpeg, and a JSON or CSV track file. At the end it prints the processing speed and the times the player was lost. The suite was green on exactly this commit: 155 passed in 2.85 s.
+
+The three streams fit together cleanly. `cli` calls `tracking` and `video` with the names, argument shapes and return shapes each one promised. `hockeyvision/app/pipeline.py` connects `FrameReader`, `FrameTracker.update`, `Follower.step`, `draw_marker` and the writer in the order the map gave. Boxes pass from `tracking.types.Box` (a NamedTuple) to `video.render.draw_marker` (a plain tuple) with no conversion needed. The GPU model is hidden behind `FrameTracker`, and `FakeTracker` stands in for it in tests. The tests also check that importing the package doesn't load ultralytics or torch. The `npm test` shim works, and each stream stayed inside its own territory. The new `.nexus/specs/*.md` files are the task specs the fleet itself writes, not changes made by a stream.
+
+One thing should be fixed before landing. The approved map said that frames before the first click are written unmarked, "so the output stays a full copy of the segment". What the tool actually does is start the output video and the track file at `--start`. Because of that it also drops the audio whenever `--start` isn't 0, which will be nearly every real run. And the track file's frame numbers no longer match the frames of the output video. The fix is small and sits in `hockeyvision/cli.py`, because the pipeline already handles unmarked frames before the first click.
+
+You should also know that with the default settings the tracker gives up the moment the followed tracker id is missing for a single frame (`max_missing_frames=0`). On distant LiveBarn footage, expect frequent "lost" states and plan to give several `--at` clicks. That is the "prefer lost" behaviour you asked for, but it will show in the tracked percentage.
+
+=== FINDING 1 ===
+Severity: blocking
+Title: Output video and track file start at --start, not the start of the segment, so audio is lost and frame numbers don't line up
+Where: hockeyvision/cli.py, tests/cli/test_cli_main.py, README.md
+What:
+The approved map says of the cli flow: "Write the frames before the first click unmarked, with state `not_started`, so the output stays a full copy of the segment." The brief also asks for "a copy of the video". But `hockeyvision.cli.main` passes `start_frame = time_to_frame(options.start_s, info.fps)` to `run_pipeline`, so frames before `--start` are never read or written. Because `VideoWriter` copies audio from time 0, `main` then passes `audio_source=None` whenever `start_frame > 0` and prints "audio is omitted". The tests (`test_audio_source_depends_on_start_frame`, and the end-to-end case expecting 8 of 10 frames) and the README ("Audio is kept only when `--start` is `0`") were all written to match this reading. `run_pipeline` itself already supports the behaviour the map asked for: given `start_frame=0`, it writes the frames before the first click unmarked with `not_started`, and it only calls the tracker from that click onward.
+Implications:
+- In normal use the owner picks a `--start` after the puck drop, so the marked video almost always has no audio and is missing the start of the segment.
+- The track file stores source frame indexes and source times in `frame` and `time`, and its `frame_count` is the source's count. Frame N of `<video>_tracked.mp4`, however, is source frame `start_frame + N`. Anything built on the track file later (shift clips, follow-cam, highlights) would cut the wrong part of the output video unless it knows about this offset, and the offset is recorded nowhere.
+Ways forward:
+- In `hockeyvision/cli.py`, call `run_pipeline(info, 0, clicks, ...)` and always pass `options.video` as `audio_source`, and remove the stderr note about omitted audio. Update `tests/cli/test_cli_main.py` so the end-to-end case expects all 10 frames, with `not_started` before the click frame, and the audio case expects the source every time. Update the "Audio is kept only…", `_tracked.mp4` and `Frames processed:` lines in README.md.
+- Alternatively, keep the trimmed output but add an `-ss` offset for the audio in `video.render.VideoWriter`, and write a `start_frame` field into the track file so it lines up with the output. This touches two streams and still isn't the full copy the map approved.
+Recommended:
+The first way. It is a cli-only change that matches the approved map, and the existing pipeline already does the hard part. Decoding the frames before `--start` without the GPU costs little.
+=== END FINDING ===
+
+=== FINDING 2 ===
+Severity: note
+Title: Players overlapping the clicked player at click time are exempt from the identity-swap check
+Where: hockeyvision/tracking/follow.py, README.md
+What:
+When a click is given, `Follower.step` stores in `_ambiguity_exempt_track_ids` the tracker ids of every other detection whose IoU with the clicked box is already at or above `ambiguity_iou`. `_check_loss` skips the `lost_ambiguous` check for those ids for as long as they keep overlapping; an id loses its exemption once it separates. This was added in the second round of tracking.06 so that clicking a player in a pile doesn't lose them at once. The README mentions "non-exempt" detections but doesn't explain what exempt means.
+Implications:
+If the owner clicks a player in a cluster of teammates, the follower keeps following through exactly the kind of overlap where ByteTrack is most likely to swap ids. This deliberately relaxes the brief's "prefer lost over following the wrong one", limited to the cluster present at the click. It's worth knowing when judging the first real results; clicking the player when they are clear of others avoids it.
+Ways forward:
+Recommended:
+none
+=== END FINDING ===
+
+=== FINDING 3 ===
+Severity: note
+Title: A CUDA failure shows up only at the first GPU frame, after all clicks have been given
+Where: hockeyvision/cli.py, hockeyvision/tracking/detector.py
+What:
+`main` catches only `ImportError` when it builds the tracker. `UltralyticsTracker.__init__` loads the model without touching the device, and `device="cuda:0"` is first used inside `update` during `run_pipeline`. With a CPU-only torch build or a driver mismatch, the run therefore fails with a traceback partway through. By then the owner has given every click, and a partial output video may already have been written.
+Implications:
+It is a confusing first-run failure on a new Windows setup. The README does tell the owner to check `torch.cuda.is_available()` first, which reduces the risk.
+Ways forward:
+Recommended:
+none
+=== END FINDING ===
+

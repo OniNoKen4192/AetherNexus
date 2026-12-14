@@ -12,7 +12,8 @@ With no place it looks at the whole galaxy. You can also just ask ("why did the 
 
 - **It reads first.** `nexus status`, the notes on the place, the map, surveys, shakedown, the log, and the code in Fleet HQ's worktree. Reading costs you nothing and it does not ask.
 - **It tells you what it read and what it infers**, separately.
-- **It acts only through `nexus` commands, and only on your yes.** Before a command that changes anything it shows the exact command and what it will do. Your yes covers the commands shown, as shown, and nothing later.
+- **It acts through `nexus` commands, and only on your yes.** Before a command that changes anything it shows the exact command and what it will do. Your yes covers the commands shown, as shown, and nothing later.
+- **Where no command does the job, it may fix the galaxy's plumbing by hand, on the same yes**: git's ignore rules, `.nexus/config.json`, leftovers of a build or a test run in a worktree. It shows the file and the exact change first. It never writes product code or a spec (that work goes through customs) and never touches the database.
 - **It hands off.** Once the commands are sent it writes a note and stops. It does not wait for the fleet. A command that is itself a flight (a delivery, customs, a survey, a map drawing, a shakedown, a course) is started in the background and left to finish: closing that Claude Code session while it flies ends the flight. If the result is not what you wanted, ask again: the next session starts from the note.
 
 Every conversation starts fresh. What carries over is the record, not the chat.
