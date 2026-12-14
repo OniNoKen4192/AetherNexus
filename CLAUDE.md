@@ -55,6 +55,7 @@ Index of `docs/notes/` (oldest first):
 - `cargo-lore.md`: cargo lore (model-named products)
 - `cargo-lore-idea.md`: the owner's idea for hand-written production chains
 - `founding.md`: founding a galaxy by hand today; the onboarding (fleet founding screen) idea, not designed
+- `open-items-2.md`: second pass over the open items (2026-12-14): the unclear ones ruled, every review leftover checked and sorted into fix, design, or known and left
 
 ## Commands
 - `npm install` (SDK + MCP client deps; Preact + Vite as dev deps); `npm run build` (tsc to `dist/`, then `npm run build:web` builds the Bridge page from `web/` to `dist/web`).
