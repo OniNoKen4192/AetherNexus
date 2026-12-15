@@ -37,7 +37,8 @@ Never to be touched by any task, even inside the territory:
 - **Two tasks on the same file must be ordered.** If two tasks touch one file, one of them must depend on the other, directly or through other tasks.
 - **Contracts, not implementations.** A spec gives exact names, signatures, behaviour and a test. It does not contain the finished code.
 - **Refer to existing code by name, never by line number** ("the retry pattern in `src/lib/http.ts`"). Lines move before the work starts.
-- **The acceptance command must be runnable.** You cannot run anything, so write the command from what you read: the project's test script, the test file the task creates as its first Touch entry. Never "tests will be added later".
+- **The acceptance command must be runnable.** You cannot run anything, so write the command from what you read: the galaxy's commands below, the test file the task creates as its first Touch entry. Never "tests will be added later".
+- **Use the galaxy's commands.** A task's acceptance command is `{{acceptance_runner}}` followed by that task's test file. The regression guard is `{{test_command}}`. These are the galaxy's settings as they stand now: use them as written, also where a file you read (a `package.json`, a `.nexus/config.json` in this folder) names another command.
 
 ## Rules for each spec
 
