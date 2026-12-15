@@ -286,8 +286,12 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
   const courseChoice = effectiveRung(g.config.automation.level) === "highways" && course_actions.includes("plot_course") && course.debrief_due !== null
     ? chooseProvider(g, { role: "course", tier: null, mayRefuel: false })
     : null;
-  const course_line = courseChoice?.kind === "held" && g.db.all("decisions.pendingByTarget", { target_id: "" }).length === 0
-    ? `waiting on ${courseChoice.provider} fuel` : courseLineOf(g, course);
+  // The fuel line is true only when the scheduler would plot now (plan.ts): with no decision open on the galaxy, or for
+  // a waiting course a return made stale, whose only open decision is the one that asks to set it.
+  const pendingGalaxy = g.db.all("decisions.pendingByTarget", { target_id: "" }).filter((decision) => decision["target_kind"] === "galaxy");
+  const wouldPlot = pendingGalaxy.length === 0
+    || (course.status === "ready" && course.stale !== null && pendingGalaxy.every((decision) => decision["kind"] === "set_course"));
+  const course_line = courseChoice?.kind === "held" && wouldPlot ? `waiting on ${courseChoice.provider} fuel` : courseLineOf(g, course);
   return {
     cursor, repo: path.basename(g.repoRoot), rung: g.config.automation.level, ready_to_send: ctx.readyToSend ?? 0,
     stops: standingStops(g), traffic_actions: trafficActions(g, "galaxy", ""),

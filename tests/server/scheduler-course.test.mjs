@@ -17,6 +17,7 @@ import { discardCourse, plotCourse, setCourse } from "../../dist/server/commands
 import { openProspect, putBackProspect } from "../../dist/server/commands/expedition.js";
 import { chooseProvider } from "../../dist/server/limiter/limiter.js";
 import { resumeTraffic, stopTraffic } from "../../dist/server/commands/traffic.js";
+import { snapshot } from "../../dist/server/commands/query.js";
 
 const roles = (config) => {
   config.roles = { implement: ["fake"], review: ["fake"], plan: ["fake"], map: ["fake"], shakedown: ["fake"], course: ["fake"] };
@@ -134,6 +135,23 @@ test("3: a discarded returned course is not plotted again", async () => {
     if (run) await close(run);
     w.cleanup();
   }
+});
+
+test("4b: the snapshot says a stale waiting course waits on fuel, since the scheduler would plot it", async () => {
+  const w = await sentWorld(["p1", "p2"], roles);
+  try {
+    scriptCourse(w, courseReply({ prospects: [courseProspect("old", { buildsOn: [] })] }), { round: 1 });
+    await plotCourse(w.g, {});
+    land(w, w.systemId);
+    putBackProspect(w.g, { id: "p2", note: "not now" });
+    setAutomationLevel(w.g, { level: "highways" });
+    assert.deepEqual(pendingGalaxyKinds(w), ["set_course"]);
+    const line = () => snapshot(w.g, { ownPid: process.pid, failures: [] }).course_line;
+    assert.equal(line().startsWith("waiting on"), false, "with fuel in the pool the line is the course's own");
+    append(w.g.db, { kind: "fuel.exhausted", provider: "fake", payload: { until: new Date(Date.now() + 3600000).toISOString(), voyage_id: "prior" } });
+    assert.deepEqual(planned(w, "highways").holds.map((hold) => hold.role), ["course"]);
+    assert.equal(line(), "waiting on fake fuel");
+  } finally { w.cleanup(); }
 });
 
 test("4: a waiting course made stale by a return is plotted once more", async () => {
