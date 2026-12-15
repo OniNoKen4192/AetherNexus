@@ -115,3 +115,21 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-14 — accepted deviation
+- **Original sha256**: 572576260d09f1bc6293d83160c321e429f9e9dea1550130b28e232a24db00a7
+- **Verdict ref**: APPROVE, LOOSE-THREADS.03, lanes-reviewer
+- **Deviation**: The put-back line is not covered by new tests. Two imports, three assertions and one `stopTraffic` call were added inside the existing test "putting back before and after opening preserves the right state"; the system's ground stop is issued before that test's existing last assertion.
+- **Reason accepted**: No existing assertion was edited or removed; the expedition line reads no stop state; criteria 3 and 4 are both asserted.
+- **Affected paths**: tests/server/expedition.test.mjs
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-14 — accepted deviation
+- **Original sha256**: 572576260d09f1bc6293d83160c321e429f9e9dea1550130b28e232a24db00a7
+- **Verdict ref**: APPROVE, LOOSE-THREADS.03, lanes-reviewer
+- **Deviation**: The RED-first run was reported by the delegate only, and the acceptance commands could not run inside its sandbox (Vite EPERM); the implementer agent and the reviewer reran them outside it.
+- **Reason accepted**: The reviewer confirmed the map half against the base build; the expedition half follows from the base expression. An environment limit the spec provides for.
+- **Affected paths**: none
+- **Acceptance criteria**: unchanged
