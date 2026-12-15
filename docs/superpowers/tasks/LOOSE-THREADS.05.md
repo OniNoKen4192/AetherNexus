@@ -150,3 +150,21 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-14 — accepted deviation
+- **Original sha256**: 03d29287f795ba7807ba9b0fbb11eb3bbb2e3f5da958644af4b327d6ff421bd7
+- **Verdict ref**: APPROVE, LOOSE-THREADS.05, lanes-reviewer
+- **Deviation**: Criterion 7's `trunk` case is tested as "`warnings[0]` contains `it is on 'trunk'`"; the test does not assert that `warnings` has length 1.
+- **Reason accepted**: `initGalaxy` assigns `warnings` either `[]` or a one-element array, and the count is asserted exactly in criterion 5's and criterion 9's tests.
+- **Affected paths**: `tests/server/init.test.mjs`
+- **Acceptance criteria**: criterion 7, trunk case, reads "`warnings[0]` contains `it is on 'trunk'`"; the rest unchanged.
+
+### A2 — 2026-12-14 — accepted deviation
+- **Original sha256**: 03d29287f795ba7807ba9b0fbb11eb3bbb2e3f5da958644af4b327d6ff421bd7
+- **Verdict ref**: APPROVE, LOOSE-THREADS.05, lanes-reviewer
+- **Deviation**: The RED run was reported as an aggregate, not per test.
+- **Reason accepted**: Process only. The reviewer confirmed against base behaviour that the tests marked [RED today] cannot pass at base.
+- **Affected paths**: none
+- **Acceptance criteria**: unchanged
