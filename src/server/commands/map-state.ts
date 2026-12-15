@@ -269,14 +269,15 @@ export function pendingSystemTree(g: Galaxy, systemId: string): { id: number; re
 
 export function mapLine(view: MapView): string {
   if (view.status === "approved") return view.assigned === view.streams.length ? "map approved" : `map approved, ${view.assigned} of ${view.streams.length} planets assigned`;
-  if (view.status === "drawing") return `drawing the map (${view.provider})`;
+  const split = view.split ? ` (split: keeps ${view.split.kept.join(", ")})` : "";
+  if (view.status === "drawing") return `drawing the map (${view.provider})${split}`;
   if (view.status === "ready") {
     if (view.split?.prospect) return `map ready for approval (split: ${view.split.prospect.id} goes to the frontier)`;
     if (view.split_choices.length > 0) return "map ready for approval (could be split)";
     return "map ready for approval";
   }
-  if (view.status === "rejected") return view.findings[0] ? `map rejected: ${view.findings[0]}` : "map rejected";
-  if (view.status === "questions") return view.findings[0] ? `the orchestrator has questions: ${view.findings[0]}` : "the orchestrator has questions";
-  if (view.status === "failed") return `the drawing failed: ${view.findings[0] ?? "unknown"}`;
+  if (view.status === "rejected") return `${view.findings[0] ? `map rejected: ${view.findings[0]}` : "map rejected"}${split}`;
+  if (view.status === "questions") return `${view.findings[0] ? `the orchestrator has questions: ${view.findings[0]}` : "the orchestrator has questions"}${split}`;
+  if (view.status === "failed") return `the drawing failed: ${view.findings[0] ?? "unknown"}${split}`;
   return "no map yet";
 }
