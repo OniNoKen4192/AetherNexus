@@ -217,15 +217,16 @@ function frontierParts(g: Galaxy): Pick<Snapshot, "frontier" | "expedition" | "f
 }
 
 export function courseActions(g: Galaxy): CourseAction[] {
-  if (stopCovering(g, { systemId: null, planetId: null, moonId: null })) return [];
   const view = courseView(g);
+  const canDiscard = ["ready", "rejected", "questions", "failed"].includes(view.status) || (view.status === "plotting" && view.dead) || view.ended !== null || view.unrecorded;
+  if (stopCovering(g, { systemId: null, planetId: null, moonId: null })) return canDiscard ? ["discard_course"] : [];
   const actions: CourseAction[] = [];
   if (courseRefusal(g) === null) actions.push("plot_course");
   if (["ready", "rejected", "questions", "failed"].includes(view.status) && courseRefusal(g, { replot: true }) === null) actions.push("replot_course");
   if (view.status === "ready" && view.stale === null) actions.push("set_course");
   // Also when a plotting died with its process, ran out of fuel, was recalled or came back unrecorded: discarding is
   // then the only way to tell the fleet not to plot it again.
-  if (["ready", "rejected", "questions", "failed"].includes(view.status) || (view.status === "plotting" && view.dead) || view.ended !== null || view.unrecorded) actions.push("discard_course");
+  if (canDiscard) actions.push("discard_course");
   return actions;
 }
 
@@ -285,7 +286,8 @@ export function snapshot(g: Galaxy, ctx: OwnerCtx & { failures: Failure[]; ready
   const courseChoice = effectiveRung(g.config.automation.level) === "highways" && course_actions.includes("plot_course") && course.debrief_due !== null
     ? chooseProvider(g, { role: "course", tier: null, mayRefuel: false })
     : null;
-  const course_line = courseChoice?.kind === "held" ? `waiting on ${courseChoice.provider} fuel` : courseLineOf(g, course);
+  const course_line = courseChoice?.kind === "held" && g.db.all("decisions.pendingByTarget", { target_id: "" }).length === 0
+    ? `waiting on ${courseChoice.provider} fuel` : courseLineOf(g, course);
   return {
     cursor, repo: path.basename(g.repoRoot), rung: g.config.automation.level, ready_to_send: ctx.readyToSend ?? 0,
     stops: standingStops(g), traffic_actions: trafficActions(g, "galaxy", ""),

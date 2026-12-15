@@ -269,7 +269,7 @@ export function setCourse(g: Galaxy, input: { text?: string; via?: Via }): SetCo
   const via = viaOf(input); const plottedId = plotted.id; const voyageId = String(plotted.payload["voyage_id"]);
   const rest = courseSteps(g, changes, via).map(({ label, step }) => ({ label, step: () => {
     try { return step(); }
-    catch (error) { if (error instanceof Refusal) throw new Refusal(`the course no longer applies: ${label}: ${error.message}`); throw error; }
+    catch (error) { if (error instanceof Refusal) throw new Refusal(`the course no longer applies: ${label}: ${error.message}`, error.details); throw error; }
   } }));
   const rows = appendSteps(g.db, [() => {
     const again = courseView(g); const current = newestPlotted(g);

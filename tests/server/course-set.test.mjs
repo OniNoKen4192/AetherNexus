@@ -156,3 +156,15 @@ test("r17: later steps rethrow refusals with their label and preserve other erro
   try { setCourse(broken.g, brokenInput); } catch (error) { thrown = error; } finally { broken.g.db.get = realGet; }
   assert.equal(thrown, boom); assert.equal(thrown instanceof Refusal, false); assert.equal(brokenReads, 1); assert.equal(maxId(broken), brokenMark); assert.equal(courseView(broken.g).status, "ready"); finish(broken);
 });
+
+test("r18: a later step's wrapped refusal preserves its details", async () => {
+  const w = await worldWithStreams([]); addSector(w.g, { id: "s", title: "S", goal: "G" });
+  await plot(w, courseReply({ prospects: [courseProspect("a", { sector: "s", buildsOn: [] })] }));
+  const realGet = w.g.db.get.bind(w.g.db); let thrown;
+  const input = { get via() { w.g.db.get = (statement, parameters) => { if (statement === "sectors.byId") throw new Refusal("no", { stop: { id: 1 } }); return realGet(statement, parameters); }; return "page"; } };
+  try { setCourse(w.g, input); } catch (error) { thrown = error; } finally { w.g.db.get = realGet; }
+  assert.equal(thrown instanceof Refusal, true);
+  assert.equal(thrown.message.startsWith("the course no longer applies:"), true);
+  assert.deepEqual(thrown.details, { stop: { id: 1 } });
+  finish(w);
+});
