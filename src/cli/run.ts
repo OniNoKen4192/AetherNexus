@@ -43,7 +43,7 @@ import { courseLines, courseSetLine, eventsTable, fleetTable, landingLines, moon
 
 const USAGE = `usage: nexus [--json] <command>
 
-  init [--force]
+  init [--force] [--with-fake]
   system create <slug> --title <t> (--brief <file> | --brief-text <text>) [--kind feature|bug] [--seed <n>] [--by-hand]
   system show <system-id>
   system land <system-id> [--overrule --note <text>]
@@ -161,7 +161,7 @@ function parse(argv: string[]) {
     return parseArgs({
       args: argv, allowPositionals: true, strict: true,
       options: {
-        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, overrule: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
+        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, "with-fake": { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, overrule: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, "mission-file": { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
         goal: { type: "string" }, purpose: { type: "string" }, "purpose-file": { type: "string" }, sector: { type: "string" }, "builds-on": { type: "string", multiple: true },
@@ -238,8 +238,8 @@ async function run(argv: string[]): Promise<void> {
   // Commands that need no galaxy.
   if (c0 === "validate" && o.selftest) { console.log(selftest()); return; }
   if (c0 === "init") {
-    const r = initGalaxy(process.cwd(), { force: o.force === true });
-    out(r, () => `initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`);
+    const r = initGalaxy(process.cwd(), { force: o.force === true, realRoles: o["with-fake"] !== true });
+    out(r, () => [`initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`, ...r.warnings].join("\n"));
     return;
   }
   if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "course", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "sector", "prospect", "frontier", "expedition", "status", "events", "fleet", "db", "validate", "decision", "config", "serve", "note", "notes"].includes(c0)) throw new Usage();
