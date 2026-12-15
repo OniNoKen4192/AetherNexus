@@ -106,3 +106,13 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-14 — the owner's ruling after a REJECT
+- **Original sha256**: 21832c3c5c1c485c4bdc76fac4b8fb1f9d4154d8401fd1991e869bfad8c7437f
+- **Verdict ref**: REJECT, LOOSE-THREADS.06, lanes-reviewer; the owner ruled on 2026-12-14 to keep the diff and fix the two tests
+- **Deviation**: the rule broke two existing tests in files this spec forbade touching (`tests/server/prospect-base.test.mjs`, `tests/server/course.test.mjs`): each gave a missing landing branch through a fixture that creates a system. The controller changed one line in each so the setting is assigned on the open galaxy after the world is built. Also: the test for criterion 4 builds its world with `makeGalaxy` and pins the roles itself, for the same reason.
+- **Reason accepted**: the spec's fault, not the delegate's. Both tests still assert their original refusals.
+- **Affected paths**: tests/server/prospect-base.test.mjs, tests/server/course.test.mjs, tests/server/dispatch-system.test.mjs
+- **Acceptance criteria**: unchanged
