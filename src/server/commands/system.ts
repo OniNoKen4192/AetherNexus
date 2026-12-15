@@ -3,6 +3,7 @@ import path from "node:path";
 import { appendAll, type NexusEvent } from "../../db/events.js";
 import type { Row } from "../../db/open.js";
 import { generateSystem } from "../../core/bodies.js";
+import { landingSettings } from "../../config/schema.js";
 import { SAFE_ID, idError } from "../../validate/spec.js";
 import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
@@ -86,6 +87,12 @@ export function systemIdFor(slug: string): string {
 export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" | "bug"; title: string; brief: string; seed?: number; byHand?: boolean;
   prospectId?: string; baseSha?: string; alsoAppend?: (systemId: string) => NexusEvent[] }): { systemId: string; baseSha: string; planets: number; moons: number } {
   if (!SAFE_ID.test(input.slug)) throw new Refusal(idError(input.slug));
+  if (input.baseSha === undefined) {
+    const landing = landingSettings(g.config);
+    if (landing.via === "merge" && !g.git.branchExists(landing.branch)) {
+      throw new Refusal(`the galaxy's branch '${landing.branch}' does not exist, so no system is created: rename your branch (git branch -m ${landing.branch}) or set landing.branch to the branch systems land on`);
+    }
+  }
   const systemId = systemIdFor(input.slug);
   const baseSha = input.baseSha ?? g.git.headSha();
   const integration = `system/${systemId}/integration`;

@@ -80,7 +80,7 @@ test("a system is cut from the galaxy's branch, also when the owner's folder is 
 });
 
 test("no system is opened when the galaxy's branch does not exist", async () => {
-  const w = await sentWorld(["p1"], (config) => { config.landing = { branch: "nowhere" }; });
+  const w = await sentWorld(["p1"]); w.g.config.landing = { branch: "nowhere" };   // after the world is built: creating its system would be refused too
   const start = maxId(w);
   assert.throws(() => openProspect(w.g, { id: "p1" }), (error) => error instanceof Refusal
     && error.message === "the galaxy's branch 'nowhere' does not exist, so no system is opened: set landing.branch to the branch systems land on");
