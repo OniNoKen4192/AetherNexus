@@ -23,32 +23,25 @@ The owner's direction (2026-12-13): one onboarding process, something like a fle
 - A project with no stack yet has no test command, and Nexus has no step for deciding the stack and making the starter commit; done by hand for the second project. (2026-12-13; `founding.md`)
 - Not verified: that the test command is needed before the first survey, and whether a running server picks up a changed test command. (2026-12-13; `founding.md`)
 - The owner's direction: a delivery set adrift is handled in conversation with the orchestrator, which explains it and fixes it on the owner's yes. Seen on HockeyVision: Python cache files set `video.01` adrift (`audit_violations`); the fix was a hand edit of `.git/info/exclude` in an ordinary session. The orchestrator skill allows only `nexus` commands, so it could not have made that edit; not tried with the orchestrator. (2026-12-13; `founding.md`)
-- Nothing writes a stack's ignore rules for a new project, and nothing checks that the test command can be run (a bare `pytest` was proposed and is not on the PATH). (2026-12-13; `founding.md`)
+- Nothing checks that the test command can be run (a bare `pytest` was proposed and is not on the PATH); it needs the stack, which is the intake step. The ignore rules for build leftovers are written by `nexus init` since 2026-12-14 (`loose-threads.md`). (2026-12-13; `founding.md`)
 - The orchestrator's brief waits for the owner's yes as a file in a temp folder. (2026-12-13; `founding.md`)
-- `nexus init` does not check that the galaxy's landing branch exists: `git init` on the owner's PC names the first branch `master`, the landing branch defaults to `main`, and nothing said so until the shakedown. (2026-12-13; `founding.md`)
+- A galaxy made before 2026-12-14 has neither the ignore rules nor roles without `fake`: edit by hand or `nexus init --force`. And `nexus init` where `.git` is a file (a linked worktree, a submodule) fails at the exclude write with `ENOTDIR`, after the config is written. (2026-12-14; `loose-threads.md`)
 - Nothing installs a project's dependencies and no ship may: `video.02` and `video.05` went adrift (`backend_failure`) on `No module named 'cv2'`. (2026-12-13; `founding.md`)
-- Open: whether the scope audit should treat a stack's known build leftovers differently, or the founding step should write the ignore rules; and whether the starter commit is the fleet's first job instead of the owner's. (2026-12-13; `founding.md`)
+- Open: whether the starter commit is the fleet's first job instead of the owner's. (2026-12-13; `founding.md`)
 
 ## Found on the second real project's run, outside founding
 
 All from HockeyVision (2026-12-13; `founding.md`). The run's records are in `docs/research/2026-12-13-hockeyvision/`.
 
 - A reply cannot widen a task's scope: the audit reads scope from the spec's body, which a reply does not change. `tracking.06` needed one line of a test owned by `tracking.05`, and the reply had to rule inside the task's own files instead.
-- The two streams' specs name different test commands: the tracking stream's say `npm test -- <file>`, the video stream's say `python -m pytest`, which was the galaxy's command by then. Found on 2026-12-14 (`open-items-2.md`): the survey's prompt never states the galaxy's test command, and the tracking surveyor read `npm test` from the committed `.nexus/config.json` in its worktree, because the change to `python -m pytest` was made by hand and not committed. To fix: the prompt states the commands from the live config; an uncommitted change to `.nexus/config.json` is refused or warned about before a ship flies; `templates/TEMPLATE.md` still names `.lanes/config.json`.
+- An uncommitted change to `.nexus/config.json` is invisible to a ship that reads the file in its worktree. The survey's prompt states the galaxy's commands since 2026-12-14, which removed the harm seen on this run (one stream's specs said `npm test`); no guard was added, because `nexus config set trust` writes that file. The live survey check has not been run since the prompt changed. (`loose-threads.md`)
 - A ship left a folder the owner could not open (`%TEMP%\pytest-of-<user>`), and the shakedown's suite failed on 32 of 155 tests until the owner removed it in an administrator terminal. A guess, not verified: a Codex ship created it under its sandbox's identity.
 - Two shakedowns of the same code rated one issue differently (a note in round 2, blocking in round 3); the owner landed with an overrule. Turning the finding into a task needs the repair loop (see Shakedown and landing).
 - Not checked on this run: the app itself on a real LiveBarn file, and the frontier path (the orchestrator created the system by hand and plotted no course).
 
-## To fix: review leftovers ruled on 2026-12-14
+## Fixed on 2026-12-14
 
-Every review leftover was checked against the code on 2026-12-14: all were still true, and no later fix had closed one (`open-items-2.md`). These are the ones that mislead the owner, cost a paid flight or leave a wrong record, and are small. Not fixed yet.
-
-- Under a ground stop on all traffic `course_actions` is `[]`, so nothing offers a discard, although `course.discard` is not refused. Lifting the stop to discard plots again at `highways`: one paid plotting. (`the-course.md`; `query.ts`, `courseActions`)
-- At `highways` the snapshot's course line says `waiting on <provider> fuel` whenever a plotting would be held, also while a decision is open and the scheduler is waiting on the owner. `nexus status` shows the true line. (`the-course.md`; `query.ts`, `snapshot`)
-- Nothing in `hq_line` says a system was put back, so at `highways` it sits idle with no word that it is the owner's by hand. (`frontier-review.md`)
-- Fleet HQ's line says nothing of a standing split unless a split map waits, so after a failed or rejected kept-streams drawing the next Draw draws only the kept streams with no word of it. (`frontier-split.md`; `map-state.ts`, `mapLine`)
-- A reply to a recalled ship's moon and a pickup of it by another process can cross between the reply's check and its write: the ship flies without the note, and the record says the note was given. (`open-items-1.md`; `park.ts`, `replyMoon`)
-- A wrapped step refusal drops the original `details` (one line; nothing carries details there today). (`the-course.md`; `course.ts`)
+The six review leftovers ruled "to fix" (`open-items-2.md`) and four guards from the second project's run were fixed on the branch `fix/loose-threads`: `loose-threads.md`.
 
 ## Open: needs a design
 
@@ -65,7 +58,7 @@ Left because the Bridge page is temporary (the owner, 2026-12-12):
 - Raising the rung to `highways` warns about deliveries only, not about the maps it will draw. (`the-map.md`)
 - The Bridge's fuel line for Fleet HQ shows whenever a drawing is on offer and the pool is low, and then replaces `map rejected: …`. (`the-map.md`)
 - The Bridge has no `Send anyway` for a drawing waiting on fuel (`--override` is CLI only). (`the-map.md`)
-- The Bridge says nothing of a standing split or of a put-back system (the server's line is under "To fix"). (`frontier-split.md`, `frontier-review.md`)
+- The Bridge says nothing of a standing split or of a put-back system (the server's line says both since 2026-12-14). (`frontier-split.md`, `frontier-review.md`)
 - The Bridge's note box for the course stays open after its action is gone. (`the-course.md`)
 
 Left because no command reaches it:

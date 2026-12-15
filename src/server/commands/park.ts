@@ -79,7 +79,7 @@ export function shipRecalled(g: Galaxy, moon: MoonRow): boolean {
 }
 
 /**
- * The check, the spec's new words and every event of a reply are one transaction (`BEGIN IMMEDIATE`): another process
+ * The check, the spec's new words and every event of a reply are one write transaction: another process
  * (the scheduler, a second terminal) cannot gate the moon for its pickup between the check and the write, so a ship
  * never flies without a note the record says was given. It waits for the reply instead (`busy_timeout`).
  * Inside the first step the order is check, write, events: a file write is not rolled back, so nothing refuses after it.
