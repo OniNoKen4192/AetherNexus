@@ -561,7 +561,7 @@ test("f14: the galaxy checkout follows the configured landed head and is cleaned
   branch.git("commit", "-qm", "feature work");
   assert.deepEqual({ from: galaxyWorktree(branch.g).from, sha: galaxyWorktree(branch.g).sha }, { from: "main", sha: mainHead });
   finish(branch);
-  const missing = await worldWithStreams([], (config) => { config.landing = { via: "merge", branch: "nope" }; });
+  const missing = await worldWithStreams([]); missing.g.config.landing = { via: "merge", branch: "nope" };   // after the world is built: creating its system would be refused too
   const missingMark = maxId(missing);
   await refused(() => plotCourse(missing.g, {}), "the galaxy's branch 'nope' does not exist, so no course is plotted: set landing.branch to the branch systems land on");
   assert.equal(maxId(missing), missingMark);
