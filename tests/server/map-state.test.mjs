@@ -43,6 +43,23 @@ test("2. an open drawing reports its provider and stale process", () => withWorl
   launch(w, 2, 2147483646); view = mapView(w.g, w.systemId); assert.equal(view.stale, true);
 }));
 
+test("2b. a standing split is included in unfinished map lines only", () => withWorld((w) => {
+  const base = mapView(w.g, w.systemId);
+  const split = { kept: ["a", "b"], note: null, prospect: null };
+  for (const [status, extra] of [
+    ["failed", { findings: ["timeout"] }],
+    ["rejected", { findings: ["two streams share src/x"] }],
+    ["questions", { findings: ["which one?"] }],
+    ["drawing", { provider: "fake" }],
+  ]) {
+    const withoutSplit = { ...base, status, ...extra, split: null };
+    const withSplit = { ...withoutSplit, split };
+    assert.equal(mapLine(withSplit), `${mapLine(withoutSplit)} (split: keeps a, b)`);
+  }
+  assert.equal(mapLine({ ...base, status: "ready", split }), "map ready for approval");
+  assert.equal(mapLine({ ...base, status: "approved", split }), "map approved");
+}));
+
 test("3. a drawn map has ordered streams, stages, overview and notes", () => withWorld((w) => {
   const id = launch(w); returned(w, id); drawn(w, id, [stream("a"), stream("b", ["a"]), stream("c", ["a", "b", "missing"])], "the whole", ["ask"]);
   const view = mapView(w.g, w.systemId);

@@ -14,6 +14,8 @@ import { putBackProspect, setOutExpedition, showExpedition } from "../../dist/se
 import { landSystem } from "../../dist/server/commands/landing.js";
 import { drawMap } from "../../dist/server/commands/map.js";
 import { runShakedown } from "../../dist/server/commands/shakedown.js";
+import { showSystem } from "../../dist/server/commands/system.js";
+import { stopTraffic } from "../../dist/server/commands/traffic.js";
 
 const events = (w) => w.g.db.all("events.all").map(rowToEvent);
 const last = (w) => events(w).at(-1);
@@ -91,11 +93,15 @@ test("putting back before and after opening preserves the right state", async ()
   assert.equal(prospectState(w.g, "p1"), "sighted");
   assert.equal(frontierView(w.g).frontier.find((entry) => entry.id === "p1").position, position);
   open(w, "p2");
+  assert.doesNotMatch(showSystem(w.g, w.systemId).hq_line, /put back/);
   const systemBefore = { ...w.g.db.get("systems.byId", { id: w.systemId }) };
   assert.equal(putBackProspect(w.g, { id: "p2", note: "opened already" }).returned, true);
+  assert.match(showSystem(w.g, w.systemId).hq_line, /; put back: the fleet starts nothing new here$/);
   assert.equal(prospectState(w.g, "p2"), "opened");
   assert.equal(frontierView(w.g).frontier.some((entry) => entry.id === "p2"), false);
   assert.deepEqual({ ...w.g.db.get("systems.byId", { id: w.systemId }) }, systemBefore);
+  stopTraffic(w.g, { target: "system", id: w.systemId });
+  assert.equal(showSystem(w.g, w.systemId).hq_line, "ground stop");
   assert.match(expeditionView(w.g).line, /: 0 landed, 2 put back$/);
   finish(w);
 });

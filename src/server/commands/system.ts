@@ -12,6 +12,7 @@ import type { SurveyView } from "./survey-state.js";
 import { MAP_DECISIONS, mapLine, mapView, pendingSystemTree, type MapView } from "./map-state.js";
 import { landingUnfinished } from "./landing.js";
 import { landingView, shakedownLine, shakedownView, type LandingView, type ShakedownView } from "./shakedown-state.js";
+import { putBackSystem } from "./frontier-state.js";
 
 type MoonView = Row & { stopped?: StopView | null; traffic_actions?: TrafficAction[] };
 export type PlanetView = Row & { moons: MoonView[] } & (
@@ -137,7 +138,8 @@ export function showSystem(g: Galaxy, systemId: string): { system: Row & { stopp
     system: { ...system, stopped, traffic_actions: trafficActions(g, "system", systemId) },
     hq, planets, map, map_actions: mapActions(g, systemId), shakedown, landing,
     system_actions: unfinished ? ["land"] : system["status"] === "open" && !stopped ? actionsForSystem(shakedown, landing) : [],
-    hq_line: unfinished ? "landing on record, the branch has not moved: land again" : landing.status === "landed" ? shakedown_line! : stopped ? "ground stop" : shakedown_line
-      ?? (assigned.length === 0 || halfAssigned ? mapLine(map) : `${hq.delivered} of ${hq.streams} streams delivered`),
+    hq_line: unfinished ? "landing on record, the branch has not moved: land again" : landing.status === "landed" ? shakedown_line! : stopped ? "ground stop" : `${shakedown_line
+      ?? (assigned.length === 0 || halfAssigned ? mapLine(map) : `${hq.delivered} of ${hq.streams} streams delivered`)}${system["status"] === "open" && putBackSystem(g, systemId)
+      ? "; put back: the fleet starts nothing new here" : ""}`,
   };
 }
