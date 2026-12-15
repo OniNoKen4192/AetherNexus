@@ -305,7 +305,7 @@ test("a reply checks, writes and records in one transaction: a pickup in another
   };
   const before = maxId(w);
   try { assert.equal(replyMoon(w.g, { taskId: "T1", note: "use the other parser" }).round, 2); } finally { w.g.db.get = get; }
-  assert.deepEqual(tries, ["locked out"], "the check is made inside the reply's transaction");
+  assert.deepEqual(tries, ["wrote", "locked out"], "checked once before the tree record, and again inside the reply's transaction, where it counts");
   assert.deepEqual(w.g.db.all("events.all").map(rowToEvent).filter((e) => e.id > before).map((e) => e.kind), ["tree.written", "moon.amended", "human.message"], "the same events, in the same order");
 
   // A reply that is refused inside the transaction records nothing.

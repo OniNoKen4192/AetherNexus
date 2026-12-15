@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeRepo, writeSpec, read, repoRoot } from "../helpers.mjs";
@@ -28,6 +29,19 @@ test("init uses real roles unless --with-fake is given", () => {
   const fakeConfig = JSON.parse(fs.readFileSync(path.join(fakeRepo.dir, ".nexus", "config.json"), "utf8"));
   assert.deepEqual(fakeConfig.roles.implement, ["codex", "fake"]);
   fakeRepo.cleanup();
+});
+
+test("system create in a repository with no commit says so, and does not say to rename the branch", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-unborn-"));
+  try {
+    assert.equal(spawnSync("git", ["init", "-q", "-b", "main"], { cwd: dir }).status, 0);
+    const init = nexus(dir, "init");
+    assert.equal(init.code, 0, init.err);
+    assert.equal(init.out.trimEnd().split(/\r?\n/).length, 1, "no warning: the branch is the landing branch, in name");
+    const created = nexus(dir, "system", "create", "first", "--title", "T", "--brief-text", "b");
+    assert.equal(created.code, 2);
+    assert.match(created.err, /the galaxy's branch 'main' has no commit yet, so no system is created: make the first commit/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("init prints a missing landing branch warning and includes it in JSON", () => {

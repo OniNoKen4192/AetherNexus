@@ -9,7 +9,7 @@ import { requireTreeAnswered } from "./decision.js";
 import { dependencyState } from "./deps.js";
 import { liftMoonStop, stopCovering } from "./traffic.js";
 import { viaOf, type Via } from "./via.js";
-import { loadMoon, moonScope, parkVoyage, type MoonRow } from "../dispatch.js";
+import { loadMoon, moonScope, parkVoyage, recordTreeWrite, type MoonRow } from "../dispatch.js";
 
 type VoyageRow = { id: string; ship_id: string; status: string };
 type DecisionRow = { id: number };
@@ -83,9 +83,21 @@ export function shipRecalled(g: Galaxy, moon: MoonRow): boolean {
  * (the scheduler, a second terminal) cannot gate the moon for its pickup between the check and the write, so a ship
  * never flies without a note the record says was given. It waits for the reply instead (`busy_timeout`).
  * Inside the first step the order is check, write, events: a file write is not rolled back, so nothing refuses after it.
+ * The write to the main tree is put on record first, in a transaction of its own, as every such write is (a voyage
+ * ending in another process reads that record without waiting): so the reply is checked once before it, to leave no
+ * record for a reply that is refused, and again inside the transaction, where the answer counts.
  */
 export function replyMoon(g: Galaxy, input: { taskId: string; note: string; via?: Via }): { round: number } {
   requireTreeAnswered(g, input.taskId);
+  const check = (): { moon: MoonRow; recalled: boolean } => {
+    const moon = loadMoon(g, input.taskId);
+    const recalled = shipRecalled(g, moon);
+    if (moon.status === "awaiting_pickup" && !recalled) throw new Refusal(`moon ${moon.task_id}'s cargo awaits pickup and nobody stopped its ship — only an adrift or quarantined moon, or one whose ship was recalled, can be replied to`);
+    if (!recalled) requireParked(moon, "replied to");
+    if (!fs.existsSync(path.join(g.repoRoot, moon.spec_path))) throw new Refusal(`spec '${moon.spec_path}' does not exist`);
+    return { moon, recalled };
+  };
+  recordTreeWrite(g, [check().moon.spec_path]);
   let reply: { moon: MoonRow; round: number; amended: string } | undefined;
   /** Every voyage's events at once: a ship an earlier voyage of the list frees is not freed a second time. */
   const release = (moon: MoonRow): NexusEvent[] => {
@@ -94,22 +106,16 @@ export function replyMoon(g: Galaxy, input: { taskId: string; note: string; via?
   };
   appendSteps(g.db, [
     () => {
-      const moon = loadMoon(g, input.taskId);
-      const recalled = shipRecalled(g, moon);
-      if (moon.status === "awaiting_pickup" && !recalled) throw new Refusal(`moon ${moon.task_id}'s cargo awaits pickup and nobody stopped its ship — only an adrift or quarantined moon, or one whose ship was recalled, can be replied to`);
-      if (!recalled) requireParked(moon, "replied to");
+      const { moon, recalled } = check();
       const round = moon.round + 1;
       const specAbs = path.join(g.repoRoot, moon.spec_path);
-      if (!fs.existsSync(specAbs)) throw new Refusal(`spec '${moon.spec_path}' does not exist`);
       const amended = appendAmendment(fs.readFileSync(specAbs, "utf8"), { round, date: new Date().toISOString().slice(0, 10), author: "human", note: input.note.replace(/\s+/g, " ").trim() });
       fs.writeFileSync(specAbs, amended);
       const wtSpec = path.join(g.paths.worktrees, moon.task_id, moon.spec_path);
       if (fs.existsSync(path.dirname(wtSpec))) fs.writeFileSync(wtSpec, amended);
       reply = { moon, round, amended };
-      // The same record `recordTreeWrite` makes (dispatch.ts), written here so that it is part of this transaction.
-      const written: NexusEvent = { kind: "tree.written", payload: { paths: [moon.spec_path.replaceAll("\\", "/")] } };
       // A recalled voyage has ended and holds no ship; it stays as it ended, as it does after a pickup.
-      return [written, ...(recalled ? [] : release(moon))];
+      return recalled ? [] : release(moon);
     },
     () => {
       const { moon, round, amended } = reply!;

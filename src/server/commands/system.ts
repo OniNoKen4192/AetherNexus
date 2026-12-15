@@ -90,6 +90,8 @@ export function createSystem(g: Galaxy, input: { slug: string; kind?: "feature" 
   if (input.baseSha === undefined) {
     const landing = landingSettings(g.config);
     if (landing.via === "merge" && !g.git.branchExists(landing.branch)) {
+      // A repository with no commit has its branch in name only.
+      if (g.git.currentBranch() === landing.branch) throw new Refusal(`the galaxy's branch '${landing.branch}' has no commit yet, so no system is created: make the first commit`);
       throw new Refusal(`the galaxy's branch '${landing.branch}' does not exist, so no system is created: rename your branch (git branch -m ${landing.branch}) or set landing.branch to the branch systems land on`);
     }
   }
