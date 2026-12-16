@@ -21,6 +21,8 @@ export function logToFile(name: string): void {
   process.on("uncaughtExceptionMonitor", (error) => { write(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`); });
 }
 
+const HAND_OVER_MS = 10_000;
+
 /** A PowerShell string that is only its text. PowerShell also takes the typographic quotes for a quote. */
 export const literal = (text: string): string => `'${text.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'`;
 
@@ -54,12 +56,25 @@ export function startHidden(args: string[], cwd: string): Promise<void> {
   });
 }
 
+/**
+ * Start a program that passes something on and ends, as the ones that open a browser do. On Windows Node takes its children
+ * along when it ends, so there the caller waits until it is done; `nexus home` ended first and no browser opened (seen 2026-12-16).
+ */
+export async function handOver(file: string, args: string[]): Promise<void> {
+  const child = spawn(file, args, { stdio: "ignore", windowsHide: true });
+  child.unref();
+  await new Promise<void>((resolve) => {
+    child.once("error", () => resolve());   // no browser to open: the URL is printed in the terminal
+    if (process.platform !== "win32") { child.once("spawn", () => resolve()); return; }
+    const limit = setTimeout(resolve, HAND_OVER_MS);
+    child.once("exit", () => { clearTimeout(limit); resolve(); });
+  });
+}
+
 /** Open the owner's browser. The URL signs it in, so it is never printed to a log. */
-export function openBrowser(url: string): void {
+export async function openBrowser(url: string): Promise<void> {
   if (process.env["NEXUS_NO_BROWSER"]) return;
   const [file, args]: [string, string[]] = process.platform === "win32" ? [program("rundll32"), ["url.dll,FileProtocolHandler", url]]
     : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
-  const child = spawn(file, args, { stdio: "ignore", windowsHide: true });
-  child.once("error", () => { /* no browser to open: the URL is printed in the terminal */ });
-  child.unref();
+  await handOver(file, args);
 }

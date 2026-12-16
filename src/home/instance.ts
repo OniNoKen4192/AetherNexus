@@ -102,7 +102,7 @@ export async function openHome(): Promise<{ url: string }> {
       const answer = await ask(record, "GET", "/api/home");
       if (answer?.status === 200 && answer.body["pid"] === record.pid) {
         const url = `http://127.0.0.1:${record.port}/?token=${record.token}`;
-        openBrowser(url);
+        await openBrowser(url);
         return { url };
       }
     } else if (!started) {
