@@ -22,7 +22,7 @@ export function logToFile(name: string): void {
 }
 
 /** A PowerShell string that is only its text. PowerShell also takes the typographic quotes for a quote. */
-const literal = (text: string): string => `'${text.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'`;
+export const literal = (text: string): string => `'${text.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'`;
 
 /**
  * Start `nexus <args>` in `cwd` as a process of its own: no window, and it stays when this process ends.

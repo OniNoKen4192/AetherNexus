@@ -39,6 +39,7 @@ import { followEvents } from "../server/follow.js";
 import { startServer } from "../server/http/server.js";
 import { logToFile } from "../home/background.js";
 import { openHome, runHome } from "../home/instance.js";
+import { createShortcut } from "../home/shortcut.js";
 import { addGalaxy } from "../home/list.js";
 import { galaxyKey } from "../home/user-dir.js";
 import type { AgentEvent } from "../providers/adapter.js";
@@ -48,6 +49,7 @@ import { courseLines, courseSetLine, eventsTable, fleetTable, landingLines, moon
 const USAGE = `usage: nexus [--json] <command>
 
   home                                     open Aether Nexus: the page with your galaxies (from any folder)
+  home --shortcut                          put an icon for it on the desktop (Windows)
   init [--force] [--with-fake]
   system create <slug> --title <t> (--brief <file> | --brief-text <text>) [--kind feature|bug] [--seed <n>] [--by-hand]
   system show <system-id>
@@ -167,7 +169,7 @@ function parse(argv: string[]) {
     return parseArgs({
       args: argv, allowPositionals: true, strict: true,
       options: {
-        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, "with-fake": { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, overrule: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, background: { type: "boolean" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
+        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, "with-fake": { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, overrule: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, background: { type: "boolean" }, shortcut: { type: "boolean" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, "mission-file": { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
         goal: { type: "string" }, purpose: { type: "string" }, "purpose-file": { type: "string" }, sector: { type: "string" }, "builds-on": { type: "string", multiple: true },
@@ -249,6 +251,7 @@ async function run(argv: string[]): Promise<void> {
     return;
   }
   if (c0 === "home") {
+    if (o.shortcut) { const r = createShortcut(); return out(r, () => `Icon on the desktop: ${r.path}`); }
     if (o.background) return await runHome();
     const r = await openHome();
     return out(r, () => `Aether Nexus: ${r.url}`);
