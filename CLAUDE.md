@@ -54,6 +54,7 @@ Index of `docs/notes/` (oldest first):
 - `open-galaxy-v1-5.md`: what the Galaxy (v1.5) design still needs
 - `cargo-lore.md`: cargo lore (model-named products)
 - `cargo-lore-idea.md`: the owner's idea for hand-written production chains
+- `founding.md`: founding a galaxy by hand today; the onboarding (fleet founding screen) idea, not designed
 
 ## Commands
 - `npm install` (SDK + MCP client deps; Preact + Vite as dev deps); `npm run build` (tsc to `dist/`, then `npm run build:web` builds the Bridge page from `web/` to `dist/web`).

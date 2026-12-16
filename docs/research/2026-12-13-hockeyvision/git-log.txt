@@ -1,0 +1,51 @@
+04fe66e Take in the galaxy
+2f2aff2 transfer cli to Fleet HQ (steadfast-depot/cli/carry/2)
+1a6e263 cli.06: readme-windows-usage
+f08d75b dock cli.06 (silver-promise/cli.06/implement/1)
+981e4c2 cli.05: cli-main
+af18360 dock cli.05 (wise-passage/cli.05/implement/1)
+702f6d0 cli.02: tracking-pipeline
+21e7d96 dock cli.02 (true-promise/cli.02/implement/1)
+bf891cb cli.03: gather-clicks
+2221d76 dock cli.03 (silver-promise/cli.03/implement/1)
+57e1050 cli.04: cli-options
+2205540 dock cli.04 (emerald-star/cli.04/implement/1)
+091e7bd cli.01: run-summary
+77f1e57 dock cli.01 (emerald-star/cli.01/implement/1)
+46844ed supplies for cli from Fleet HQ (forward-reserve/cli/carry/1)
+8e4d632 dock video.06 (wise-passage/video.06/implement/1)
+9dbd026 transfer video to Fleet HQ (steadfast-depot/video/carry/1)
+6a93461 video.06: video-ffmpeg-writer
+028c92f video.03: video-frame-reading
+70d0c01 dock video.03 (kindly-reach/video.03/implement/1)
+73d39a6 dock video.05 (emerald-star/video.05/implement/3)
+2c07914 dock video.02 (kindly-reach/video.02/implement/3)
+d912c20 nexus: video.05 round 2 work
+bb50922 nexus: video.02 round 2 work
+62a7320 transfer tracking to Fleet HQ (steadfast-depot/tracking/carry/1)
+f75b145 tracking.08: no-gpu-import-guard
+2a64333 dock tracking.08 (silver-promise/tracking.08/implement/1)
+fbe5296 dock tracking.06 (wise-passage/tracking.06/implement/2)
+9c456a7 tracking.06: follower-loss-rules
+51c1444 nexus: tracking.06 round 1 work
+89e7fb6 video.04: video-click-window
+946d157 dock video.04 (true-promise/video.04/implement/1)
+6a320aa nexus: video.05 round 1 work
+189532f nexus: video.02 round 1 work
+f138e10 tracking.07: track-file-writer
+b37afee dock tracking.07 (emerald-star/tracking.07/implement/1)
+3d2babf dock video.01 (silver-promise/video.01/implement/2)
+a004181 nexus: video.01 round 1 work
+d3ac30d tracking.05: follower-core
+78a82ed dock tracking.05 (true-promise/tracking.05/implement/1)
+a9a9b8b tracking.03: detector-seam
+e250598 dock tracking.03 (kindly-reach/tracking.03/implement/1)
+fcca386 tracking.04: fake-tracker
+bb7f24b dock tracking.04 (steady-compass/tracking.04/implement/1)
+9b322fa tracking.02: tracking-types
+a37a00a dock tracking.02 (steady-compass/tracking.02/implement/1)
+9e2b1e2 tracking.01: project-scaffold
+b6ddec2 dock tracking.01 (steady-compass/tracking.01/implement/1)
+598684e Test command is python -m pytest
+f88bef2 Found the galaxy
+9fb2326 A very rough attempt at a player tracker for hockey game film

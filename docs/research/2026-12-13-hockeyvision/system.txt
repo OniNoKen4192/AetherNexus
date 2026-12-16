@@ -1,0 +1,12 @@
+S-20261213-first-track  First track: follow one clicked player through a LiveBarn segment
+  S-20261213-first-track/Apollo  Apollo  moons: 8
+  S-20261213-first-track/Andromeda  Andromeda  moons: 6
+  S-20261213-first-track/Prometheus  Prometheus  moons: 6
+  S-20261213-first-track/Tethys  Tethys  moons: 4
+  S-20261213-first-track/Perseus  Perseus  moons: 4
+  S-20261213-first-track/Cassiopeia  Cassiopeia  moons: 1
+Stage 1  Apollo  tracking  delivered to Fleet HQ
+Stage 1  Andromeda  video  delivered to Fleet HQ
+Stage 2  Prometheus  cli  delivered to Fleet HQ
+Fleet HQ: landed 2026-12-13
+newest note: The owner asked to start an app that takes hockey game film downloaded from LiveBarn and tracks one… (nexus notes S-20261213-first-track)

@@ -1,0 +1,10 @@
+[2026-12-13T08:00:05.619Z] system 'S-20261213-first-track' (via conversation)
+  The owner asked to start an app that takes hockey game film downloaded from LiveBarn and tracks one chosen player. The galaxy was empty and the repository held only an empty README.
+  
+  The owner decided: the player is identified by a click and then followed automatically; processing runs locally on an NVIDIA GPU in this PC. The owner asked for the easiest first attempt and for a recommendation on form. I recommended, and the brief records: a Python command-line tool with one click window, writing a marked-up video and a per-frame track file; Ultralytics YOLO with ByteTrack or BoT-SORT, OpenCV, ffmpeg, pytest. The owner did not object to the stack but has not explicitly confirmed it. Shift clips, follow-cam crop, stats, jersey-number reading and a real interface are left for later systems.
+  
+  Not known: the resolution and file format of LiveBarn downloads, and whether the camera view pans. A web search settled neither; a real downloaded file will. LiveBarn Premium downloads come as segments of up to 30 minutes.
+  
+  Done with the owner's yes: created this system from the brief (nexus system create first-track ... --via conversation), and by hand changed commands.test and commands.acceptance_runner in .nexus/config.json from npm test to python -m pytest. That config change is not committed.
+  
+  The system has 6 planets and 17 moons from creation but no map. Next is the owner's yes to nexus map draw S-20261213-first-track, then reading and approving the map. Nothing has flown. It would be wrong if a map invents scope beyond the brief (reading jersey numbers, a GUI, downloading from LiveBarn) or tests that need a GPU or a real video file.

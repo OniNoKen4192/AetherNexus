@@ -1,0 +1,27 @@
+task         body                                        status  round  latest voyage
+tracking.01  S-20261213-first-track/Apollo/Cordelia      docked  1      returned (River Crane)
+tracking.02  S-20261213-first-track/Apollo/Pan           docked  1      returned (River Crane)
+tracking.03  S-20261213-first-track/Apollo/Kerberos      docked  1      returned (River Crane)
+tracking.04  S-20261213-first-track/Apollo/Portia        docked  1      returned (River Crane)
+tracking.05  S-20261213-first-track/Apollo/Cupid         docked  1      returned (Ancient Cliff)
+tracking.06  S-20261213-first-track/Apollo/Styx          docked  2      returned (Ancient Cliff)
+tracking.07  S-20261213-first-track/Apollo/Despina       docked  1      returned (River Crane)
+tracking.08  S-20261213-first-track/Apollo/Enceladus     docked  1      returned (Ancient Cliff)
+video.01     S-20261213-first-track/Andromeda/Leda       docked  2      returned (Ancient Cliff)
+video.02     S-20261213-first-track/Andromeda/Cressida   docked  3      returned (Ancient Cliff)
+video.03     S-20261213-first-track/Andromeda/Oberon     docked  1      returned (Ancient Cliff)
+video.04     S-20261213-first-track/Andromeda/Titan      docked  1      returned (Ancient Cliff)
+video.05     S-20261213-first-track/Andromeda/Bianca     docked  3      returned (River Crane)
+video.06     S-20261213-first-track/Andromeda/Pasiphae   docked  1      returned (River Crane)
+cli.01       S-20261213-first-track/Prometheus/Ganymede  docked  1      returned (Ancient Cliff)
+cli.02       S-20261213-first-track/Prometheus/Thalassa  docked  1      returned (Timber Cliff)
+cli.03       S-20261213-first-track/Prometheus/Dione     docked  1      returned (Ancient Cliff)
+cli.04       S-20261213-first-track/Prometheus/Perdita   docked  1      returned (River Crane)
+cli.05       S-20261213-first-track/Prometheus/Rosalind  docked  1      returned (Timber Cliff)
+cli.06       S-20261213-first-track/Prometheus/Callisto  docked  1      returned (Timber Cliff)
+
+S-20261213-first-track
+Stage 1  Apollo  tracking  delivered to Fleet HQ
+Stage 1  Andromeda  video  delivered to Fleet HQ
+Stage 2  Prometheus  cli  delivered to Fleet HQ
+Fleet HQ: landed 2026-12-13

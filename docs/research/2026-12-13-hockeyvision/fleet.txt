@@ -1,0 +1,14 @@
+name             fleet   faction    job       weight    formation              status   voyages
+Ancient Cliff    claude  anthropic  customs   heavy     Customs cutter         in port  9
+River Crane      claude  anthropic  customs   heavy     Customs cutter         in port  8
+Timber Cliff     claude  anthropic  customs   heavy     Customs cutter         in port  3
+Cedar Cliff      claude  anthropic  survey    heavy     Survey flotilla        in port  2
+Sable Mesa       claude  anthropic  survey    heavy     Survey flotilla        in port  1
+Wise Passage     codex   openai     delivery  heavy     Freighter convoy       in port  3
+Emerald Star     codex   openai     delivery  light     Mining vessel          in port  4
+Silver Promise   codex   openai     delivery  light     Courier                in port  4
+Steady Compass   codex   openai     delivery  light     Mining vessel          in port  3
+Kindly Reach     codex   openai     delivery  standard  Freighter              in port  3
+True Promise     codex   openai     delivery  standard  Freighter with escort  in port  3
+Steadfast Depot  hq      hq         transfer  heavy     Supply convoy          in port  3
+Forward Reserve  hq      hq         transfer  standard  Transport with escort  in port  1
