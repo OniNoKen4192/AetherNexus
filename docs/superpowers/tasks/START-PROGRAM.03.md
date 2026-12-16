@@ -142,3 +142,21 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-16 — accepted deviation
+- **Original sha256**: b0737dd70449abdf1bcce1754013f2084761cf776d04a39e6fc3894f0c410dac
+- **Verdict ref**: FIX (round 1), upheld in APPROVE (round 2), START-PROGRAM.03, lanes-reviewer
+- **Deviation**: The failing run before the code was written was not observed; the delegate's sandbox could not run the build (EPERM on node_modules/.vite-temp).
+- **Reason accepted**: At the base commit the two modules the tests import do not exist, so both test files necessarily failed.
+- **Affected paths**: tests/home/list.test.mjs, tests/home/folders.test.mjs
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-16 — accepted deviation
+- **Original sha256**: b0737dd70449abdf1bcce1754013f2084761cf776d04a39e6fc3894f0c410dac
+- **Verdict ref**: FIX (round 1), upheld in APPROVE (round 2), START-PROGRAM.03, lanes-reviewer
+- **Deviation**: The task ran on gpt-5.6-sol instead of the terra tier, because no model was passed; the fix round continued on the same thread.
+- **Reason accepted**: The model hint is advisory; the contract and the scope are unaffected.
+- **Affected paths**: none
+- **Acceptance criteria**: unchanged
