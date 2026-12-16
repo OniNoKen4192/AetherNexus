@@ -38,6 +38,7 @@ import { resolveTarget } from "../validate/tokenize.js";
 import { followEvents } from "../server/follow.js";
 import { startServer } from "../server/http/server.js";
 import { logToFile } from "../home/background.js";
+import { addGalaxy } from "../home/list.js";
 import { galaxyKey } from "../home/user-dir.js";
 import type { AgentEvent } from "../providers/adapter.js";
 import { append } from "../db/events.js";
@@ -271,6 +272,8 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
     let asked!: () => void;
     const stopped = new Promise<void>((resolve) => { asked = resolve; });
     const srv = await startServer(g, { ...(port === undefined ? {} : { port }), publish: true, anyPort: o.background === true, onStop: () => asked() });
+    try { addGalaxy(g.repoRoot); }
+    catch (error) { console.error(`could not add this galaxy to the list: ${error instanceof Error ? error.message : String(error)}`); }
     const keepAlive = setInterval(() => {}, 0x7fffffff);
     try {
       // The URL holds the token, and a log is not the place for one.
