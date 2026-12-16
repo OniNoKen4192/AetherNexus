@@ -48,6 +48,21 @@ export async function readJsonBody(req: http.IncomingMessage): Promise<{ tooLarg
   });
 }
 
+/** The JSON body of a POST; null when the request was already answered (wrong type, too large, not JSON). */
+export async function postedJson(req: http.IncomingMessage, res: http.ServerResponse): Promise<{ body: unknown } | null> {
+  const contentType = req.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
+  if (contentType !== "application/json") { sendJson(res, 415, { error: "content-type must be application/json" }); return null; }
+  try {
+    const read = await readJsonBody(req);
+    if (read.tooLarge) { sendJson(res, 413, { error: "request body is too large" }); return null; }
+    return { body: read.body };
+  } catch (e) {
+    if (!(e instanceof BadRequest)) throw e;
+    sendJson(res, 400, { error: e.message });
+    return null;
+  }
+}
+
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",

@@ -37,6 +37,8 @@ import { matchesPattern } from "../validate/match.js";
 import { resolveTarget } from "../validate/tokenize.js";
 import { followEvents } from "../server/follow.js";
 import { startServer } from "../server/http/server.js";
+import { logToFile } from "../home/background.js";
+import { galaxyKey } from "../home/user-dir.js";
 import type { AgentEvent } from "../providers/adapter.js";
 import { append } from "../db/events.js";
 import { courseLines, courseSetLine, eventsTable, fleetTable, landingLines, moonStatusWord, shakedownLines, statusTable, table, waterfallLines } from "./format.js";
@@ -101,7 +103,8 @@ const USAGE = `usage: nexus [--json] <command>
   fleet recover                                  release ships left assigned by a crash
   db rebuild | stats | explain <name> | analyze
   validate <spec-path> | --selftest
-  serve [--port <n>]                       run the local bridge server (127.0.0.1 only) until Ctrl-C
+  serve [--port <n>] [--background]        run the local bridge server (127.0.0.1 only) until Ctrl-C
+      (--background: for a process without a window; output goes to a log, and a taken port is replaced by a free one)
 
 --json prints the result object as JSON. --quiet suppresses the event stream on stderr.
 --via <command|page|conversation> says where an order came from (default command).
@@ -161,7 +164,7 @@ function parse(argv: string[]) {
     return parseArgs({
       args: argv, allowPositionals: true, strict: true,
       options: {
-        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, "with-fake": { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, overrule: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
+        json: { type: "boolean" }, quiet: { type: "boolean" }, force: { type: "boolean" }, "with-fake": { type: "boolean" }, selftest: { type: "boolean" }, help: { type: "boolean", short: "h" }, follow: { type: "boolean" }, override: { type: "boolean" }, overrule: { type: "boolean" }, refuel: { type: "boolean" }, port: { type: "string" }, background: { type: "boolean" }, mine: { type: "boolean" }, "not-mine": { type: "boolean" }, all: { type: "boolean" }, "by-hand": { type: "boolean" }, "by-survey": { type: "boolean" },
         title: { type: "string" }, brief: { type: "string" }, "brief-text": { type: "string" }, kind: { type: "string" }, seed: { type: "string" },
         stream: { type: "string" }, mission: { type: "string" }, "mission-file": { type: "string" }, territory: { type: "string", multiple: true }, "depends-on": { type: "string", multiple: true }, provides: { type: "string" }, moon: { type: "string" }, planet: { type: "string" },
         goal: { type: "string" }, purpose: { type: "string" }, "purpose-file": { type: "string" }, sector: { type: "string" }, "builds-on": { type: "string", multiple: true },
@@ -244,6 +247,7 @@ async function run(argv: string[]): Promise<void> {
   }
   if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "course", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "sector", "prospect", "frontier", "expedition", "status", "events", "fleet", "db", "validate", "decision", "config", "serve", "note", "notes"].includes(c0)) throw new Usage();
 
+  if (c0 === "serve" && o.background) logToFile(galaxyKey(process.cwd()));   // before the galaxy opens: why it could not is the first thing to read there
   const g = openGalaxy(process.cwd(), process.env["NEXUS_FAKE_SCRIPTS"] ? { scriptsDir: process.env["NEXUS_FAKE_SCRIPTS"] } : {});
   try {
     await dispatch(g, pos, o, out);
@@ -264,12 +268,16 @@ async function dispatch(g: Galaxy, pos: string[], o: Opts, out: (r: unknown, h: 
       port = Number(o.port);
       if (o.port === "" || !Number.isInteger(port) || port < 0 || port > 65535) throw new Refusal("--port must be an integer from 0 to 65535");
     }
-    const srv = await startServer(g, port === undefined ? {} : { port });
+    let asked!: () => void;
+    const stopped = new Promise<void>((resolve) => { asked = resolve; });
+    const srv = await startServer(g, { ...(port === undefined ? {} : { port }), publish: true, anyPort: o.background === true, onStop: () => asked() });
     const keepAlive = setInterval(() => {}, 0x7fffffff);
     try {
-      console.log(`Bridge: ${srv.url}`);
-      console.log("Ctrl-C to stop");
-      await new Promise<void>((resolve) => { process.once("SIGINT", resolve); process.once("SIGTERM", resolve); });
+      // The URL holds the token, and a log is not the place for one.
+      if (o.background) console.log(`serving on port ${srv.port}`);
+      else { console.log(`Bridge: ${srv.url}`); console.log("Ctrl-C to stop"); }
+      process.once("SIGINT", asked); process.once("SIGTERM", asked);
+      await stopped;
     } finally {
       clearInterval(keepAlive);
       await srv.close();
