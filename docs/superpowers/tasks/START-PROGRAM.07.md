@@ -140,3 +140,37 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-16 — contract change by the controller (rule 8)
+- **Original sha256**: 5209dc56b9c6297a4d9c466da6a858b8667808377be6a0b7f967dcb1caad30b1
+- **Verdict ref**: FIX round 1, START-PROGRAM.07, lanes-reviewer
+- **Deviation**: Beside the folder browser's current path stands a button `Add this folder`. It sends `POST /api/galaxies/add` with the shown path (not the text box). A folder that is no galaxy gets the server's refusal in the folder browser.
+- **Reason accepted**: Gap in the spec: a galaxy whose own path is typed into `Folder path` shows only its subfolders and could not be added.
+- **Affected paths**: web/src/home/Home.tsx, tests/home/page.test.mjs
+- **Acceptance criteria**: criterion 2 also covers the text `Add this folder`.
+
+### A2 — 2026-12-16 — clarification of rules 7, 8, 10, 12 and 13
+- **Original sha256**: 5209dc56b9c6297a4d9c466da6a858b8667808377be6a0b7f967dcb1caad30b1
+- **Verdict ref**: FIX round 1, START-PROGRAM.07, lanes-reviewer
+- **Deviation**: (a) When a request gets no usable answer, every place that shows a refusal shows `Aether Nexus is not answering. Open it again from its icon.`, never the browser's own error text. (b) When the server answers the list read with an error other than 401, the page shows the server's sentence instead of that text; the last list stays and reading goes on every 3 seconds. (c) A list read without an answer after 15 seconds counts as not answered. (d) `No galaxies yet.` shows only after a list was read and was empty.
+- **Reason accepted**: The spec did not say what a lost connection or a damaged list file shows; the built page showed `Failed to fetch` and a false "not answering".
+- **Affected paths**: web/src/home/api.ts, web/src/home/Home.tsx, tests/home/page.test.mjs
+- **Acceptance criteria**: added, 6: `api.ts`, compiled and imported with a stubbed `fetch`, gives the sentence of (a) for a rejected fetch and for an answer that is no JSON, gives the list read (and not the open request) an abort signal, and keeps the status, sentence and `inFlight` of a 409.
+
+### A3 — 2026-12-16 — accepted deviation
+- **Original sha256**: 5209dc56b9c6297a4d9c466da6a858b8667808377be6a0b7f967dcb1caad30b1
+- **Verdict ref**: FIX round 1, START-PROGRAM.07, lanes-reviewer
+- **Deviation**: The implementer saw no assertion fail before the code existed (its sandbox cannot build).
+- **Reason accepted**: The reviewer ran the test on a copy of base commit 2a2f5ee: 5 of 5 tests fail there.
+- **Affected paths**: tests/home/page.test.mjs
+- **Acceptance criteria**: unchanged
+
+### A4 — 2026-12-16 — accepted deviation
+- **Original sha256**: 5209dc56b9c6297a4d9c466da6a858b8667808377be6a0b7f967dcb1caad30b1
+- **Verdict ref**: APPROVE after fix round 1, START-PROGRAM.07, lanes-reviewer
+- **Deviation**: (a) An answer with an error status but no `error` sentence shows `Aether Nexus is not answering. Open it again from its icon.` (b) An add whose folder browser was cancelled, or cancelled and opened again, no longer closes the folder browser or shows its refusal there; the list is still read after every successful add. (c) The list read asks with `cache: "no-store"`.
+- **Reason accepted**: (a) No usable sentence counts as no usable answer (A2); the server's error answers all carry one. (b) A late answer must not act on a folder browser the owner opened afterwards. (c) Chrome holds a second read of the same address until the first is answered.
+- **Affected paths**: web/src/home/api.ts, web/src/home/Home.tsx
+- **Acceptance criteria**: unchanged
