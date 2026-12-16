@@ -78,7 +78,7 @@ test("malformed command requests are rejected without events and server stays he
   const x = await startWorld();
   try {
     const before = x.w.g.db.get("events.maxId")?.id ?? 0;
-    const auth = { cookie: `nexus_token=${x.srv.token}`, origin: x.origin };
+    const auth = { cookie: `nexus_token_${x.srv.port}=${x.srv.token}`, origin: x.origin };
     const cases = [
       ["/api/commands/delivery.send", "{", 400],
       ["/api/commands/delivery.send", "[]", 400],
@@ -380,7 +380,7 @@ test("an oversized body is answered only after it has been read to the end", asy
     socket.on("error", () => { /* the assertions below report what was received */ });
     await new Promise((resolve) => socket.once("connect", resolve));
     const total = 2 * 1024 * 1024;
-    socket.write(`POST /api/commands/delivery.send HTTP/1.1\r\nhost: 127.0.0.1:${x.srv.port}\r\ncookie: nexus_token=${x.srv.token}\r\norigin: ${x.origin}\r\ncontent-type: application/json\r\ncontent-length: ${total}\r\nconnection: close\r\n\r\n`);
+    socket.write(`POST /api/commands/delivery.send HTTP/1.1\r\nhost: 127.0.0.1:${x.srv.port}\r\ncookie: nexus_token_${x.srv.port}=${x.srv.token}\r\norigin: ${x.origin}\r\ncontent-type: application/json\r\ncontent-length: ${total}\r\nconnection: close\r\n\r\n`);
     socket.write("x".repeat(total - 1024));
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(received, "", "nothing is answered while the body is still arriving");

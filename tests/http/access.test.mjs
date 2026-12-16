@@ -14,8 +14,8 @@ async function withWorld(fn, ...args) {
 
 test("api without the cookie is 401; with it 200", () => withWorld(async ({ srv, api }) => {
   assert.equal((await rawRequest(srv.port, { path: "/api/ping" })).status, 401);
-  assert.equal((await rawRequest(srv.port, { path: "/api/ping", headers: { cookie: "nexus_token=nope" } })).status, 401);
-  assert.equal((await rawRequest(srv.port, { path: "/api/ping", headers: { cookie: `x_nexus_token=${srv.token}` } })).status, 401);
+  assert.equal((await rawRequest(srv.port, { path: "/api/ping", headers: { cookie: `nexus_token_${srv.port}=nope` } })).status, 401);
+  assert.equal((await rawRequest(srv.port, { path: "/api/ping", headers: { cookie: `x_nexus_token_${srv.port}=${srv.token}` } })).status, 401);
   const ok = await api("/api/ping");
   assert.equal(ok.status, 200);
   assert.deepEqual(ok.json, { ok: true });
@@ -23,8 +23,25 @@ test("api without the cookie is 401; with it 200", () => withWorld(async ({ srv,
   assert.equal((await api("/api/nothing")).status, 404);
 }));
 
+test("two servers in one browser do not sign each other out", async () => {
+  const a = await startWorld();
+  try {
+    const b = await startWorld();
+    try {
+      const jar = new Map(); // a browser's cookies for 127.0.0.1: it does not keep the ports apart
+      for (const x of [a, b]) {
+        const r = await rawRequest(x.srv.port, { path: `/?token=${x.srv.token}` });
+        const [name, value] = r.headers["set-cookie"][0].split(";")[0].split("=");
+        jar.set(name, value);
+      }
+      const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+      for (const x of [a, b]) assert.equal((await rawRequest(x.srv.port, { path: "/api/ping", headers: { cookie } })).status, 200);
+    } finally { await b.close(); }
+  } finally { await a.close(); }
+});
+
 test("a wrong Host header is 403 (api and static)", () => withWorld(async ({ srv }) => {
-  const cookie = `nexus_token=${srv.token}`;
+  const cookie = `nexus_token_${srv.port}=${srv.token}`;
   assert.equal((await rawRequest(srv.port, { path: "/api/ping", headers: { host: "evil.example", cookie } })).status, 403);
   assert.equal((await rawRequest(srv.port, { path: "/api/ping", headers: { host: `evil.example:${srv.port}`, cookie } })).status, 403);
   assert.equal((await rawRequest(srv.port, { path: "/", headers: { host: "evil.example" } })).status, 403);
@@ -37,7 +54,7 @@ test("a POST without a matching Origin is 403", () => withWorld(async ({ srv, ap
   assert.equal((await post({ origin: `http://127.0.0.1:${srv.port}.evil.example` })).status, 403);
   assert.equal((await post({ origin: "null" })).status, 403);
   // Origin absent: api() always sends one, so send it raw.
-  const bare = await rawRequest(srv.port, { method: "POST", path: "/api/ping", headers: { cookie: `nexus_token=${srv.token}`, "content-type": "application/json" }, body: "{}" });
+  const bare = await rawRequest(srv.port, { method: "POST", path: "/api/ping", headers: { cookie: `nexus_token_${srv.port}=${srv.token}`, "content-type": "application/json" }, body: "{}" });
   assert.equal(bare.status, 403);
   // A matching Origin passes the gate (ping is GET-only, so the route answers 404 rather than 403).
   assert.equal((await post({ origin: `http://localhost:${srv.port}` })).status, 404);
@@ -47,7 +64,7 @@ test("the token URL sets an HttpOnly SameSite=Strict cookie and redirects; a wro
   const good = await rawRequest(srv.port, { path: `/?token=${srv.token}` });
   assert.equal(good.status, 302);
   assert.equal(good.headers.location, "/");
-  assert.equal(good.headers["set-cookie"][0], `nexus_token=${srv.token}; HttpOnly; SameSite=Strict; Path=/`);
+  assert.equal(good.headers["set-cookie"][0], `nexus_token_${srv.port}=${srv.token}; HttpOnly; SameSite=Strict; Path=/`);
   assert.equal((await rawRequest(srv.port, { path: "/?token=wrong" })).status, 403);
   assert.equal((await rawRequest(srv.port, { path: `/?token=${srv.token}x` })).status, 403);
   assert.equal((await rawRequest(srv.port, { path: "/?token=" })).status, 403);

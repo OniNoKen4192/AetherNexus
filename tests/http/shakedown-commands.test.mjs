@@ -17,8 +17,8 @@ async function serve(w) {
   const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-shake-http-"));
   const srv = await startServer(w.g, { port: 0, webRoot });
   const origin = `http://127.0.0.1:${srv.port}`;
-  const api = (name, body) => rawRequest(srv.port, { method: "POST", path: `/api/commands/${name}`, headers: { cookie: `nexus_token=${srv.token}`, origin, "content-type": "application/json" }, body: JSON.stringify(body) });
-  return { api, snapshot: () => rawRequest(srv.port, { path: "/api/snapshot", headers: { cookie: `nexus_token=${srv.token}` } }), close: async () => { await srv.close(); fs.rmSync(webRoot, { recursive: true, force: true }); } };
+  const api = (name, body) => rawRequest(srv.port, { method: "POST", path: `/api/commands/${name}`, headers: { cookie: `nexus_token_${srv.port}=${srv.token}`, origin, "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { api, snapshot: () => rawRequest(srv.port, { path: "/api/snapshot", headers: { cookie: `nexus_token_${srv.port}=${srv.token}` } }), close: async () => { await srv.close(); fs.rmSync(webRoot, { recursive: true, force: true }); } };
 }
 const waitFor = async (fn) => { const end = Date.now() + 60000; for (;;) { const value = await fn(); if (value) return value; if (Date.now() > end) throw new Error("timed out"); await new Promise((resolve) => setTimeout(resolve, 20)); } };
 

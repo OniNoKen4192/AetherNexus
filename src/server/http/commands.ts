@@ -24,10 +24,12 @@ import { VIAS } from "../commands/via.js";
 import { addNote, listNotes, type NoteTarget } from "../commands/notes.js";
 import type { Galaxy } from "../galaxy.js";
 import type { VoyageRunner } from "./runner.js";
+import { BadRequest } from "./kit.js";
+
+export { BadRequest } from "./kit.js";
 
 export type CommandOutcome = { status: 200; body: { result: unknown } } | { status: 202; body: { voyageId: string } };
 export class UnknownCommand extends Error {}
-export class BadRequest extends Error {}
 
 type Field = { type: "string" | "integer" | "strings" | "boolean"; optional?: true; nullable?: true; values?: readonly string[] };
 type Definition = { fields: Record<string, Field>; run: (g: Galaxy, runner: VoyageRunner, input: Record<string, unknown>) => unknown | Promise<unknown> };

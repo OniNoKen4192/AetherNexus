@@ -35,7 +35,7 @@ test("Bridge waits for healthy fuel and adds lore to carry manifests as deliveri
   feed = readFeed(server, { since: 0 });
   assert.equal(await feed.status, 200);
   const read = async (path) => {
-    const response = await rawRequest(server.port, { path, headers: { cookie: `nexus_token=${server.token}` } });
+    const response = await rawRequest(server.port, { path, headers: { cookie: `nexus_token_${server.port}=${server.token}` } });
     assert.equal(response.status, 200);
     return response.json;
   };
