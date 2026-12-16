@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
+import { cookieName, tokenMatches } from "./auth.js";
 
 // What every local server here needs to answer a browser: a galaxy's server and the start program.
 
@@ -62,6 +63,22 @@ export async function postedJson(req: http.IncomingMessage, res: http.ServerResp
     return null;
   }
 }
+
+/**
+ * The URL with the token signs a browser in: the token moves from the URL into this server's cookie. False when the request
+ * is not that URL; true when it was answered, with the cookie or with a refusal.
+ */
+export function signIn(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, query: URLSearchParams, s: { port: number; token: string }): boolean {
+  if (pathname !== "/" || req.method !== "GET" || !query.has("token")) return false;
+  if (!tokenMatches(query.get("token") ?? "", s.token)) { sendJson(res, 403, { error: "invalid token" }); return true; }
+  res.writeHead(302, { location: "/", "set-cookie": `${cookieName(s.port)}=${s.token}; HttpOnly; SameSite=Strict; Path=/`, "cache-control": "no-store" });
+  res.end();
+  return true;
+}
+
+/** The answer to a stop that would end flights nobody agreed to end. */
+export const stopRefusal = (inFlight: number): { error: string; inFlight: number } =>
+  ({ error: inFlight === 1 ? "1 ship is in flight: stopping ends its flight" : `${inFlight} ships are in flight: stopping ends their flights`, inFlight });
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",

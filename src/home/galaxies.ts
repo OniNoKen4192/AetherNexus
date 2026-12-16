@@ -7,7 +7,7 @@ import { cookieName } from "../server/http/auth.js";
 import { pidAlive } from "../server/lock.js";
 import { Refusal } from "../server/errors.js";
 import { startHidden } from "./background.js";
-import { listGalaxies, type ListedGalaxy } from "./list.js";
+import { listGalaxies, removeGalaxy, type ListedGalaxy } from "./list.js";
 import { liveRecord, type ServerRecord } from "./records.js";
 import { galaxyKey, userDir } from "./user-dir.js";
 
@@ -26,8 +26,8 @@ const isFile = (file: string): boolean => { try { return fs.statSync(file).isFil
 const urlOf = (r: ServerRecord): string => `http://127.0.0.1:${r.port}/?token=${r.token}`;
 
 type Answer = { status: number; body: Record<string, unknown> };
-/** One request to a galaxy's server, signed in with its record. Null when it does not answer in time. */
-function ask(r: ServerRecord, method: "GET" | "POST", target: string, body?: unknown): Promise<Answer | null> {
+/** One request to a local server, signed in with its record. Null when it does not answer in time. */
+export function ask(r: Pick<ServerRecord, "port" | "token">, method: "GET" | "POST", target: string, body?: unknown): Promise<Answer | null> {
   return new Promise((resolve) => {
     const text = body === undefined ? undefined : JSON.stringify(body);
     const req = http.request({
@@ -82,6 +82,14 @@ function listed(key: string): ListedGalaxy {
   const galaxy = listGalaxies().find((g) => g.key === key);
   if (!galaxy) throw new Refusal("that galaxy is not on the list");
   return galaxy;
+}
+
+/** Take a galaxy off the list; its files stay. Not while it runs: nobody would find it again to stop it. */
+export async function unlistGalaxy(key: string): Promise<void> {
+  const galaxy = listed(key);
+  const { state } = await rowOf(galaxy);
+  if (state === "running" || state === "unreachable") throw new Refusal(`${galaxy.name} is running: stop it first`);
+  removeGalaxy(key);
 }
 
 const logOf = (galaxy: ListedGalaxy): string => path.join(userDir(), "logs", `${galaxy.key}.log`);

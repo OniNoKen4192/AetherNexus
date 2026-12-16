@@ -6,9 +6,9 @@ import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { acquireServerLock } from "../lock.js";
 import { moonDetail, snapshot } from "../commands/query.js";
-import { checkRequest, cookieName, isApiPath, rawPath, tokenMatches } from "./auth.js";
+import { checkRequest, isApiPath, rawPath } from "./auth.js";
 import { createFeed, type Feed } from "./feed.js";
-import { postedJson, sendJson, serveStatic } from "./kit.js";
+import { postedJson, sendJson, serveStatic, signIn, stopRefusal } from "./kit.js";
 import { errorResponse, runCommand } from "./commands.js";
 import { createVoyageRunner, type VoyageRunner } from "./runner.js";
 import { createScheduler } from "../scheduler/loop.js";
@@ -51,9 +51,7 @@ const API_ROUTES: Record<string, ApiHandler> = {
     const abortFlights = (body as Record<string, unknown>)["abortFlights"];
     if (abortFlights !== undefined && typeof abortFlights !== "boolean") return sendJson(res, 400, { error: "'abortFlights' must be a boolean" });
     const inFlight = runner.inFlight();
-    if (inFlight > 0 && abortFlights !== true) {
-      return sendJson(res, 409, { error: inFlight === 1 ? "1 ship is in flight: stopping ends its flight" : `${inFlight} ships are in flight: stopping ends their flights`, inFlight });
-    }
+    if (inFlight > 0 && abortFlights !== true) return sendJson(res, 409, stopRefusal(inFlight));
     res.once("finish", onStop);   // answered first: the stop closes every connection
     sendJson(res, 202, { stopping: true });
   },
@@ -116,11 +114,7 @@ export async function startServer(g: Galaxy, opts: { port?: number; token?: stri
       }
       return sendJson(res, 404, { error: "not found" });
     }
-    if (pathname === "/" && req.method === "GET" && query.has("token")) {
-      if (!tokenMatches(query.get("token") ?? "", token)) return sendJson(res, 403, { error: "invalid token" });
-      res.writeHead(302, { location: "/", "set-cookie": `${cookieName(state.port)}=${token}; HttpOnly; SameSite=Strict; Path=/`, "cache-control": "no-store" });
-      return void res.end();
-    }
+    if (signIn(req, res, pathname, query, state)) return;
     serveStatic(req, res, webRoot, pathname);
   }
 

@@ -38,6 +38,7 @@ import { resolveTarget } from "../validate/tokenize.js";
 import { followEvents } from "../server/follow.js";
 import { startServer } from "../server/http/server.js";
 import { logToFile } from "../home/background.js";
+import { openHome, runHome } from "../home/instance.js";
 import { addGalaxy } from "../home/list.js";
 import { galaxyKey } from "../home/user-dir.js";
 import type { AgentEvent } from "../providers/adapter.js";
@@ -46,6 +47,7 @@ import { courseLines, courseSetLine, eventsTable, fleetTable, landingLines, moon
 
 const USAGE = `usage: nexus [--json] <command>
 
+  home                                     open Aether Nexus: the page with your galaxies (from any folder)
   init [--force] [--with-fake]
   system create <slug> --title <t> (--brief <file> | --brief-text <text>) [--kind feature|bug] [--seed <n>] [--by-hand]
   system show <system-id>
@@ -245,6 +247,11 @@ async function run(argv: string[]): Promise<void> {
     const r = initGalaxy(process.cwd(), { force: o.force === true, realRoles: o["with-fake"] !== true });
     out(r, () => [`initialized ${r.configPath} (${r.ships} ships); commit .nexus/config.json and .nexus/.gitignore`, ...r.warnings].join("\n"));
     return;
+  }
+  if (c0 === "home") {
+    if (o.background) return await runHome();
+    const r = await openHome();
+    return out(r, () => `Aether Nexus: ${r.url}`);
   }
   if (!["system", "planet", "moon", "delivery", "customs", "survey", "map", "course", "shakedown", "verdict", "cargo", "transfer", "supplies", "traffic", "sector", "prospect", "frontier", "expedition", "status", "events", "fleet", "db", "validate", "decision", "config", "serve", "note", "notes"].includes(c0)) throw new Usage();
 
