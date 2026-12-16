@@ -157,3 +157,11 @@ BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 - **Reason accepted**: rule 7 was broken and no test was allowed to show it.
 - **Affected paths**: `tests/home/machine.test.mjs`
 - **Acceptance criteria**: the original eight, plus the criteria of the round 1 delta
+
+### A4 — 2026-12-16 — accepted deviation
+- **Original sha256**: e75191caee0ba74bd20f444f91fdab77e446b62062a9448634a9c2d8e2e7e707
+- **Verdict ref**: APPROVE, START-PROGRAM.04 after fix round 1, lanes-reviewer
+- **Deviation**: at the time limit `taskkill` is started with `detached: true`, and the child is unreferenced after its pipes are destroyed. The round 1 delta asked for neither.
+- **Reason accepted**: both serve the delta's objective. A detached `taskkill` can finish its work when the caller ends right after the answer, and an unreferenced child cannot hold the caller open if ending the tree fails.
+- **Affected paths**: `src/home/machine.ts`
+- **Acceptance criteria**: unchanged
