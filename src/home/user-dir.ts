@@ -25,12 +25,24 @@ export function readPrivate<T>(name: string): T | null {
   try { return JSON.parse(fs.readFileSync(path.join(userDir(), name), "utf8")) as T; } catch { return null; }
 }
 
+/** On Windows a file cannot be replaced while another process reads it (seen 2026-12-16, EPERM): the reader is done within moments, so try again. */
+function replaceFile(from: string, to: string): void {
+  for (let attempt = 1; ; attempt++) {
+    try { return fs.renameSync(from, to); }
+    catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (attempt === 40 || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(attempt * 5, 50));
+    }
+  }
+}
+
 export function writePrivate(name: string, value: unknown): void {
   const file = privatePath(name);
   const temp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
   try {
     fs.writeFileSync(temp, JSON.stringify(value, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-    fs.renameSync(temp, file);
+    replaceFile(temp, file);
   } finally { fs.rmSync(temp, { force: true }); }
 }
 
