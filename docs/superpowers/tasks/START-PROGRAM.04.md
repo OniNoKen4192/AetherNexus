@@ -131,3 +131,29 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-16 — accepted deviation
+- **Original sha256**: e75191caee0ba74bd20f444f91fdab77e446b62062a9448634a9c2d8e2e7e707
+- **Verdict ref**: FIX, START-PROGRAM.04 round 1, lanes-reviewer
+- **Deviation**: git is found with `program("git", env)`, where `env` is `deps.env` or `process.env`, instead of `program("git")`.
+- **Reason accepted**: git is looked up in the same environment it is run with. The default call is unchanged, because `env` is then `process.env`.
+- **Affected paths**: `src/home/machine.ts`
+- **Acceptance criteria**: unchanged
+
+### A2 — 2026-12-16 — accepted deviation
+- **Original sha256**: e75191caee0ba74bd20f444f91fdab77e446b62062a9448634a9c2d8e2e7e707
+- **Verdict ref**: FIX, START-PROGRAM.04 round 1, lanes-reviewer
+- **Deviation**: the failing run before the implementation was seen only as a missing test file, not as failing tests.
+- **Reason accepted**: the delegate's sandbox cannot build. The reviewer reran all tests outside it.
+- **Affected paths**: `tests/home/machine.test.mjs`
+- **Acceptance criteria**: unchanged
+
+### A3 — 2026-12-16 — constraint loosened for the fix round
+- **Original sha256**: e75191caee0ba74bd20f444f91fdab77e446b62062a9448634a9c2d8e2e7e707
+- **Verdict ref**: FIX, START-PROGRAM.04 round 1, lanes-reviewer
+- **Deviation**: one test may use the default `run`, with a fake program the test writes itself and an environment whose `PATH` holds only that program's folder. No test runs the real `claude` or `codex`.
+- **Reason accepted**: rule 7 was broken and no test was allowed to show it.
+- **Affected paths**: `tests/home/machine.test.mjs`
+- **Acceptance criteria**: the original eight, plus the criteria of the round 1 delta
