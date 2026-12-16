@@ -118,3 +118,24 @@ DEVIATIONS: <anything done differently than specified, and why — or "none".
   non-empty list>
 BLOCKED_REASON: <only if BLOCKED: what was needed that the spec didn't provide>
 ```
+
+## Amendments
+
+### A1 — 2026-12-16 — contract change by the controller (rules 1, 2 and 5)
+- **Original sha256**: 470055a4c71cb683dcece310b58b23d17568af0f7563ebeb5d093fb36a4d05cc
+- **Verdict ref**: none yet; from the implementer's probes before the review
+- **Deviation**:
+  - Rule 5: a failure is caught inside the script. The script writes only the error's message to stderr, as plain UTF-8 text, and exits 1. Progress output is switched off. The owner never reads PowerShell's XML.
+  - Rule 1: the icon is first saved under another name in the same folder, `Aether Nexus.<random>.lnk`, and takes the place of an existing `Aether Nexus.lnk` only when it is whole. After a failure the earlier icon is still there and nothing else is left in the folder.
+  - Rule 2: before it takes that place, the saved icon is read back. When its target or arguments differ from what was asked, the script fails with the message `Windows cannot keep this path in an icon: <main>`.
+- **Reason accepted**: with `-EncodedCommand` PowerShell writes errors as XML; `WScript.Shell` silently turns letters outside the Windows code page into question marks, which gives an icon that cannot work; and the first version deleted the old icon before the new one existed.
+- **Affected paths**: src/home/shortcut.ts, tests/home/shortcut.test.mjs
+- **Acceptance criteria**: added, 6 to 8 of the fix round's delta
+
+### A2 — 2026-12-16 — accepted deviation
+- **Original sha256**: 470055a4c71cb683dcece310b58b23d17568af0f7563ebeb5d093fb36a4d05cc
+- **Verdict ref**: APPROVE, START-PROGRAM.08, lanes-reviewer
+- **Deviation**: no failing run of the new tests was seen before the code was written. After the approval the controller applied the reviewer's tested change to the read-back: the saved target must exist (instead of being spelled as asked), and the arguments are compared with `[string]::Equals(…, Ordinal)`.
+- **Reason accepted**: the module under test does not exist at the base commit, so the tests could not pass there. Windows gives a short path (`C:\PROGRA~1`) back in its long form, so comparing the spelling refused a good icon; PowerShell's own comparison takes a few different characters for equal.
+- **Affected paths**: src/home/shortcut.ts, tests/home/shortcut.test.mjs
+- **Acceptance criteria**: unchanged
