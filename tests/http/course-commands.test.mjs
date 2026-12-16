@@ -131,7 +131,7 @@ test("7: an empty snapshot exposes the course planning and role surface", async 
   } finally { await x.close(); }
 });
 
-test("8: h08: a stop on all traffic removes every course action", async () => {
+test("8: h08: a stop on all traffic leaves only the discard", async () => {
   const x = await startStreams([]);
   try {
     const stopped = await x.api("/api/commands/traffic.stop", { method: "POST", body: { target: "galaxy", note: "hold" } });
@@ -145,8 +145,8 @@ test("8: h08: a stop on all traffic removes every course action", async () => {
     const waitingStopped = await x.api("/api/commands/traffic.stop", { method: "POST", body: { target: "galaxy", note: "hold" } });
     assert.equal(waitingStopped.status, 200);
     const waiting = (await x.api("/api/snapshot")).json;
-    assert.deepEqual(waiting.course_actions, []);
-    assert.deepEqual(courseActions(x.w.g), []);
+    assert.deepEqual(waiting.course_actions, ["discard_course"]);
+    assert.deepEqual(courseActions(x.w.g), ["discard_course"]);
     assert.equal(waiting.course.status, "ready");
     assert.equal(waiting.course_line, "a course is ready for you: 2 new prospects (nexus course show)");
     const waitingResumed = await x.api("/api/commands/traffic.resume", { method: "POST", body: { target: "galaxy" } });
@@ -257,4 +257,26 @@ test("h12: the snapshot reports waiting course fuel without changing status", as
     append(empty.g.db, { kind: "fuel.exhausted", provider: "fake", payload: { until: new Date(Date.now() + 3600000).toISOString(), voyage_id: "prior" } });
     assert.equal(snapshot(empty.g, { ownPid: process.pid, failures: [] }).course_line, "");
   } finally { empty.cleanup(); }
+});
+
+test("h13: a stop on one system leaves the course actions unchanged", async () => {
+  const x = await startStreams([]);
+  try {
+    const before = (await x.api("/api/snapshot")).json.course_actions;
+    const stopped = await x.api("/api/commands/traffic.stop", { method: "POST", body: { target: "system", id: x.w.systemId } });
+    assert.equal(stopped.status, 200);
+    assert.deepEqual((await x.api("/api/snapshot")).json.course_actions, before);
+  } finally { await x.close(); }
+});
+
+test("h14: an open galaxy decision suppresses the waiting course fuel line", async () => {
+  const highways = await returnedWorld((config) => { config.automation.level = "highways"; });
+  try {
+    append(highways.g.db, { kind: "fuel.exhausted", provider: "fake", payload: { until: new Date(Date.now() + 3600000).toISOString(), voyage_id: "prior" } });
+    append(highways.g.db, { kind: "decision.opened", payload: { kind: "course_rejected", target_kind: "galaxy", target_id: "", reasoning: "the course needs attention" } });
+    const decision = highways.g.db.all("decisions.pendingByTarget", { target_id: "" }).find((row) => row.kind === "course_rejected");
+    assert.equal(snapshot(highways.g, { ownPid: process.pid, failures: [] }).course_line.startsWith("waiting on"), false);
+    append(highways.g.db, { kind: "decision.resolved", payload: { decision_id: decision.id, outcome: "replotted" } });
+    assert.equal(snapshot(highways.g, { ownPid: process.pid, failures: [] }).course_line, "waiting on fake fuel");
+  } finally { highways.cleanup(); }
 });

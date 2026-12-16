@@ -55,6 +55,8 @@ Index of `docs/notes/` (oldest first):
 - `cargo-lore.md`: cargo lore (model-named products)
 - `cargo-lore-idea.md`: the owner's idea for hand-written production chains
 - `founding.md`: founding a galaxy by hand today; the onboarding (fleet founding screen) idea, not designed
+- `open-items-2.md`: second pass over the open items (2026-12-14): the unclear ones ruled, every review leftover checked and sorted into fix, design, or known and left
+- `loose-threads.md`: the ten fixes of 2026-12-14 (the reply's transaction, the course under a stop, Fleet HQ's line, the survey's test commands, `nexus init`, the missing landing branch)
 
 ## Commands
 - `npm install` (SDK + MCP client deps; Preact + Vite as dev deps); `npm run build` (tsc to `dist/`, then `npm run build:web` builds the Bridge page from `web/` to `dist/web`).
@@ -62,6 +64,7 @@ Index of `docs/notes/` (oldest first):
 - Real adapters: `NEXUS_LIVE=1 npm test -- "tests/live/*.test.mjs"`. Never CI; spends the user's pool, so ask first.
 - Validator selftest: `node dist/cli/main.js validate --selftest`
 - Bridge: `node dist/cli/main.js serve [--port <n>]` (127.0.0.1, default 7341; open the printed URL). Also `nexus events --follow` and `nexus decision answer <id> --mine | --not-mine`.
+- Founding: `nexus init [--force] [--with-fake]` (roles without the `fake` provider unless `--with-fake`; warns when the landing branch does not exist).
 - Surveys: `nexus survey send <planet-id>`; `nexus planet amend <planet-id> [--mission <m>] [--territory <glob>]... [--by-survey | --by-hand]`; `nexus planet assign … --by-hand` for a planet whose specs the owner writes.
 - The map: `nexus map draw <system-id>`; `nexus map show <system-id> [--out <path>]`; `nexus map approve <system-id> [--file <path>]`; `nexus map redraw <system-id> --note <text>`; `nexus map split <system-id> --keep <stream>... [--note <text>]` (a prospect's map only); `nexus map discard <system-id>`; `nexus system create … --by-hand` for a system whose planets the owner assigns.
 - Shakedown and landing: `nexus shakedown run <system-id>`; `nexus shakedown show <system-id> [--out <path>]`; `nexus system land <system-id> [--overrule --note <text>]`. See `docs/LANDING.md`.
@@ -75,7 +78,7 @@ Index of `docs/notes/` (oldest first):
 - `npm test` builds first; a stale `dist/` is the usual cause of a test importing a function that "does not exist".
 - `node:sqlite` prints an ExperimentalWarning unless run via the npm scripts or the `nexus` entry.
 - `npm install` / `npm audit fix` on Windows can drop the optional `@emnapi/core` and `@emnapi/runtime` lock entries, and `npm ci` then fails on Linux and macOS CI: check `git diff package-lock.json` before pushing.
-- The default `roles.implement` is `["codex", "fake"]` and `roles.review` is `["claude", "fake"]`. A reroute walks that order, so a galaxy that keeps the default sends a held delivery to the `fake` provider, which does no real work: set the roles before running unattended.
+- The built-in default `roles.implement` is `["codex", "fake"]` and `roles.review` is `["claude", "fake"]`, and a reroute walks that order to the `fake` provider, which does no real work. `nexus init` writes the roles without `fake` since 2026-12-14 (`--with-fake` keeps them; test fixtures call `initGalaxy` without `realRoles` and get the default). A galaxy made before that still has `fake` in its roles: take it out before running unattended.
 - A Lanes worktree has no `node_modules`; `tests/http/page-*.test.mjs` run `tsc` from `process.cwd()/node_modules`, so link the main tree's `node_modules` into the worktree (a junction) before the full suite, and remove the link before `worktree remove`.
 - The upstream Lanes plugin (`lanes@lanes`) is installed in this Claude Code environment; editing files here does not change it.
 - Area gotchas are in `.claude/rules/*.md`, each with a `paths` list, and load by themselves when a session reads or edits a matching file (the `tests-*` and `tests.md` files hold the "Tests:" fixture gotchas). A new area gotcha goes there, not here. When working in an area without opening its files, read its rule file by hand.

@@ -227,6 +227,54 @@ test("the prompt carries the mission, territory, dependencies with their mission
   finish(w);
 });
 
+test("the prompt names the galaxy's acceptance runner and regression guard", async () => {
+  const w = await world([A], (c) => { c.commands.test = "python -m pytest"; c.commands.acceptance_runner = "python -m pytest"; });
+  chart(w, "a", two);
+  const seen = watch(w);
+  await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  const prompt = seen[0].job.prompt;
+  assert.ok(prompt.includes("A task's acceptance command is `python -m pytest` followed by that task's test file."));
+  assert.ok(prompt.includes("The regression guard is `python -m pytest`."));
+  assert.ok(!/\{\{\w+\}\}/.test(prompt), "no placeholder is left");
+  finish(w);
+});
+
+test("the prompt prefixes the galaxy's acceptance runner and regression guard", async () => {
+  const w = await world([A], (c) => {
+    c.commands.test = "python -m pytest"; c.commands.acceptance_runner = "python -m pytest"; c.project.command_prefix = "cd app &&";
+  });
+  chart(w, "a", two);
+  const seen = watch(w);
+  await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  const prompt = seen[0].job.prompt;
+  assert.ok(prompt.includes("A task's acceptance command is `cd app && python -m pytest` followed by that task's test file."));
+  assert.ok(prompt.includes("The regression guard is `cd app && python -m pytest`."));
+  assert.ok(!/\{\{\w+\}\}/.test(prompt), "no placeholder is left");
+  finish(w);
+});
+
+test("the prompt's spec template names the nexus config", async () => {
+  const w = await world(); chart(w, "a", two);
+  const seen = watch(w);
+  await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  const prompt = seen[0].job.prompt;
+  assert.ok(prompt.includes(".nexus/config.json"));
+  assert.ok(!prompt.includes(".lanes/config.json"));
+  assert.ok(!/\{\{\w+\}\}/.test(prompt), "no placeholder is left");
+  finish(w);
+});
+
+test("the prompt uses the galaxy handle's commands", async () => {
+  const w = await world(); chart(w, "a", two);
+  w.g.config.commands.test = "make check";
+  const seen = watch(w);
+  await sendSurvey(w.g, { planetId: w.planetOf("a") });
+  const prompt = seen[0].job.prompt;
+  assert.ok(prompt.includes("The regression guard is `make check`."));
+  assert.ok(!/\{\{\w+\}\}/.test(prompt), "no placeholder is left");
+  finish(w);
+});
+
 test("with tiers configured the prompt names them, and the ship flies the provider's first tier", async () => {
   const w = await world([A], (c) => { c.providers.fake.tiers = ["sol", "luna"]; c.providers.fake.models = { sol: "m-sol", luna: "m-luna" }; });
   chart(w, "a", [{ id: "a.01", hint: "luna" }]);

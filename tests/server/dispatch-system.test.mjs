@@ -5,6 +5,7 @@ import { test } from "node:test"; import assert from "node:assert/strict";
 import fs from "node:fs"; import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { worldWithStreams } from "../fixtures/waterfall.mjs";
+import { makeGalaxy } from "../helpers.mjs";
 import { appendAll, rowToEvent } from "../../dist/db/events.js";
 import { rebuild, dumpProjections } from "../../dist/db/rebuild.js";
 import { Refusal } from "../../dist/server/errors.js";
@@ -337,5 +338,46 @@ test("an uncommitted stray is asked about; a path the server recorded with tree.
   await draw(w, { job: mapJob(2) });
   const [decision] = pending(w);
   assert.deepEqual([decision.target_kind, decision.target_id], ["system", w.systemId]); assert.deepEqual(JSON.parse(decision.reasoning).appeared, ["stray.txt"]);
+  finish(w);
+});
+
+test("creating a system by hand succeeds when the default landing branch exists", async () => {
+  const w = await world();
+  const out = createSystem(w.g, { slug: "first", title: "T", brief: "b" });
+  assert.ok(out.systemId);
+  finish(w);
+});
+
+test("creating a system by hand refuses a missing merge branch before recording it", async () => {
+  const w = await world(); w.git("branch", "-m", "master");
+  const before = w.g.db.all("events.all").filter((event) => event.kind === "system.created").length;
+  assert.throws(
+    () => createSystem(w.g, { slug: "first", title: "T", brief: "b" }),
+    (error) => error instanceof Refusal
+      && error.message === "the galaxy's branch 'main' does not exist, so no system is created: rename your branch (git branch -m main) or set landing.branch to the branch systems land on",
+  );
+  assert.equal(w.g.db.all("events.all").filter((event) => event.kind === "system.created").length, before);
+  finish(w);
+});
+
+test("creating a system by hand does not require a local pull-request landing branch", async () => {
+  const w = await world((c) => { c.landing = { via: "pull_request" }; }); w.git("branch", "-m", "master");
+  const out = createSystem(w.g, { slug: "first", title: "T", brief: "b" });
+  assert.ok(out.systemId);
+  finish(w);
+});
+
+test("creating a system by hand accepts the configured merge branch", async () => {
+  const w = await makeGalaxy((c) => { c.roles = { implement: ["fake"], review: ["fake"] }; c.landing = { branch: "master" }; });
+  w.git("branch", "-m", "master");
+  const out = createSystem(w.g, { slug: "first", title: "T", brief: "b" });
+  assert.ok(out.systemId);
+  finish(w);
+});
+
+test("creating a system from a supplied base does not check the merge branch", async () => {
+  const w = await world(); const baseSha = w.g.git.headSha(); w.git("branch", "-m", "master");
+  const out = createSystem(w.g, { slug: "first", title: "T", brief: "b", baseSha });
+  assert.equal(out.baseSha, baseSha);
   finish(w);
 });

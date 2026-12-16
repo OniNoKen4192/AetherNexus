@@ -1,6 +1,7 @@
 // A ground stop and a voyage: a launch to a stopped place is refused, a ship in flight is recalled, and after the lift
 // the work carries on with nothing to answer.
 import { test } from "node:test"; import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { worldWithMoon } from "../fixtures/world.mjs";
 import { append, rowToEvent } from "../../dist/db/events.js";
@@ -279,6 +280,40 @@ test("a reply that arrives while the pickup is being prepared still flies with t
   assert.equal(audits, 2, "the carry-over audit, then the delivery's own");
   assert.match(jobs.at(-1).specText, /use the other parser/, "the spec the ship carries");
   assert.match(jobs.at(-1).prompt, /use the other parser/, "and the prompt it reads");
+  finish(w);
+});
+
+test("a reply checks, writes and records in one transaction: a pickup in another process cannot cross it", async () => {
+  const w = await worldWithMoon("happy", (c) => { c.roles = { implement: ["fake"], review: ["fake"] }; });
+  const real = w.g.adapters.fake; let flights = 0;
+  w.g.adapters.fake = { ...real, dispatch: (job, ctx) => (job.role === "implement" && ++flights === 1 ? waiting().dispatch(job, ctx) : real.dispatch(job, ctx)) };
+  const first = sendDelivery(w.g, { taskId: "T1" });
+  await sleep(100);
+  stopTraffic(w.g, { target: "system", id: w.systemId });
+  assert.equal((await within(first, 3000)).moonStatus, "awaiting_pickup");
+  resumeTraffic(w.g, { target: "system", id: w.systemId });
+
+  // Another process (the scheduler, a second terminal) tries to write at the moment the reply checks whose ship it was.
+  // A raw connection has no busy timeout: it is refused at once where the server's own connection would wait.
+  const get = w.g.db.get; const tries = [];
+  w.g.db.get = (name, params) => {
+    if (name === "voyages.latestByAssignmentRole") {
+      const other = new DatabaseSync(w.g.paths.dbFile);
+      try { other.exec("BEGIN IMMEDIATE"); other.exec("ROLLBACK"); tries.push("wrote"); } catch (e) { tries.push(/locked|busy/i.test(String(e.message)) ? "locked out" : String(e.message)); } finally { other.close(); }
+    }
+    return get(name, params);
+  };
+  const before = maxId(w);
+  try { assert.equal(replyMoon(w.g, { taskId: "T1", note: "use the other parser" }).round, 2); } finally { w.g.db.get = get; }
+  assert.deepEqual(tries, ["wrote", "locked out"], "checked once before the tree record, and again inside the reply's transaction, where it counts");
+  assert.deepEqual(w.g.db.all("events.all").map(rowToEvent).filter((e) => e.id > before).map((e) => e.kind), ["tree.written", "moon.amended", "human.message"], "the same events, in the same order");
+
+  // A reply that is refused inside the transaction records nothing.
+  const pickup = await sendDelivery(w.g, { taskId: "T1" });
+  assert.equal(pickup.moonStatus, "audited");
+  const after = maxId(w);
+  assert.throws(() => replyMoon(w.g, { taskId: "T1", note: "too late" }), (e) => e instanceof Refusal && /only an adrift or quarantined moon can be replied to/.test(e.message));
+  assert.equal(maxId(w), after);
   finish(w);
 });
 

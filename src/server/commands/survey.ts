@@ -115,7 +115,7 @@ function specTemplate(): string {
   const text = eol(fs.readFileSync(TEMPLATE_PATH, "utf8"));
   const from = text.indexOf("## The Template"); const to = text.indexOf("## Planner Emission Rules");
   const part = text.slice(from < 0 ? 0 : from, to < 0 ? undefined : to);
-  return (/^````markdown\n([\s\S]*?)\n````[ \t]*$/m.exec(part)?.[1] ?? part).trim();
+  return (/^````markdown\n([\s\S]*?)\n````[ \t]*$/m.exec(part)?.[1] ?? part).trim().replaceAll(".lanes/config.json", ".nexus/config.json");
 }
 
 function surveyPrompt(g: Galaxy, planet: PlanetRow & { stream_id: string }, previous: string[]): string {
@@ -129,6 +129,7 @@ function surveyPrompt(g: Galaxy, planet: PlanetRow & { stream_id: string }, prev
   const implement = g.config.roles.implement[0];
   const tiers = (implement ? g.config.providers[implement]?.tiers : undefined) ?? [];
   const exclusions = [...new Set([...pipelineAllowlist(g.config.pipeline), ...g.config.routing.security_routed, ...g.config.routing.do_not_touch])];
+  const commandPrefix = g.config.project.command_prefix;
   return renderPrompt(promptPath("plan.md"), {
     stream_id: planet.stream_id,
     mission: planet.mission || "(no mission recorded)",
@@ -142,6 +143,8 @@ function surveyPrompt(g: Galaxy, planet: PlanetRow & { stream_id: string }, prev
     exclusions: exclusions.map((entry) => `- ${entry}`).join("\n"),
     spec_template: specTemplate(),
     previous_findings: previous.length ? `## Your last survey was rejected\n\nYour last survey was rejected for:\n${previous.map((f) => `- ${f}`).join("\n")}\n\nThis survey must not repeat any of them.\n` : "",
+    test_command: `${commandPrefix}${commandPrefix ? " " : ""}${g.config.commands.test}`,
+    acceptance_runner: `${commandPrefix}${commandPrefix ? " " : ""}${g.config.commands.acceptance_runner}`,
   });
 }
 
