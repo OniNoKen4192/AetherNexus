@@ -58,7 +58,10 @@ test("two at the same moment, over a leftover record of a dead process, leave on
   const r = record();
   assert.notEqual(r.token, "old");
   assert.deepEqual(new Set(runs.map((run) => run.stdout.trim())), new Set([`Aether Nexus: http://127.0.0.1:${r.port}/?token=${r.token}`]));
-  assert.deepEqual(fs.readdirSync(userDir()).filter((name) => name.startsWith("home.json")), ["home.json"], "nothing is left beside the record");
+  // A start program that lost may still be giving way when the three commands have answered: its own file is there until it has.
+  const beside = () => fs.readdirSync(userDir()).filter((name) => name.startsWith("home.json"));
+  await until("the ones that lost to give way", () => beside().length === 1);
+  assert.deepEqual(beside(), ["home.json"], "nothing is left beside the record");
 });
 
 test("a second start program gives way: it exits 0 and leaves the first one's record and log", async () => {
