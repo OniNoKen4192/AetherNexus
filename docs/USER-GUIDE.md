@@ -67,6 +67,21 @@ One check: `agents/lanes-reviewer.md` ships with `model: fable` in its
 frontmatter. Confirm that alias resolves to your own frontier model, or
 override it, before your first review.
 
+## Opening Aether Nexus without a terminal
+
+This part is about the Nexus CLI, not the Lanes plugin the rest of this guide describes.
+
+`nexus home`, from any folder, opens a page in your browser that lists your galaxies. On Windows, `nexus home --shortcut` puts an icon named `Aether Nexus` on the desktop that does the same with no terminal window.
+
+- **Open a galaxy folder** adds a folder that already has `.nexus/config.json` (one made with `nexus init`). A galaxy you start with `nexus serve` adds itself.
+- **Open** starts that galaxy's server if it is not running and shows its Bridge. The server is a process of its own: it keeps running when you close the tab, and when you close the start page.
+- **Stop** ends the server as Ctrl-C would. If ships are in flight it says how many and asks first; their flights end and are recorded.
+- **Remove from list** only forgets the folder. It deletes nothing.
+- **Machine** says whether git, Claude and Codex are there and signed in. It installs nothing.
+- **Close Aether Nexus** ends the start page's own small server. Running galaxies keep flying; the icon finds them again.
+
+A new galaxy is still made in a terminal, with `nexus init`.
+
 ## Set up a project
 
 From the root of the project Lanes will operate on:
