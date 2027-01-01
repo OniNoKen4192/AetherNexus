@@ -12,7 +12,7 @@ import { worldWithMoon } from "../fixtures/world.mjs";
 import { rawRequest } from "../http/helpers.mjs";
 import { addGalaxy, listGalaxies, removeGalaxy } from "../../dist/home/list.js";
 import { liveRecord, writeRecord } from "../../dist/home/records.js";
-import { galaxyRows, openGalaxyServer, stopGalaxyServer } from "../../dist/home/galaxies.js";
+import { galaxyRows, openGalaxyServer, stopGalaxyServer, unlistGalaxy } from "../../dist/home/galaxies.js";
 import { galaxyKey, readPrivate, userDir, writePrivate } from "../../dist/home/user-dir.js";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -105,6 +105,21 @@ test("a missing folder has its note, the other rows still load, and the list is 
   });
 });
 
+// Seen on the owner's PC, 2027-01-01: a temp cleanup took a trial galaxy's config while its server ran, and the page
+// offered only "Remove from list" for a server nobody could then stop.
+test("a running server whose folder lost its config still reads as running, is not taken off the list, and stops", async () => {
+  await withListed(await galaxyForChild(), async (listed) => {
+    await openGalaxyServer(listed.key);
+    const record = liveRecord(listed.path);
+    fs.rmSync(path.join(listed.path, ".nexus", "config.json"));
+    assert.equal((await rowOf(listed.key)).state, "running");
+    await assert.rejects(unlistGalaxy(listed.key), /is running: stop it first/);
+    assert.deepEqual(await stopGalaxyServer(listed.key, { abortFlights: false }), { stopped: true });
+    await until("the process to end", () => !alive(record.pid));
+    assert.equal((await rowOf(listed.key)).state, "missing");
+  });
+});
+
 test("a server without a record, or one that does not answer, is unreachable and is not started again", async () => {
   await withListed(await galaxyForChild(), async (listed) => {
     const lock = path.join(listed.path, ".nexus", "server.json");
@@ -148,6 +163,7 @@ test("with a ship in flight a stop answers the count and the flight goes on; acc
     assert.deepEqual(await stopGalaxyServer(listed.key, { abortFlights: false }), { stopped: false, inFlight: 1 });
     assert.equal((await rowOf(listed.key)).inFlight, 1);
     assert.deepEqual(await stopGalaxyServer(listed.key, { abortFlights: true }), { stopped: true });
+    await until("the process to end", () => !alive(r.pid));   // it still holds its folder while it ends: the cleanup would meet EBUSY
   });
 });
 

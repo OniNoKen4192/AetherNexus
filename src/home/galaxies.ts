@@ -68,11 +68,12 @@ function runsWithoutRecord(galaxy: ListedGalaxy): boolean {
 
 async function rowOf(galaxy: ListedGalaxy): Promise<GalaxyRow> {
   const row = (state: GalaxyState, note: string | null = null, inFlight = 0): GalaxyRow => ({ ...galaxy, state, inFlight, note });
-  if (!isFile(path.join(galaxy.path, ".nexus", "config.json"))) return row("missing", `folder not found: ${galaxy.path}`);
+  // The server is asked first: one that runs on after its folder lost its config (a cleanup, a bad checkout) must stay stoppable.
   const server = await serverOf(galaxy);
   if (server === "silent") return row("unreachable", "running, but not answering");
   if (server !== null) return row("running", null, server.inFlight);
   if (runsWithoutRecord(galaxy)) return row("unreachable", "running, but not reachable from here: stop it where it was started");
+  if (!isFile(path.join(galaxy.path, ".nexus", "config.json"))) return row("missing", `folder not found: ${galaxy.path}`);
   return row("stopped");
 }
 

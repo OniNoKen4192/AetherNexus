@@ -156,6 +156,7 @@ test("with a ship in flight a stop is refused with the count, and goes through w
       assert.equal(refused.status, 409);
       assert.deepEqual(refused.json, { error: "1 ship is in flight: stopping ends its flight", inFlight: 1 });
       assert.deepEqual((await post("/api/galaxies/stop", { key, abortFlights: true })).json, { stopped: true });
+      await until("the process to end", () => !alive(r.pid));   // it still holds its folder while it ends: the cleanup would meet EBUSY
     });
   }, () => worldWithMoon("slow"));
 });
