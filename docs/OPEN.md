@@ -18,7 +18,7 @@ The second real project (HockeyVision) was run on 2026-12-13 and landed one syst
 
 The owner's direction (2026-12-13): one onboarding process, something like a fleet founding screen; some intake step is needed when a project is started. Not designed, and where it happens (a Bridge screen or the conversation with the orchestrator) is not decided.
 
-- No founding step on the Bridge: a galaxy is created with `nexus init` in a terminal, before `nexus serve` can start. (2026-12-13; `founding.md`)
+- No founding step in the app: a galaxy is created with `nexus init` in a terminal. Since the start program (2027-01-01) a founded galaxy is opened and stopped from the start page without a terminal, but the page has no "New galaxy" and no "Bring in an existing project": they come with founding, piece C of `docs/superpowers/specs/2026-12-16-founding-design.md`. (2026-12-13; `founding.md`, `start-program.md`)
 - Config other than the trust rung (`roles`, the test commands, the providers' models) is changed only by editing `.nexus/config.json`. (2026-12-13; `founding.md`)
 - A project with no stack yet has no test command, and Nexus has no step for deciding the stack and making the starter commit; done by hand for the second project. (2026-12-13; `founding.md`)
 - Not verified: that the test command is needed before the first survey, and whether a running server picks up a changed test command. (2026-12-13; `founding.md`)
@@ -28,6 +28,19 @@ The owner's direction (2026-12-13): one onboarding process, something like a fle
 - A galaxy made before 2026-12-14 has neither the ignore rules nor roles without `fake`: edit by hand or `nexus init --force`. And `nexus init` where `.git` is a file (a linked worktree, a submodule) fails at the exclude write with `ENOTDIR`, after the config is written. (2026-12-14; `loose-threads.md`)
 - Nothing installs a project's dependencies and no ship may: `video.02` and `video.05` went adrift (`backend_failure`) on `No module named 'cv2'`. (2026-12-13; `founding.md`)
 - Open: whether the starter commit is the fleet's first job instead of the owner's. (2026-12-13; `founding.md`)
+
+## The start program
+
+All from `start-program.md` (2027-01-01).
+
+- No desktop icon outside Windows: macOS and Linux run `nexus home` in a terminal.
+- The walk on the owner's PC is one sample (Windows 11, Chrome), after a first walk that found one fault. Not seen by a second check: a second tab on a second click of the icon, and Claude's line of the machine check.
+- A galaxy's server keeps running until it is stopped, also one in a temp folder that a cleanup later empties (seen: sixteen days). The start page has no "stop all".
+- The icon runs this checkout's `dist/cli/main.js`, so it follows whatever was last built here.
+- Not built, the next two pieces of the same design: the conversation in the app (B) and founding (C).
+- Open, needs a design: the access tokens of the start program and of every running galaxy are in the per-user folder, where a ship (a program of the same user) can read them and then act as the owner on the Bridge.
+- Known and left after the whole-branch review (each reasoned from the code, none reproduced; the list is in `start-program.md`): three starts at the same moment can leave a start program nobody finds; a hung hidden start leaves a row on "Opening…"; a galaxy on an offline network drive makes every row wait; cookies of free-port servers pile up in the browser; a refused second start empties the running server's log; a reserved port is not replaced by a free one; three tests check less than their names say.
+- Not run on Linux or macOS until the first push's CI.
 
 ## Found on the second real project's run, outside founding
 

@@ -70,7 +70,7 @@ export async function startStreams(streams, patchConfig, opts = {}) {
   const origin = `http://127.0.0.1:${srv.port}`;
   const api = (route, { method = "GET", body, headers = {} } = {}) => rawRequest(srv.port, {
     method, path: route,
-    headers: { cookie: `nexus_token=${srv.token}`, origin, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+    headers: { cookie: `nexus_token_${srv.port}=${srv.token}`, origin, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   let closed = false;

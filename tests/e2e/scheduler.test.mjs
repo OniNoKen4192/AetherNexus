@@ -171,7 +171,7 @@ test("a restart resumes from the log", async () => {
     x.api = (path, { method = "GET", body, headers = {} } = {}) => rawRequest(restarted.port, {
       method,
       path,
-      headers: { cookie: `nexus_token=${restarted.token}`, origin: restarted.url, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+      headers: { cookie: `nexus_token_${restarted.port}=${restarted.token}`, origin: restarted.url, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const done = await until(async () => {

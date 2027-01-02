@@ -65,7 +65,7 @@ test("survey.send answers 200 with the result when nothing flew", async () => {
   const { rawRequest } = await import("./helpers.mjs");
   const origin = `http://127.0.0.1:${server.port}`;
   try {
-    const response = await rawRequest(server.port, { method: "POST", path: "/api/commands/survey.send", headers: { cookie: `nexus_token=${server.token}`, origin, "content-type": "application/json" }, body: JSON.stringify({ planetId: w.planetOf("a") }) });
+    const response = await rawRequest(server.port, { method: "POST", path: "/api/commands/survey.send", headers: { cookie: `nexus_token_${server.port}=${server.token}`, origin, "content-type": "application/json" }, body: JSON.stringify({ planetId: w.planetOf("a") }) });
     assert.equal(response.status, 200); assert.equal(response.json.result.outcome, "charted"); assert.equal(response.json.result.flew, false);
   } finally { await server.close(); w.cleanup(); }
 });

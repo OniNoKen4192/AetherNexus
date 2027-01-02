@@ -254,7 +254,7 @@ test("10. Restart while dry.", async () => scenario("happy", fuelPatch(), async 
   replaceServer(restarted);
   x.api = (requestPath, { method = "GET", body, headers = {} } = {}) => rawRequest(restarted.port, {
     method, path: requestPath,
-    headers: { cookie: `nexus_token=${restarted.token}`, origin: restarted.url, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+    headers: { cookie: `nexus_token_${restarted.port}=${restarted.token}`, origin: restarted.url, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   assert.ok(Date.now() < Date.parse(untilAt));

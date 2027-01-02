@@ -214,7 +214,7 @@ async function catalogueScenario(provider, body) {
     const origin = `http://127.0.0.1:${srv.port}`;
     const x = { w: { ...w, g, planetId }, srv, api: (requestPath, { method = "GET", requestBody, body = requestBody, headers = {} } = {}) => rawRequest(srv.port, {
       method, path: requestPath,
-      headers: { cookie: `nexus_token=${srv.token}`, origin, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+      headers: { cookie: `nexus_token_${srv.port}=${srv.token}`, origin, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }) };
     await body(x);

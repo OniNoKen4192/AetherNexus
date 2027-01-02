@@ -60,7 +60,7 @@ export function readFeed(srv, { since, lastEventId } = {}) {
     }
   };
   const query = since === undefined ? "" : `?since=${encodeURIComponent(String(since))}`;
-  const headers = { cookie: `nexus_token=${srv.token}`, host: `127.0.0.1:${srv.port}` };
+  const headers = { cookie: `nexus_token_${srv.port}=${srv.token}`, host: `127.0.0.1:${srv.port}` };
   if (lastEventId !== undefined) headers["last-event-id"] = String(lastEventId);
   const req = http.request({ host: "127.0.0.1", port: srv.port, method: "GET", path: `/api/events${query}`, headers, agent: false }, (res) => {
     response = res; resolveStatus(res.statusCode);
@@ -99,7 +99,7 @@ export async function startWorld(script, patchConfig, opts = {}) {
   const origin = `http://127.0.0.1:${srv.port}`;
   const api = (p, { method = "GET", body, headers = {} } = {}) => rawRequest(srv.port, {
     method, path: p,
-    headers: { cookie: `nexus_token=${srv.token}`, origin, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+    headers: { cookie: `nexus_token_${srv.port}=${srv.token}`, origin, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   let closed = false;

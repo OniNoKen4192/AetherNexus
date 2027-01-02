@@ -254,7 +254,7 @@ test("a disconnected client is dropped without affecting another client", async 
 test("invalid cursors answer 400 with an error", async () => {
   const x = await startWorld();
   try {
-    const headers = { cookie: `nexus_token=${x.srv.token}` };
+    const headers = { cookie: `nexus_token_${x.srv.port}=${x.srv.token}` };
     for (const p of ["/api/events?since=abc", "/api/events?since=-1"]) {
       const r = await rawRequest(x.srv.port, { path: p, headers }); assert.equal(r.status, 400); assert.equal(typeof r.json.error, "string");
     }
@@ -269,7 +269,7 @@ test("event streams have SSE headers and remain access controlled", async () => 
   try {
     assert.equal(await feed.status, 200);
     const headers = await new Promise((resolve, reject) => {
-      const req = http.request({ host: "127.0.0.1", port: x.srv.port, path: "/api/events", headers: { cookie: `nexus_token=${x.srv.token}` } }, (res) => { resolve(res.headers); res.destroy(); });
+      const req = http.request({ host: "127.0.0.1", port: x.srv.port, path: "/api/events", headers: { cookie: `nexus_token_${x.srv.port}=${x.srv.token}` } }, (res) => { resolve(res.headers); res.destroy(); });
       req.on("error", reject); req.end();
     });
     assert.match(headers["content-type"], /^text\/event-stream/); assert.equal(headers["cache-control"], "no-store");

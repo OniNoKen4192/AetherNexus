@@ -15,7 +15,7 @@ export function App() {
     return (
       <div className="gate">
         <p className="msg-error">This page was not opened with the owner's access token.</p>
-        <p>Open the URL that <code>nexus serve</code> printed in your terminal; it sets the cookie this page needs.</p>
+        <p>Open this galaxy from Aether Nexus, or use the URL <code>nexus serve</code> printed.</p>
       </div>
     );
   }

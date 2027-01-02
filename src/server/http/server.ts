@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,30 +6,23 @@ import { Refusal } from "../errors.js";
 import type { Galaxy } from "../galaxy.js";
 import { acquireServerLock } from "../lock.js";
 import { moonDetail, snapshot } from "../commands/query.js";
-import { COOKIE_NAME, checkRequest, isApiPath, rawPath, tokenMatches } from "./auth.js";
+import { checkRequest, isApiPath, rawPath } from "./auth.js";
 import { createFeed, type Feed } from "./feed.js";
-import { BadRequest, errorResponse, runCommand } from "./commands.js";
+import { postedJson, sendJson, serveStatic, signIn, stopRefusal } from "./kit.js";
+import { errorResponse, runCommand } from "./commands.js";
 import { createVoyageRunner, type VoyageRunner } from "./runner.js";
 import { createScheduler } from "../scheduler/loop.js";
 import { recoverStrandedShips } from "../commands/park.js";
 import { plan } from "../scheduler/plan.js";
 import { startCargoLore } from "../cargo-lore.js";
+import { removeRecord, writeRecord } from "../../home/records.js";
 
 export { checkRequest } from "./auth.js";
+export { sendJson } from "./kit.js";
 
 export type NexusServer = { port: number; token: string; url: string; close(): Promise<void> };
-export type ApiContext = { g: Galaxy; req: http.IncomingMessage; res: http.ServerResponse; query: URLSearchParams; feed: Feed; runner: VoyageRunner };
+export type ApiContext = { g: Galaxy; req: http.IncomingMessage; res: http.ServerResponse; query: URLSearchParams; feed: Feed; runner: VoyageRunner; onStop?: (() => void) | undefined };
 export type ApiHandler = (ctx: ApiContext) => void | Promise<void>;
-
-export function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
-  const text = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "content-length": Buffer.byteLength(text) });
-  res.end(text);
-}
-function sendText(res: http.ServerResponse, status: number, text: string, extra: http.OutgoingHttpHeaders = {}): void {
-  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "content-length": Buffer.byteLength(text), ...extra });
-  res.end(text);
-}
 
 /**
  * The one place API routes are registered, keyed "METHOD /api/path". Requests reach this table only
@@ -47,6 +39,22 @@ const API_ROUTES: Record<string, ApiHandler> = {
     sendJson(res, 200, snapshot(g, { ...owner, failures: runner.failures(), readyToSend }));
   },
   "GET /api/events": ({ req, res, query, feed }) => feed.handle(req, res, query),
+  // For the start program: is the server on this port the galaxy it looks for, and would a stop end a flight?
+  "GET /api/server": ({ g, res, runner }) => sendJson(res, 200, { repoRoot: g.repoRoot, pid: process.pid, inFlight: runner.inFlight() }),
+  // Windows has no gentle signal for another process, so a stop is a request, behind the same checks as every other.
+  "POST /api/server/stop": async ({ req, res, runner, onStop }) => {
+    if (!onStop) return sendJson(res, 404, { error: "not found" });
+    const posted = await postedJson(req, res);
+    if (!posted) return;
+    const { body } = posted;
+    if (typeof body !== "object" || body === null || Array.isArray(body)) return sendJson(res, 400, { error: "body must be a JSON object" });
+    const abortFlights = (body as Record<string, unknown>)["abortFlights"];
+    if (abortFlights !== undefined && typeof abortFlights !== "boolean") return sendJson(res, 400, { error: "'abortFlights' must be a boolean" });
+    const inFlight = runner.inFlight();
+    if (inFlight > 0 && abortFlights !== true) return sendJson(res, 409, stopRefusal(inFlight));
+    res.once("finish", onStop);   // answered first: the stop closes every connection
+    sendJson(res, 202, { stopping: true });
+  },
 };
 type PrefixApiHandler = (ctx: ApiContext, remainder: string) => void | Promise<void>;
 const API_PREFIX_ROUTES: Record<string, PrefixApiHandler> = {
@@ -55,12 +63,10 @@ const API_PREFIX_ROUTES: Record<string, PrefixApiHandler> = {
     catch (e) { if (e instanceof Refusal) return sendJson(res, 404, { error: e.message }); throw e; }
   },
   "POST /api/commands/": async ({ g, req, res, runner }, name) => {
-    const contentType = req.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
-    if (contentType !== "application/json") return sendJson(res, 415, { error: "content-type must be application/json" });
+    const posted = await postedJson(req, res);
+    if (!posted) return;
     try {
-      const read = await readJsonBody(req);
-      if (read.tooLarge) return sendJson(res, 413, { error: "request body is too large" });
-      const outcome = await runCommand(g, runner, name, read.body);
+      const outcome = await runCommand(g, runner, name, posted.body);
       sendJson(res, outcome.status, outcome.body);
     } catch (e) {
       const response = errorResponse(e);
@@ -69,72 +75,12 @@ const API_PREFIX_ROUTES: Record<string, PrefixApiHandler> = {
   },
 };
 
-const MAX_COMMAND_BODY = 1024 * 1024;
-/** How much of an oversized body is read and thrown away so the client can finish sending before the 413. */
-const MAX_DISCARDED_BODY = 16 * MAX_COMMAND_BODY;
-async function readJsonBody(req: http.IncomingMessage): Promise<{ tooLarge: true } | { tooLarge: false; body: unknown }> {
-  return await new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    const onData = (chunk: Buffer) => {
-      size += chunk.length;
-      if (size <= MAX_COMMAND_BODY) { chunks.push(chunk); return; }
-      // Too large: stop buffering but keep reading to the end before answering. Answering while the client is
-      // still sending closes the connection under its writes, and it sees a reset instead of the 413.
-      chunks.length = 0;
-      if (size > MAX_DISCARDED_BODY) {
-        // Not worth reading further: answer now and discard whatever else arrives.
-        req.off("data", onData);
-        req.on("data", () => { /* discard the remainder without buffering it */ });
-        req.resume();
-        resolve({ tooLarge: true });
-      }
-    };
-    req.on("data", onData);
-    req.once("end", () => {
-      if (size > MAX_COMMAND_BODY) return resolve({ tooLarge: true });
-      try { resolve({ tooLarge: false, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) }); }
-      catch { reject(new BadRequest("body is not valid JSON")); }
-    });
-    req.once("error", reject);
-  });
-}
-
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
-  ".ico": "image/x-icon", ".woff2": "font/woff2", ".map": "application/json; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-};
-
-function inside(root: string, target: string): boolean {
-  const rel = path.relative(root, target);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
-
-function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, webRoot: string, pathname: string): void {
-  if (req.method !== "GET" && req.method !== "HEAD") return sendText(res, 405, "method not allowed", { allow: "GET, HEAD" });
-  let rel: string;
-  try { rel = decodeURIComponent(pathname); } catch { return sendText(res, 400, "bad request"); }
-  if (rel.includes("\0") || rel.includes("\\")) return sendText(res, 403, "forbidden");
-  const isRoot = rel === "/";
-  const root = path.resolve(webRoot);
-  const target = path.resolve(root, "." + (isRoot ? "/index.html" : rel));
-  if (!inside(root, target)) return sendText(res, 403, "forbidden");
-  let real: string;
-  try {
-    real = fs.realpathSync(target);
-    if (!inside(fs.realpathSync(root), real)) return sendText(res, 403, "forbidden"); // symlink out of webRoot
-    if (!fs.statSync(real).isFile()) throw new Error("not a file");
-  } catch {
-    if (isRoot) return sendText(res, 503, "the page is not built — run npm run build");
-    return sendText(res, 404, "not found");
-  }
-  const body = fs.readFileSync(real);
-  res.writeHead(200, { "content-type": MIME[path.extname(real).toLowerCase()] ?? "application/octet-stream", "content-length": body.length });
-  res.end(req.method === "HEAD" ? undefined : body);
-}
-
-export async function startServer(g: Galaxy, opts: { port?: number; token?: string; webRoot?: string; pollMs?: number; schedulerTickMs?: number } = {}): Promise<NexusServer> {
+/**
+ * publish: leave a record with the token in the user's folder, so the start program can open and stop this server.
+ * anyPort: take a free port when the wanted one is in use, instead of refusing.
+ * onStop: called when a stop was asked for and accepted; without it nobody can stop this server from outside.
+ */
+export async function startServer(g: Galaxy, opts: { port?: number; token?: string; webRoot?: string; pollMs?: number; schedulerTickMs?: number; publish?: boolean; anyPort?: boolean; onStop?: () => void } = {}): Promise<NexusServer> {
   const wantPort = opts.port ?? g.config.server.port;
   const token = opts.token ?? crypto.randomBytes(32).toString("hex");
   const webRoot = opts.webRoot ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "web");
@@ -157,22 +103,18 @@ export async function startServer(g: Galaxy, opts: { port?: number; token?: stri
     if (isApiPath(pathname)) {
       const key = `${req.method} ${pathname}`;
       const handler = Object.hasOwn(API_ROUTES, key) ? API_ROUTES[key] : undefined;
-      if (handler) return await handler({ g, req, res, query, feed, runner });
+      if (handler) return await handler({ g, req, res, query, feed, runner, onStop: opts.onStop });
       for (const prefixKey of Object.keys(API_PREFIX_ROUTES)) {
         if (!key.startsWith(prefixKey) || !Object.hasOwn(API_PREFIX_ROUTES, prefixKey)) continue;
         const raw = key.slice(prefixKey.length);
         let remainder: string;
         try { remainder = decodeURIComponent(raw); } catch { return sendJson(res, 404, { error: "not found" }); }
         if (!remainder || remainder.includes("/")) return sendJson(res, 404, { error: "not found" });
-        return await API_PREFIX_ROUTES[prefixKey]!({ g, req, res, query, feed, runner }, remainder);
+        return await API_PREFIX_ROUTES[prefixKey]!({ g, req, res, query, feed, runner, onStop: opts.onStop }, remainder);
       }
       return sendJson(res, 404, { error: "not found" });
     }
-    if (pathname === "/" && req.method === "GET" && query.has("token")) {
-      if (!tokenMatches(query.get("token") ?? "", token)) return sendJson(res, 403, { error: "invalid token" });
-      res.writeHead(302, { location: "/", "set-cookie": `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`, "cache-control": "no-store" });
-      return void res.end();
-    }
+    if (signIn(req, res, pathname, query, state)) return;
     serveStatic(req, res, webRoot, pathname);
   }
 
@@ -181,11 +123,16 @@ export async function startServer(g: Galaxy, opts: { port?: number; token?: stri
     handle(req, res).catch((e) => { console.error(e); if (!res.headersSent) sendJson(res, 500, { error: "internal error" }); else res.destroy(); });
   });
 
+  const listen = (port: number) => new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen({ port, host: "127.0.0.1", exclusive: true }, () => { server.off("error", reject); resolve(); });
+  });
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen({ port: wantPort, host: "127.0.0.1", exclusive: true }, () => { server.off("error", reject); resolve(); });
-    });
+    try { await listen(wantPort); }
+    catch (e) {
+      if (!opts.anyPort || (e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e;
+      await listen(0);
+    }
   } catch (e) {
     feed.close();
     lock.release();
@@ -195,6 +142,11 @@ export async function startServer(g: Galaxy, opts: { port?: number; token?: stri
   const port = (server.address() as { port: number }).port;
   state.port = port;
   if (port !== wantPort) lock.setPort(port);
+  if (opts.publish) {
+    // Without its record the server still flies; only the start program cannot reach it.
+    try { writeRecord({ repoRoot: g.repoRoot, pid: process.pid, port, started: new Date().toISOString(), token }); }
+    catch (e) { process.stderr.write(`could not leave a record for the start program: ${e instanceof Error ? e.message : String(e)}\n`); }
+  }
 
   const scheduler = createScheduler(g, { runner, pollMs: opts.pollMs ?? 250, tickMs: opts.schedulerTickMs ?? 5000 });
   scheduler.wake();
@@ -210,7 +162,7 @@ export async function startServer(g: Galaxy, opts: { port?: number; token?: stri
       await runner.abortAll();
       feed.close();
       await new Promise<void>((resolve) => {
-        server.close(() => { lock.release(); resolve(); });
+        server.close(() => { if (opts.publish) removeRecord(g.repoRoot, process.pid); lock.release(); resolve(); });
         server.closeAllConnections();
       });
     })(),
